@@ -1,0 +1,138 @@
+:root {
+  --dm-bg: #0B1830;
+  --dm-bg-deep: #071021;
+  --dm-ink: #FFFFFF;
+  --dm-ink-2: #C8D3E6;
+  --dm-ink-3: #8394B5;
+  --dm-line: rgba(255, 255, 255, 0.12);
+  --dm-card: rgba(255, 255, 255, 0.045);
+  --dm-accent: #7DD3FC;
+  --dm-accent-2: #E879F9;
+  --dm-warn: #FCD34D;
+  --dm-sec: var(--dm-accent);
+  --dm-radius: 22px;
+  --dm-font: "Lato", "Inter", system-ui, -apple-system, sans-serif;
+  --dm-display-font: var(--dm-font);
+  --dm-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.slide {
+  background-color: var(--dm-bg);
+  background-image:
+    radial-gradient(960px 640px at 88% 10%, rgba(125, 211, 252, 0.16), transparent 64%),
+    radial-gradient(840px 580px at 12% 92%, rgba(232, 121, 249, 0.11), transparent 64%),
+    radial-gradient(rgba(200, 211, 230, 0.13) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px;
+  background-position: 0 0, 0 0, 0 0;
+}
+
+.slide .h1 em,
+.slide .h2 em,
+.slide .accent {
+  font-style: normal;
+  background: linear-gradient(120deg, var(--dm-accent) 0%, var(--dm-accent-2) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.slide .kicker {
+  color: var(--dm-sec);
+}
+
+.slide .card {
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.slide .card.featured {
+  border-color: rgba(125, 211, 252, 0.38);
+  background: linear-gradient(160deg, rgba(125, 211, 252, 0.1), rgba(232, 121, 249, 0.05));
+}
+
+.slide .chip.accent {
+  border-color: rgba(125, 211, 252, 0.42);
+  background: rgba(125, 211, 252, 0.12);
+  color: var(--dm-accent);
+}
+
+.slide .chip.warn {
+  border-color: rgba(252, 211, 77, 0.42);
+  background: rgba(252, 211, 77, 0.12);
+  color: var(--dm-warn);
+}
+
+.slide code {
+  font-family: var(--dm-mono);
+  font-size: 0.88em;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: rgba(125, 211, 252, 0.11);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  color: var(--dm-accent);
+}
+
+/* Section color accents */
+.slide[data-sec="intro"],
+.slide[data-sec="architecture"],
+.slide[data-sec="solution"],
+.slide[data-sec="pipeline"] {
+  --dm-sec: var(--dm-accent);
+}
+
+.slide[data-sec="problem"],
+.slide[data-sec="challenge"],
+.slide[data-sec="risk"] {
+  --dm-sec: var(--dm-warn);
+}
+
+.slide[data-sec="workflow"],
+.slide[data-sec="demo"],
+.slide[data-sec="agents"] {
+  --dm-sec: var(--dm-accent-2);
+}
+
+.slide[data-sec="exports"],
+.slide[data-sec="metrics"],
+.slide[data-sec="results"] {
+  --dm-sec: #34D399;
+}
+
+.slide[data-sec="closing"],
+.slide[data-sec="get-started"] {
+  --dm-sec: var(--dm-accent);
+}
+
+/* Divider and closing slide variants */
+.slide.divider,
+.slide .divider {
+  background-image:
+    radial-gradient(1100px 760px at 50% 45%, rgba(125, 211, 252, 0.2), transparent 68%),
+    radial-gradient(rgba(200, 211, 230, 0.1) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px;
+}
+
+.slide.divider .content,
+.slide .divider .content {
+  justify-content: center;
+}
+
+.slide.divider .h1,
+.slide .divider .h1 {
+  font-size: 92px;
+  max-width: 1400px;
+}
+
+.slide.closing,
+.slide .closing {
+  background-image:
+    radial-gradient(1040px 700px at 80% 24%, rgba(232, 121, 249, 0.18), transparent 64%),
+    radial-gradient(900px 620px at 18% 82%, rgba(125, 211, 252, 0.18), transparent 64%),
+    radial-gradient(rgba(200, 211, 230, 0.12) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px;
+}
+
+.slide.closing .h1,
+.slide .closing .h1 {
+  font-size: 82px;
+}

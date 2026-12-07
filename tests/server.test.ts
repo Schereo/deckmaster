@@ -1,0 +1,943 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/server/app.js";
+import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
+import { DeckStore, safeResolve } from "../src/server/store.js";
+import { FullDeckPayloadSchema, SyncBundleSchema } from "../src/shared/schema.js";
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+
+function seedFixtureWorkspace(seedDir: string): void {
+  const themeDir = path.join(seedDir, "themes", "midnight-navy");
+  fs.mkdirSync(themeDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(themeDir, "theme.json"),
+    JSON.stringify(
+      {
+        name: "midnight-navy",
+        label: "Midnight Navy",
+        description: "Deep navy theme",
+        colorScheme: "dark",
+        tokens: { "--dm-bg": "#0B1830", "--dm-accent": "#7DD3FC" },
+        fonts: ["Lato", "Inter"],
+      },
+      null,
+      2,
+    ),
+  );
+  fs.writeFileSync(
+    path.join(themeDir, "theme.css"),
+    ":root { --dm-bg: #0B1830; --dm-accent: #7DD3FC; }\n",
+  );
+
+  const now = "2026-12-01T00:00:00.000Z";
+  const publicDeckDir = path.join(seedDir, "decks", "public-demo");
+  fs.mkdirSync(path.join(publicDeckDir, "slides"), { recursive: true });
+  fs.mkdirSync(path.join(publicDeckDir, "assets"), { recursive: true });
+  fs.writeFileSync(
+    path.join(publicDeckDir, "deck.json"),
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        slug: "public-demo",
+        title: "Public Demo Deck",
+        subtitle: "Seeded public deck",
+        author: "Tim",
+        theme: "midnight-navy",
+        visibility: "public",
+        brand: { name: "DeckMaster", sublabel: "Demo" },
+        sections: { intro: "Introduction" },
+        demoBaseUrl: "",
+        tokens: {},
+        slides: [
+          {
+            id: "01-intro",
+            file: "01-intro.html",
+            title: "Welcome",
+            section: "intro",
+            notes: "Opening remarks",
+            hidden: false,
+          },
+          {
+            id: "02-hidden",
+            file: "02-hidden.html",
+            title: "Hidden Slide",
+            notes: "",
+            hidden: true,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      },
+      null,
+      2,
+    ),
+  );
+  fs.writeFileSync(
+    path.join(publicDeckDir, "slides", "01-intro.html"),
+    '<div class="content fill"><h1 class="h1">Public Demo</h1><img src="assets/logo.png" /></div>',
+  );
+  fs.writeFileSync(
+    path.join(publicDeckDir, "slides", "02-hidden.html"),
+    '<div class="content"><h2 class="h2">Secret Slide</h2></div>',
+  );
+  fs.writeFileSync(path.join(publicDeckDir, "assets", "logo.png"), TINY_PNG);
+  fs.writeFileSync(path.join(publicDeckDir, "comments.json"), "[]");
+
+  const privateDeckDir = path.join(seedDir, "decks", "private-roadmap");
+  fs.mkdirSync(path.join(privateDeckDir, "slides"), { recursive: true });
+  fs.mkdirSync(path.join(privateDeckDir, "assets"), { recursive: true });
+  fs.writeFileSync(
+    path.join(privateDeckDir, "deck.json"),
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        slug: "private-roadmap",
+        title: "Private Roadmap",
+        subtitle: "Internal only",
+        author: "Tim",
+        theme: "midnight-navy",
+        visibility: "private",
+        slides: [
+          {
+            id: "01-roadmap",
+            file: "01-roadmap.html",
+            title: "Roadmap",
+            notes: "",
+            hidden: false,
+          },
+        ],
+        createdAt: now,
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      },
+      null,
+      2,
+    ),
+  );
+  fs.writeFileSync(
+    path.join(privateDeckDir, "slides", "01-roadmap.html"),
+    '<div class="content"><h1 class="h1">Confidential</h1></div>',
+  );
+  fs.writeFileSync(path.join(privateDeckDir, "comments.json"), "[]");
+}
+
+function extractSessionCookie(res: Response): string {
+  const setCookie = res.headers.get("set-cookie");
+  if (!setCookie) {
+    throw new Error("Missing Set-Cookie header");
+  }
+  const match = setCookie.match(/dm_session=([^;]+)/);
+  if (!match) {
+    throw new Error(`dm_session not found in Set-Cookie: ${setCookie}`);
+  }
+  return `dm_session=${match[1]}`;
+}
+
+async function mcpPost(
+  app: ReturnType<typeof createApp>,
+  payload: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return app.request("/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+describe("DeckMaster Backend Server", () => {
+  let tmpRoot: string;
+  let seedDir: string;
+  let dataDir: string;
+  let clientDir: string;
+
+  const ADMIN_PASSWORD = "test-admin-password";
+  const API_TOKEN = "test-api-token-12345";
+  const SESSION_SECRET = "test-session-secret";
+
+  beforeEach(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "deckmaster-test-"));
+    seedDir = path.join(tmpRoot, "seed");
+    dataDir = path.join(tmpRoot, "data");
+    clientDir = path.join(tmpRoot, "client");
+
+    seedFixtureWorkspace(seedDir);
+    fs.mkdirSync(path.join(clientDir, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(clientDir, "index.html"), "<!doctype html><html><body>SPA</body></html>");
+    fs.writeFileSync(path.join(clientDir, "assets", "app.js"), "console.log('deckmaster');");
+  });
+
+  afterEach(() => {
+    delete process.env.GIT_AUTOCOMMIT;
+    delete process.env.GIT_AUTOPUSH;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  function createTestApp(allowInsecureDev = false) {
+    return createApp({
+      dataDir,
+      seedDir,
+      clientDir,
+      auth: {
+        adminPassword: ADMIN_PASSWORD,
+        apiToken: API_TOKEN,
+        sessionSecret: SESSION_SECRET,
+        allowInsecureDev,
+      },
+    });
+  }
+
+  async function loginAsAdmin(app: ReturnType<typeof createApp>): Promise<string> {
+    const res = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    expect(res.status).toBe(200);
+    return extractSessionCookie(res);
+  }
+
+  it("responds to health check and auth status", async () => {
+    const app = createTestApp();
+
+    const healthRes = await app.request("/api/health");
+    expect(healthRes.status).toBe(200);
+    expect(await healthRes.json()).toEqual({ ok: true, version: "0.1.0" });
+
+    const statusBefore = await app.request("/api/auth/status");
+    expect(statusBefore.status).toBe(200);
+    expect(await statusBefore.json()).toEqual({
+      authenticated: false,
+      authConfigured: true,
+      allowInsecureDev: false,
+      hasPassword: true,
+    });
+  });
+
+  it("supports login cookie, secure flag over https, session auth, and logout", async () => {
+    const app = createTestApp();
+
+    const badLogin = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong-password" }),
+    });
+    expect(badLogin.status).toBe(401);
+
+    const loginRes = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-proto": "https",
+      },
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    expect(loginRes.status).toBe(200);
+    const setCookie = loginRes.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Path=/");
+    expect(setCookie).toContain("SameSite=Lax");
+    expect(setCookie).toContain("Max-Age=604800");
+    expect(setCookie).toContain("Secure");
+
+    const cookie = extractSessionCookie(loginRes);
+    const statusAfter = await app.request("/api/auth/status", {
+      headers: { Cookie: cookie },
+    });
+    expect((await statusAfter.json()).authenticated).toBe(true);
+
+    const logoutRes = await app.request("/api/auth/logout", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
+  it("rejects unauthorized mutations and private deck access, while isolating public/unlisted/private decks", async () => {
+    const app = createTestApp();
+
+    // Unauthenticated list only returns public decks
+    const unauthList = await app.request("/api/decks");
+    expect(unauthList.status).toBe(200);
+    const unauthListJson = await unauthList.json();
+    expect(unauthListJson.decks).toHaveLength(1);
+    expect(unauthListJson.decks[0].slug).toBe("public-demo");
+
+    // Public deck is readable unauthenticated (and assets/slides/comments/export work)
+    const publicRes = await app.request("/api/decks/public-demo");
+    expect(publicRes.status).toBe(200);
+    const publicJson = FullDeckPayloadSchema.parse(await publicRes.json());
+    expect(publicJson.manifest.title).toBe("Public Demo Deck");
+
+    // Private deck is blocked unauthenticated
+    expect((await app.request("/api/decks/private-roadmap")).status).toBe(401);
+    expect((await app.request("/api/decks/private-roadmap/slides/01-roadmap")).status).toBe(401);
+    expect((await app.request("/api/decks/private-roadmap/comments")).status).toBe(401);
+    expect((await app.request("/api/decks/private-roadmap/export/html")).status).toBe(401);
+
+    // Unauthenticated mutations fail with 401
+    const unauthCreate = await app.request("/api/decks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: "hacked", title: "Hacked" }),
+    });
+    expect(unauthCreate.status).toBe(401);
+    expect(await unauthCreate.json()).toEqual({ error: "Unauthorized" });
+
+    // Authenticated via cookie can view private deck and switch to unlisted with auto shareToken
+    const cookie = await loginAsAdmin(app);
+    const authPrivate = await app.request("/api/decks/private-roadmap", {
+      headers: { Cookie: cookie },
+    });
+    expect(authPrivate.status).toBe(200);
+
+    const patchUnlisted = await app.request("/api/decks/private-roadmap", {
+      method: "PATCH",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "unlisted" }),
+    });
+    expect(patchUnlisted.status).toBe(200);
+    const unlistedPayload = await patchUnlisted.json();
+    const shareToken: string = unlistedPayload.manifest.shareToken;
+    expect(shareToken).toMatch(/^[a-f0-9]{24}$/);
+
+    // Unlisted deck still hidden from unauth list & unauth access without valid token
+    expect((await (await app.request("/api/decks")).json()).decks).toHaveLength(1);
+    expect((await app.request("/api/decks/private-roadmap")).status).toBe(401);
+    expect((await app.request("/api/decks/private-roadmap?token=wrong")).status).toBe(401);
+
+    // Unlisted deck works with matching ?token=<shareToken> and strips shareToken from unauth response
+    const sharedRes = await app.request(`/api/decks/private-roadmap?token=${shareToken}`);
+    expect(sharedRes.status).toBe(200);
+    const sharedJson = await sharedRes.json();
+    expect(sharedJson.manifest.slug).toBe("private-roadmap");
+    expect(sharedJson.manifest.shareToken).toBeUndefined();
+
+    // Regenerating token invalidates old token
+    const regenRes = await app.request("/api/decks/private-roadmap", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ regenerateShareToken: true }),
+    });
+    const newToken = (await regenRes.json()).manifest.shareToken;
+    expect(newToken).toMatch(/^[a-f0-9]{24}$/);
+    expect(newToken).not.toBe(shareToken);
+    expect((await app.request(`/api/decks/private-roadmap?token=${shareToken}`)).status).toBe(401);
+    expect((await app.request(`/api/decks/private-roadmap?token=${newToken}`)).status).toBe(200);
+  });
+
+  it("supports themes listing, deck lifecycle, slide CRUD + reorder, and comments CRUD", async () => {
+    const app = createTestApp();
+    const cookie = await loginAsAdmin(app);
+    const headers = { Cookie: cookie, "Content-Type": "application/json" };
+
+    const themesRes = await app.request("/api/themes");
+    expect(themesRes.status).toBe(200);
+    expect((await themesRes.json()).themes.map((t: { name: string }) => t.name)).toContain(
+      "midnight-navy",
+    );
+    expect((await app.request("/api/themes/midnight-navy")).status).toBe(200);
+    expect((await app.request("/api/themes/does-not-exist")).status).toBe(404);
+
+    // Create deck with starter slides
+    const createRes = await app.request("/api/decks", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        slug: "launch-deck",
+        title: "Launch Deck",
+        subtitle: "Q1 Release",
+        visibility: "public",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = FullDeckPayloadSchema.parse(await createRes.json());
+    expect(created.slides).toHaveLength(2);
+    expect(created.slides[0].id).toBe("01-title");
+
+    // Update deck meta & deckCss
+    const patchRes = await app.request("/api/decks/launch-deck", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        title: "Launch Deck v2",
+        tokens: { "--dm-accent": "#38BDF8" },
+        deckCss: ".custom-banner { color: #38BDF8; }",
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = await patchRes.json();
+    expect(patched.manifest.title).toBe("Launch Deck v2");
+    expect(patched.deckCss).toContain(".custom-banner");
+
+    // Create slide
+    const addSlideRes = await app.request("/api/decks/launch-deck/slides", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: "03-metrics",
+        title: "Metrics",
+        html: '<div class="content"><h2 class="h2">99.9%</h2></div>',
+        notes: "Highlight SLA",
+        insertAfterId: "01-title",
+      }),
+    });
+    expect(addSlideRes.status).toBe(201);
+    const addedSlidePayload = await addSlideRes.json();
+    expect(addedSlidePayload.slide.id).toBe("03-metrics");
+    expect(addedSlidePayload.manifest.slides.map((s: { id: string }) => s.id)).toEqual([
+      "01-title",
+      "03-metrics",
+      "02-content",
+    ]);
+
+    // Upsert existing slide
+    const upsertRes = await app.request("/api/decks/launch-deck/slides/03-metrics", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        html: '<div class="content"><h2 class="h2">99.99%</h2></div>',
+        title: "Updated Metrics",
+      }),
+    });
+    expect(upsertRes.status).toBe(200);
+    const upsertedPayload = await upsertRes.json();
+    expect(upsertedPayload.slide.html).toContain("99.99%");
+    expect(upsertedPayload.manifest.slug).toBe("launch-deck");
+
+    // Reorder slides (must match literal /reorder before /:slideId)
+    const reorderRes = await app.request("/api/decks/launch-deck/slides/reorder", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        slideIds: ["03-metrics", "01-title", "02-content"],
+      }),
+    });
+    expect(reorderRes.status).toBe(200);
+    const reordered = await reorderRes.json();
+    expect(reordered.manifest.slides.map((s: { id: string }) => s.id)).toEqual([
+      "03-metrics",
+      "01-title",
+      "02-content",
+    ]);
+
+    // Delete slide
+    const delSlideRes = await app.request("/api/decks/launch-deck/slides/02-content", {
+      method: "DELETE",
+      headers: { Cookie: cookie },
+    });
+    expect(delSlideRes.status).toBe(200);
+    const delSlidePayload = await delSlideRes.json();
+    expect(delSlidePayload.manifest.slides.map((s: { id: string }) => s.id)).toEqual([
+      "03-metrics",
+      "01-title",
+    ]);
+
+    // Comments add, filter, resolve, delete
+    const addCommentRes = await app.request("/api/decks/launch-deck/comments", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        slideId: "03-metrics",
+        selector: "h2.h2",
+        textSnippet: "99.99%",
+        xPct: 25,
+        yPct: 40,
+        body: "Make this metric larger",
+      }),
+    });
+    expect(addCommentRes.status).toBe(201);
+    const { comment } = await addCommentRes.json();
+    expect(comment.status).toBe("open");
+
+    const resolveRes = await app.request(`/api/decks/launch-deck/comments/${comment.id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ status: "resolved" }),
+    });
+    expect(resolveRes.status).toBe(200);
+    const { comment: resolved } = await resolveRes.json();
+    expect(resolved.status).toBe("resolved");
+    expect(resolved.resolvedAt).toBeTruthy();
+
+    const openOnly = await (
+      await app.request("/api/decks/launch-deck/comments?status=open")
+    ).json();
+    expect(openOnly.comments).toHaveLength(0);
+
+    const delCommentRes = await app.request(`/api/decks/launch-deck/comments/${comment.id}`, {
+      method: "DELETE",
+      headers: { Cookie: cookie },
+    });
+    expect(delCommentRes.status).toBe(200);
+
+    // Delete deck
+    const delDeckRes = await app.request("/api/decks/launch-deck", {
+      method: "DELETE",
+      headers: { Cookie: cookie },
+    });
+    expect(delDeckRes.status).toBe(200);
+    expect((await app.request("/api/decks/launch-deck")).status).toBe(404);
+  });
+
+  it("uploads assets, exports standalone HTML with embedded data URI, and syncs bundles", async () => {
+    const app = createTestApp();
+    const cookie = await loginAsAdmin(app);
+
+    // Upload asset via multipart/form-data
+    const form = new FormData();
+    form.append("file", new File([TINY_PNG], "Hero Image (1).png", { type: "image/png" }));
+
+    const uploadRes = await app.request("/api/decks/public-demo/assets", {
+      method: "POST",
+      headers: { Cookie: cookie },
+      body: form,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploaded = await uploadRes.json();
+    expect(uploaded.filename).toBe("hero-image-1.png");
+    expect(uploaded.url).toBe("/decks/public-demo/assets/hero-image-1.png");
+
+    // Fetch binary asset
+    const assetRes = await app.request("/decks/public-demo/assets/hero-image-1.png");
+    expect(assetRes.status).toBe(200);
+    expect(assetRes.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await assetRes.arrayBuffer())).toEqual(TINY_PNG);
+
+    // Standalone HTML export embeds data URI asset and omits hidden slides
+    const exportRes = await app.request("/api/decks/public-demo/export/html");
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get("content-type")).toContain("text/html; charset=utf-8");
+    expect(exportRes.headers.get("content-disposition")).toBe(
+      'attachment; filename="public-demo.html"',
+    );
+    const html = await exportRes.text();
+    const expectedDataUri = `data:image/png;base64,${TINY_PNG.toString("base64")}`;
+    expect(html).toContain(expectedDataUri);
+    expect(html).not.toContain("Secret Slide");
+
+    // Export sync bundle and import into a new deck slug
+    const bundleRes = await app.request("/api/decks/public-demo/sync/bundle", {
+      headers: { Cookie: cookie },
+    });
+    expect(bundleRes.status).toBe(200);
+    const bundle = SyncBundleSchema.parse(await bundleRes.json());
+    expect(bundle.assets["logo.png"]).toBe(TINY_PNG.toString("base64"));
+
+    // Slug mismatch rejected
+    const mismatchRes = await app.request("/api/decks/cloned-demo/sync/import", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(bundle),
+    });
+    expect(mismatchRes.status).toBe(400);
+
+    // Matching slug succeeds cleanly
+    bundle.manifest.slug = "cloned-demo";
+    const importRes = await app.request("/api/decks/cloned-demo/sync/import", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(bundle),
+    });
+    expect(importRes.status).toBe(200);
+    const imported = FullDeckPayloadSchema.parse(await importRes.json());
+    expect(imported.manifest.slug).toBe("cloned-demo");
+    expect(imported.slides).toHaveLength(2);
+  });
+
+  it("rejects path traversal across store, deck assets, and client assets", async () => {
+    const app = createTestApp();
+
+    expect(() => safeResolve(dataDir, "../etc/passwd")).toThrow();
+    expect(() => safeResolve(dataDir, "decks/foo\0bar")).toThrow();
+
+    const store = new DeckStore(dataDir, seedDir);
+    await store.ensureSeeded();
+    await expect(store.readAsset("public-demo", "../deck.json")).rejects.toThrow();
+    await expect(store.getSlide("public-demo", "../deck")).rejects.toThrow();
+
+    const traversal1 = await app.request("/decks/public-demo/assets/..%2F..%2Fpackage.json");
+    expect(traversal1.status).toBeGreaterThanOrEqual(400);
+    expect(traversal1.status).toBeLessThan(500);
+
+    const invalidFilename = await app.request("/decks/public-demo/assets/.hidden");
+    expect(invalidFilename.status).toBe(400);
+
+    const traversalDotDot = await app.request("/decks/public-demo/assets/..");
+    expect(traversalDotDot.status).toBeGreaterThanOrEqual(400);
+    expect(traversalDotDot.status).toBeLessThan(500);
+
+    const traversal3 = await app.request("/api/decks/..%2Fseed");
+    expect(traversal3.status).toBeGreaterThanOrEqual(400);
+    expect(traversal3.status).toBeLessThan(500);
+
+    const traversal4 = await app.request("/assets/..%2F..%2Fpackage.json");
+    expect(traversal4.status).toBe(400);
+
+    const missingClientAsset = await app.request("/assets/does-not-exist.js");
+    expect(missingClientAsset.status).toBe(404);
+
+    // Unknown /api/* and /decks/* return 404 JSON rather than SPA index.html
+    const unknownApi = await app.request("/api/nonexistent");
+    expect(unknownApi.status).toBe(404);
+    expect(await unknownApi.json()).toEqual({ error: "Not found" });
+
+    const unknownDecks = await app.request("/decks/public-demo/unknown/route");
+    expect(unknownDecks.status).toBe(404);
+
+    // SPA routes serve index.html and static /assets/* serves JS
+    const spaRoot = await app.request("/");
+    expect(spaRoot.status).toBe(200);
+    expect(await spaRoot.text()).toContain("SPA");
+
+    const spaDeck = await app.request("/public-demo");
+    expect(spaDeck.status).toBe(200);
+    expect(await spaDeck.text()).toContain("SPA");
+
+    const clientJs = await app.request("/assets/app.js");
+    expect(clientJs.status).toBe(200);
+    expect(await clientJs.text()).toContain("deckmaster");
+  });
+
+  it("handles MCP initialize, tools/list, and tools/call over /mcp with Bearer auth", async () => {
+    const app = createTestApp();
+    const cookie = await loginAsAdmin(app);
+
+    // /mcp rejects unauthenticated and cookie-only requests when API token is configured
+    expect(
+      (
+        await mcpPost(app, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1.0.0" },
+          },
+        })
+      ).status,
+    ).toBe(401);
+
+    expect(
+      (
+        await mcpPost(
+          app,
+          { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+          { Cookie: cookie },
+        )
+      ).status,
+    ).toBe(401);
+
+    const authHeaders = { Authorization: `Bearer ${API_TOKEN}` };
+
+    // 1. initialize
+    const initRes = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "vitest", version: "0.1.0" },
+        },
+      },
+      authHeaders,
+    );
+    expect(initRes.status).toBe(200);
+    const initJson = await initRes.json();
+    expect(initJson.result.serverInfo.name).toBe("deckmaster");
+
+    // 2. tools/list
+    const listToolsRes = await mcpPost(
+      app,
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      authHeaders,
+    );
+    expect(listToolsRes.status).toBe(200);
+    const listToolsJson = await listToolsRes.json();
+    const toolNames = listToolsJson.result.tools.map((t: { name: string }) => t.name);
+    expect(toolNames).toEqual(
+      expect.arrayContaining([
+        "list_themes",
+        "list_decks",
+        "get_deck",
+        "create_deck",
+        "update_deck_meta",
+        "get_slide",
+        "upsert_slide",
+        "delete_slide",
+        "reorder_slides",
+        "list_comments",
+        "resolve_comment",
+      ]),
+    );
+
+    // 3. tools/call -> list_decks
+    const listDecksRes = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "list_decks", arguments: {} },
+      },
+      authHeaders,
+    );
+    expect(listDecksRes.status).toBe(200);
+    const listDecksJson = await listDecksRes.json();
+    const decksPayload = JSON.parse(listDecksJson.result.content[0].text);
+    expect(decksPayload.decks.map((d: { slug: string }) => d.slug)).toEqual(
+      expect.arrayContaining(["public-demo", "private-roadmap"]),
+    );
+
+    // 4. tools/call -> upsert_slide
+    const upsertRes = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "upsert_slide",
+          arguments: {
+            slug: "public-demo",
+            slideId: "03-mcp-added",
+            title: "Created via MCP",
+            html: '<div class="content"><h2 class="h2">MCP Slide</h2></div>',
+            notes: "Generated by AI",
+          },
+        },
+      },
+      authHeaders,
+    );
+    expect(upsertRes.status).toBe(200);
+    const upsertJson = await upsertRes.json();
+    expect(upsertJson.result.isError).toBeFalsy();
+    const slideData = JSON.parse(upsertJson.result.content[0].text);
+    expect(slideData.id).toBe("03-mcp-added");
+    expect(slideData.html).toContain("MCP Slide");
+
+    // Verify slide persisted in REST API
+    const checkSlideRes = await app.request("/api/decks/public-demo/slides/03-mcp-added");
+    expect(checkSlideRes.status).toBe(200);
+    expect((await checkSlideRes.json()).title).toBe("Created via MCP");
+
+    // 5. Exercise remaining MCP tools end-to-end
+    const listThemesRes = await mcpPost(
+      app,
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_themes", arguments: {} } },
+      authHeaders,
+    );
+    expect(JSON.parse((await listThemesRes.json()).result.content[0].text).themes).toHaveLength(1);
+
+    const createDeckMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: {
+          name: "create_deck",
+          arguments: { slug: "mcp-deck", title: "MCP Deck", visibility: "private" },
+        },
+      },
+      authHeaders,
+    );
+    expect((await createDeckMcp.json()).result.isError).toBeFalsy();
+
+    const updateMetaMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: {
+          name: "update_deck_meta",
+          arguments: { slug: "mcp-deck", subtitle: "Updated via MCP", deckCss: ".x { color: red; }" },
+        },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await updateMetaMcp.json()).result.content[0].text).deckCss).toContain(".x");
+
+    const getSlideMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "get_slide", arguments: { slug: "mcp-deck", slideId: "01-title" } },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await getSlideMcp.json()).result.content[0].text).id).toBe("01-title");
+
+    const reorderMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 9,
+        method: "tools/call",
+        params: {
+          name: "reorder_slides",
+          arguments: { slug: "mcp-deck", slideIds: ["02-content", "01-title"] },
+        },
+      },
+      authHeaders,
+    );
+    expect(
+      JSON.parse((await reorderMcp.json()).result.content[0].text).slides.map(
+        (s: { id: string }) => s.id,
+      ),
+    ).toEqual(["02-content", "01-title"]);
+
+    // Add a comment via REST then list + resolve via MCP
+    const commentRes = await app.request("/api/decks/mcp-deck/comments", {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ slideId: "01-title", body: "Tighten headline" }),
+    });
+    const { comment: addedComment } = await commentRes.json();
+
+    const listCommentsMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: { name: "list_comments", arguments: { slug: "mcp-deck", status: "open" } },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await listCommentsMcp.json()).result.content[0].text).count).toBe(1);
+
+    const resolveCommentMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "resolve_comment",
+          arguments: { slug: "mcp-deck", commentId: addedComment.id },
+        },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await resolveCommentMcp.json()).result.content[0].text).status).toBe(
+      "resolved",
+    );
+
+    const deleteSlideMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 12,
+        method: "tools/call",
+        params: { name: "delete_slide", arguments: { slug: "mcp-deck", slideId: "02-content" } },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await deleteSlideMcp.json()).result.content[0].text).ok).toBe(true);
+
+    const getDeckMcp = await mcpPost(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 13,
+        method: "tools/call",
+        params: { name: "get_deck", arguments: { slug: "mcp-deck" } },
+      },
+      authHeaders,
+    );
+    expect(JSON.parse((await getDeckMcp.json()).result.content[0].text).slides).toHaveLength(1);
+  });
+
+  it("supports allowInsecureDev only when auth is unconfigured and avoids re-seeding", async () => {
+    // No password/token + allowInsecureDev=true allows both API and /mcp
+    const devApp = createApp({
+      dataDir,
+      seedDir,
+      auth: { adminPassword: "", apiToken: "", sessionSecret: "", allowInsecureDev: true },
+    });
+
+    const devStatus = await (await devApp.request("/api/auth/status")).json();
+    expect(devStatus).toEqual({
+      authenticated: true,
+      authConfigured: false,
+      allowInsecureDev: true,
+      hasPassword: false,
+    });
+
+    const mcpNoAuth = await mcpPost(devApp, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: {},
+    });
+    expect(mcpNoAuth.status).toBe(200);
+
+    // Deterministic session secret derived when password is set without explicit sessionSecret
+    const derivedApp = createApp({
+      dataDir,
+      seedDir,
+      auth: { adminPassword: "pw-without-session-secret", apiToken: "", sessionSecret: "" },
+    });
+    const loginRes = await derivedApp.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "pw-without-session-secret" }),
+    });
+    expect(loginRes.status).toBe(200);
+    const derivedCookie = extractSessionCookie(loginRes);
+    const verified = await derivedApp.request("/api/auth/status", {
+      headers: { Cookie: derivedCookie },
+    });
+    expect((await verified.json()).authenticated).toBe(true);
+
+    // Verify ensureSeeded does not overwrite existing decks
+    const store = new DeckStore(dataDir, seedDir);
+    await store.ensureSeeded();
+    await store.updateDeckManifest("public-demo", { title: "User Edited Title" });
+    const store2 = new DeckStore(dataDir, seedDir);
+    await store2.ensureSeeded();
+    const deck = await store2.getDeckManifest("public-demo");
+    expect(deck?.title).toBe("User Edited Title");
+  });
+
+  it("commits changes in a git-initialized dataDir when GIT_AUTOCOMMIT=true", async () => {
+    const gitDataDir = path.join(tmpRoot, "git-data");
+    fs.mkdirSync(gitDataDir, { recursive: true });
+    execFileSync("git", ["init"], { cwd: gitDataDir });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: gitDataDir });
+    execFileSync("git", ["config", "user.name", "DeckMaster Test"], { cwd: gitDataDir });
+
+    const store = new DeckStore(gitDataDir, seedDir);
+    await store.ensureSeeded();
+    await store.createDeck({ slug: "git-deck", title: "Git Deck" });
+
+    process.env.GIT_AUTOCOMMIT = "true";
+    scheduleGitCommit(gitDataDir, "feat: add git-deck");
+    await flushGitCommits(gitDataDir);
+
+    const logOut = execFileSync("git", ["log", "-1", "--pretty=%s"], {
+      cwd: gitDataDir,
+      encoding: "utf8",
+    }).trim();
+    expect(logOut).toBe("feat: add git-deck");
+  });
+});

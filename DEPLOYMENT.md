@@ -1,0 +1,331 @@
+# Remote Server Deployment Guide
+
+This guide walks through deploying **DeckMaster** on a remote Linux server behind a TLS reverse proxy using **`presentations.timsigl.de`** as a concrete example. Replace `presentations.timsigl.de` with your own domain wherever it appears.
+
+DeckMaster runs as a lightweight Node.js 22 container (~150–250 MB image, zero headless Chromium) and stores all decks, slides, assets, themes, and inline review comments as plain files in `./data`.
+
+---
+
+## Prerequisites
+
+- **Server**: Any Linux VPS/VM with **>= 512 MB RAM** (1 GB+ comfortable) and >= 1 GB free disk space.
+- **Software**:
+  - Docker Engine + Docker Compose v2 (`docker compose version`)
+  - `git` and `openssl`
+  - One TLS reverse proxy on the host or Docker network: **Caddy** (recommended), **Nginx + Certbot**, or **Traefik**.
+- **DNS & Firewall**:
+  - DNS `A` (and optionally `AAAA`) record for `presentations.timsigl.de` pointing to your server's public IP.
+  - Inbound ports `80` and `443` open in your firewall; keep port `3000` private (DeckMaster binds to `127.0.0.1:3000` by default).
+
+---
+
+## Step 1: Clone the Repository
+
+SSH into your server and clone DeckMaster into your preferred directory (for example `/opt/deckmaster` or `~/deckmaster`):
+
+```bash
+git clone https://github.com/Schereo/deckmaster.git
+cd deckmaster
+```
+
+---
+
+## Step 2: Generate Secrets & Create `.env`
+
+Copy the environment template and generate cryptographically random secrets:
+
+```bash
+cp .env.example .env
+openssl rand -hex 32   # copy output -> DECKMASTER_API_TOKEN
+openssl rand -hex 32   # copy output -> DECKMASTER_SESSION_SECRET
+```
+
+Edit `.env` (for example with `nano .env`) and fill in your production values:
+
+```dotenv
+DECKMASTER_ADMIN_PASSWORD=choose-a-strong-admin-password
+DECKMASTER_API_TOKEN=<first-64-char-hex-from-openssl>
+DECKMASTER_SESSION_SECRET=<second-64-char-hex-from-openssl>
+DECKMASTER_PUBLIC_URL=https://presentations.timsigl.de
+
+PORT=3000
+HOST=0.0.0.0
+
+GIT_AUTOCOMMIT=false
+GIT_AUTOPUSH=false
+```
+
+Lock down `.env` file permissions and prepare the persistent `./data` directory so the container's unprivileged `node` user (UID/GID `1000`) can write to it:
+
+```bash
+chmod 600 .env
+mkdir -p data
+sudo chown -R 1000:1000 data
+```
+
+> **First-boot auto-seeding:** The Docker image bundles default themes and a `welcome` deck in `/app/seed-data`. When `./data` is empty on first startup, DeckMaster automatically copies them into `/app/data` (`./data` on the host).
+
+---
+
+## Step 3: Build, Start & Verify Health
+
+Build and start the container in the background:
+
+```bash
+docker compose up -d --build
+```
+
+Check container status and verify the local health endpoint:
+
+```bash
+docker compose ps
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+If you need to inspect startup logs:
+
+```bash
+docker compose logs -f deckmaster
+```
+
+---
+
+## Step 4: Configure a Reverse Proxy with TLS
+
+DeckMaster listens only on `127.0.0.1:3000`. Put a TLS-terminating reverse proxy in front of it. Choose **one** of the options below.
+
+### Option A: Caddy (Recommended — Automatic HTTPS)
+
+Install Caddy, then edit `/etc/caddy/Caddyfile`:
+
+```caddyfile
+presentations.timsigl.de {
+    encode zstd gzip
+
+    reverse_proxy 127.0.0.1:3000 {
+        # Ensure Streamable HTTP / MCP responses flush immediately without buffering
+        flush_interval -1
+    }
+}
+```
+
+Validate and reload Caddy:
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+```
+
+---
+
+### Option B: Nginx + Certbot
+
+Create `/etc/nginx/sites-available/presentations.timsigl.de`:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name presentations.timsigl.de;
+
+    # Allow larger deck sync bundles, PPTX/HTML imports, and media assets
+    client_max_body_size 30m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Required for clean Streamable HTTP / MCP streaming
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+Enable the site, verify syntax, reload Nginx, and obtain a Let's Encrypt certificate with Certbot:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/presentations.timsigl.de /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d presentations.timsigl.de
+```
+
+*(Ensure `client_max_body_size 30m;` remains inside the SSL `server { ... }` block Certbot generates, or place it in the `http { ... }` block of `/etc/nginx/nginx.conf`.)*
+
+---
+
+### Option C: Traefik (Docker Labels)
+
+If Traefik is already running in Docker on an external network (e.g., `proxy`), create a `docker-compose.override.yml` alongside `docker-compose.yml` (keep `docker-compose.override.yml` untracked or local to the server):
+
+```yaml
+services:
+  deckmaster:
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.deckmaster.rule=Host(`presentations.timsigl.de`)"
+      - "traefik.http.routers.deckmaster.entrypoints=websecure"
+      - "traefik.http.routers.deckmaster.tls.certresolver=letsencrypt"
+      - "traefik.http.services.deckmaster.loadbalancer.server.port=3000"
+
+networks:
+  proxy:
+    external: true
+```
+
+Apply the override:
+
+```bash
+docker compose up -d
+```
+
+### Verify External HTTPS Access
+
+From your workstation (or the server):
+
+```bash
+curl -fsS https://presentations.timsigl.de/api/health
+```
+
+Open `https://presentations.timsigl.de` in a browser and test logging in with `DECKMASTER_ADMIN_PASSWORD`.
+
+---
+
+## Step 5: Connect Local AI Agents & CLI from Your Workstation
+
+### 5a. Install the DeckMaster Agent Skill
+
+Install `skills/deckmaster/SKILL.md` into your coding agent's skill directory so your agent understands DeckMaster's HTML slide layout conventions, design tokens, and review-comment workflow. For example, with Claude Code or Codex:
+
+```bash
+# User-global skill install example (from a local clone of deckmaster):
+mkdir -p ~/.claude/skills/deckmaster
+cp skills/deckmaster/SKILL.md ~/.claude/skills/deckmaster/SKILL.md
+```
+
+### 5b. Sync Decks with the Local CLI (`push` / `pull`)
+
+On your local workstation (in a local clone with dependencies installed via `PUPPETEER_SKIP_DOWNLOAD=true npm ci`), export your remote server URL and API token:
+
+```bash
+export DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
+export DECKMASTER_API_TOKEN="<your-DECKMASTER_API_TOKEN>"
+```
+
+Workflow examples:
+
+```bash
+# Pull an existing deck (including browser edits & review comments) to ./data/decks/<slug>
+npm run cli -- pull <slug>
+
+# Print open inline review comments from the browser as Markdown
+npm run cli -- comments <slug>
+
+# Validate local manifest, slide HTML files, and asset references
+npm run cli -- check <slug>
+
+# Push local changes back to the remote DeckMaster server
+npm run cli -- push <slug>
+```
+
+*(If you run `npm run build && npm link`, you can invoke `deckmaster` directly instead of `npm run cli --`.)*
+
+### 5c. Connect via Streamable HTTP MCP (`/mcp`)
+
+DeckMaster exposes a Streamable HTTP Model Context Protocol server at:
+
+```text
+https://presentations.timsigl.de/mcp
+```
+
+Authenticate requests with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. Example MCP client configuration (`.mcp.json` / Claude Code / compatible HTTP MCP clients):
+
+```json
+{
+  "mcpServers": {
+    "deckmaster": {
+      "type": "http",
+      "url": "https://presentations.timsigl.de/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_DECKMASTER_API_TOKEN"
+      }
+    }
+  }
+}
+```
+
+You can verify that `/mcp` rejects unauthenticated requests cleanly:
+
+```bash
+curl -i https://presentations.timsigl.de/mcp
+```
+
+---
+
+## Step 6: Updating, Backups & Optional Git-Sync
+
+### Updating to a New Release
+
+```bash
+cd /path/to/deckmaster
+git pull
+docker compose up -d --build
+```
+
+Your `./data` directory is bind-mounted at `/app/data`, so decks, themes, and comments persist across rebuilds.
+
+### Backups
+
+All mutable application state lives inside `./data` (plus your secrets in `.env`):
+
+```bash
+tar -czf "deckmaster-data-$(date +%F).tar.gz" data/
+```
+
+Store backups of `data/` and `.env` off-host (do **not** commit `.env` to Git).
+
+### Optional Git-Sync Inside `./data`
+
+The runtime container includes `git` and `ca-certificates`. If you want every browser edit, slide update, and review comment automatically committed to version control inside `./data`:
+
+1. Initialize a Git repository inside `./data` and configure a local commit identity (so commits work inside the container as UID `1000`):
+
+   ```bash
+   git init data
+   git -C data config user.name "DeckMaster"
+   git -C data config user.email "deckmaster@presentations.timsigl.de"
+   git -C data add -A
+   git -C data commit -m "Initial deck data"
+   sudo chown -R 1000:1000 data
+   ```
+
+2. Optionally add a remote (for `GIT_AUTOPUSH=true`):
+
+   ```bash
+   git -C data remote add origin https://<token>@github.com/<you>/<your-decks-repo>.git
+   git -C data branch -M main
+   git -C data push -u origin main
+   sudo chown -R 1000:1000 data
+   ```
+
+3. Enable auto-commit (and optionally auto-push) in `.env`:
+
+   ```dotenv
+   GIT_AUTOCOMMIT=true
+   GIT_AUTOPUSH=false
+   ```
+
+4. Recreate the container to apply the updated `.env`:
+
+   ```bash
+   docker compose up -d
+   ```

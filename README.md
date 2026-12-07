@@ -1,0 +1,173 @@
+# DeckMaster
+
+**AI-first HTML presentation engine** with live web presenting, manual browser editing, visual inline review comments, Streamable HTTP MCP + CLI workflows, and HTML/PDF/PPTX export.
+
+Built for [Schereo/deckmaster](https://github.com/Schereo/deckmaster).
+
+---
+
+## Why DeckMaster?
+
+- **Lightweight (~150–250 MB Node Container, Zero Chromium Bloat)**: Runs cleanly on a 512 MB VPS. Unlike server-side Puppeteer renderers that ship a 300+ MB browser binary, DeckMaster uses `PUPPETEER_SKIP_DOWNLOAD=true` on install and delegates PDF printing and PPTX export (`dom-to-pptx`) to the client browser.
+- **Git-Friendly File-Per-Slide Format**: Every deck lives under `data/decks/<slug>/` with one HTML fragment per slide (`slides/*.html`), a JSON manifest, optional CSS overrides, local assets, and JSON review comments.
+- **Live Web Presenter + Manual Browser Editing**: Fixed 1920×1080 16:9 stage scaled smoothly to any viewport, complete with inline browser editing (`E`), grid overview (`G`), speaker notes (`N`/`S`), and live demo links (`D`).
+- **Visual Inline Review Comments (`C`)**: Click anywhere on a slide in the browser to leave pinned feedback. DeckMaster records coordinates, CSS selectors, text snippets, and computed styles so AI agents can pinpoint and fix exact elements.
+- **MCP Server + CLI Sync for AI Agents**: Connect remote coding agents directly over Streamable HTTP (`/mcp`) or sync locally with `deckmaster push` / `deckmaster pull`.
+- **Multi-Format Export**: Export single-file self-contained HTML (`export-html`), print-ready 1920×1080 PDF (`?print`), or `.pptx` directly from the browser.
+
+---
+
+## Architecture & Directory Structure
+
+```text
+deckmaster/
+├── src/
+│   ├── client/        # Vite web app: library, presenter, manual editor, comments, PPTX export
+│   ├── server/        # Hono Node.js server: REST API, auth, store, Streamable HTTP /mcp, git sync
+│   ├── shared/        # Zod schemas, standalone HTML builder, shared utilities
+│   └── cli/           # Local CLI (`deckmaster` / `npm run cli`)
+├── data/              # Mutable runtime data (copied to /app/seed-data in Docker)
+│   ├── themes/        # Built-in themes (`midnight-navy`, `editorial-light`, `minimal-mono`)
+│   │   └── <theme>/
+│   │       ├── theme.json
+│   │       └── theme.css
+│   └── decks/
+│       └── <slug>/    # Deck directory (e.g. `welcome`)
+│           ├── deck.json      # Deck manifest (metadata, theme, tokens, slide order)
+│           ├── theme.css      # Optional deck-specific CSS overrides
+│           ├── comments.json  # Visual inline review comments
+│           ├── slides/
+│           │   ├── 01-title.html
+│           │   └── ...
+│           └── assets/
+│               └── ...
+├── skills/
+│   └── deckmaster/
+│       └── SKILL.md   # Agent authoring & review playbook
+├── Dockerfile
+├── docker-compose.yml
+├── DEPLOYMENT.md      # Remote VPS + TLS + Agent setup guide
+└── .env.example
+```
+
+---
+
+## Quickstart
+
+### Local Development
+
+```bash
+git clone https://github.com/Schereo/deckmaster.git
+cd deckmaster
+cp .env.example .env
+
+# Install dependencies without downloading headless Chromium
+PUPPETEER_SKIP_DOWNLOAD=true npm ci
+
+# Start API server (http://127.0.0.1:3000) and Vite client (http://localhost:5173)
+npm run dev:server
+npm run dev:client
+```
+
+Production build & verification commands:
+
+```bash
+npm run typecheck
+npm run build
+npm test
+npm start
+```
+
+### Docker (Self-Hosted)
+
+```bash
+cp .env.example .env
+# Edit .env and set DECKMASTER_ADMIN_PASSWORD, DECKMASTER_API_TOKEN, DECKMASTER_SESSION_SECRET
+
+docker compose up -d --build
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+On first start with an empty `./data` directory, DeckMaster automatically seeds default themes and the `welcome` deck from `/app/seed-data`.
+
+For full remote deployment instructions (domain setup, secrets generation, Caddy / Nginx / Traefik TLS configs, backups, and connecting remote AI agents), see **[DEPLOYMENT.md](./DEPLOYMENT.md)**.
+
+---
+
+## Presenter Keyboard Shortcuts & URL Modes
+
+| Key / Query | Action |
+| --- | --- |
+| `→` / `Space` *(also `PageDown` / `Enter`)* | Next slide |
+| `←` *(also `PageUp` / `Backspace`)* | Previous slide |
+| `Home` / `End` | Jump to first / last slide |
+| `N` | Toggle speaker notes overlay |
+| `F` | Toggle fullscreen |
+| `G` | Toggle slide grid overview |
+| `D` | Open current slide's live demo URL |
+| `S` | Open speaker view / notes |
+| `E` | Toggle manual browser edit mode *(admin login required)* |
+| `C` | Toggle inline review comment pinning *(admin login required)* |
+| `?all` | Render all slides stacked vertically in a scrollable document |
+| `?print` | Render print layout (1920×1080 `@page`) and open browser Print / Save as PDF |
+
+---
+
+## CLI Reference
+
+Run commands locally during development with `npm run cli -- <command>` (or `deckmaster <command>` after `npm run build && npm link`):
+
+| Command | Description |
+| --- | --- |
+| `new` | Scaffold a new deck under `DATA_DIR/decks/<slug>` |
+| `list` | List local decks with slide counts and open comment counts |
+| `check` | Validate a deck's manifest, slide HTML files, and asset references |
+| `import-pptx` | Import slides and assets from an existing `.pptx` deck |
+| `import-html` | Convert a standalone HTML presentation into DeckMaster's file-per-slide layout |
+| `export-html` | Build a self-contained single-file HTML presentation with embedded assets |
+| `comments` | Print open inline review comments as structured Markdown for AI review |
+| `push` | Push a local deck sync bundle to `DECKMASTER_REMOTE_URL` using `DECKMASTER_API_TOKEN` |
+| `pull` | Pull a remote deck sync bundle (slides, assets, edits, comments) to local `DATA_DIR` |
+
+Example remote sync workflow:
+
+```bash
+export DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
+export DECKMASTER_API_TOKEN="your-api-token"
+
+npm run cli -- pull my-deck
+npm run cli -- comments my-deck
+npm run cli -- check my-deck
+npm run cli -- push my-deck
+```
+
+---
+
+## MCP Server & AI Agent Workflow
+
+DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via `Authorization: Bearer <DECKMASTER_API_TOKEN>`:
+
+- **Deck & Theme Discovery**: List decks, inspect manifests, read themes, CSS tokens, and full slide HTML.
+- **Slide Authoring & Editing**: Create, update, reorder, show/hide, and delete slides and speaker notes.
+- **Asset & Sync Operations**: Manage deck assets, adjust deck visibility (`public`, `unlisted`, `private`), and import/export sync bundles.
+- **Review Comment Resolution**: Fetch open inline comments (including CSS selector, text snippet, computed styles, and coordinates) and mark comments resolved once addressed.
+
+See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)** for the agent presentation authoring skill.
+
+---
+
+## Security & Visibility Model
+
+- **Deck Visibility**:
+  - `public`: Visible in the deck library and accessible to anyone.
+  - `unlisted`: Accessible via its unique `shareToken` link without appearing in public listings.
+  - `private`: Accessible only to authenticated admins or Bearer API token holders.
+- **Authentication**:
+  - Browser manual editing, deck creation/deletion, visibility updates, and inline comment posting require logging in with `DECKMASTER_ADMIN_PASSWORD` (HMAC-signed HTTP-only cookie using `DECKMASTER_SESSION_SECRET`).
+  - Remote automation (`/mcp`, `/api/decks/:slug/sync/*`, CLI `push`/`pull`) authenticates with `DECKMASTER_API_TOKEN`.
+
+---
+
+## License
+
+[MIT](./LICENSE)

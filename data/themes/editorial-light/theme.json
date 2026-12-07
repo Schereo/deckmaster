@@ -1,0 +1,23 @@
+{
+  "name": "editorial-light",
+  "label": "Editorial Light",
+  "description": "Warm editorial paper canvas with deep charcoal ink, cobalt and terracotta accents, paired with Newsreader display serif and Inter body typography.",
+  "colorScheme": "light",
+  "tokens": {
+    "--dm-bg": "#FAF8F4",
+    "--dm-bg-deep": "#EFECE5",
+    "--dm-ink": "#141820",
+    "--dm-ink-2": "#384152",
+    "--dm-ink-3": "#647084",
+    "--dm-line": "rgba(20, 24, 32, 0.13)",
+    "--dm-card": "rgba(255, 255, 255, 0.78)",
+    "--dm-accent": "#1D4ED8",
+    "--dm-accent-2": "#C2410C",
+    "--dm-warn": "#C2410C",
+    "--dm-radius": "16px",
+    "--dm-font": "\"Inter\", system-ui, -apple-system, sans-serif",
+    "--dm-display-font": "\"Newsreader\", Georgia, serif",
+    "--dm-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
+  },
+  "fonts": ["Newsreader", "Inter", "JetBrains Mono"]
+}

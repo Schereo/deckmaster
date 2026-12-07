@@ -1,0 +1,21 @@
+services:
+  deckmaster:
+    build: .
+    image: deckmaster:latest
+    container_name: deckmaster
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      DATA_DIR: "/app/data"
+      SEED_DIR: "/app/seed-data"
+      CLIENT_DIR: "/app/dist/client"
+    volumes:
+      - ./data:/app/data
+    # DeckMaster runs in Node.js without headless Chromium (~150-250 MB image, low RSS).
+    # Uncomment to enforce a hard memory limit on small VPS hosts:
+    # mem_limit: 512m

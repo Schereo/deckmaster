@@ -1,0 +1,23 @@
+{
+  "name": "minimal-mono",
+  "label": "Minimal Mono",
+  "description": "High-contrast obsidian workspace with slate neutrals, emerald signal accents, crisp hairline borders, and Inter plus JetBrains Mono typography.",
+  "colorScheme": "dark",
+  "tokens": {
+    "--dm-bg": "#0D0F12",
+    "--dm-bg-deep": "#07080A",
+    "--dm-ink": "#F8FAFC",
+    "--dm-ink-2": "#CBD5E1",
+    "--dm-ink-3": "#94A3B8",
+    "--dm-line": "rgba(148, 163, 184, 0.18)",
+    "--dm-card": "rgba(255, 255, 255, 0.024)",
+    "--dm-accent": "#34D399",
+    "--dm-accent-2": "#94A3B8",
+    "--dm-warn": "#FBBF24",
+    "--dm-radius": "10px",
+    "--dm-font": "\"Inter\", system-ui, -apple-system, sans-serif",
+    "--dm-display-font": "\"Inter\", system-ui, -apple-system, sans-serif",
+    "--dm-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
+  },
+  "fonts": ["Inter", "JetBrains Mono"]
+}

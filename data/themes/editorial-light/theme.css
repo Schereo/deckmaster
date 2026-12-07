@@ -1,0 +1,166 @@
+:root {
+  --dm-bg: #FAF8F4;
+  --dm-bg-deep: #EFECE5;
+  --dm-ink: #141820;
+  --dm-ink-2: #384152;
+  --dm-ink-3: #647084;
+  --dm-line: rgba(20, 24, 32, 0.13);
+  --dm-card: rgba(255, 255, 255, 0.78);
+  --dm-accent: #1D4ED8;
+  --dm-accent-2: #C2410C;
+  --dm-warn: #C2410C;
+  --dm-sec: var(--dm-accent);
+  --dm-radius: 16px;
+  --dm-font: "Inter", system-ui, -apple-system, sans-serif;
+  --dm-display-font: "Newsreader", Georgia, serif;
+  --dm-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.slide {
+  background-color: var(--dm-bg);
+  background-image:
+    radial-gradient(900px 620px at 90% 8%, rgba(29, 78, 216, 0.065), transparent 64%),
+    radial-gradient(840px 560px at 10% 92%, rgba(194, 65, 12, 0.06), transparent 64%),
+    linear-gradient(to bottom, rgba(20, 24, 32, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 56px;
+  color: var(--dm-ink);
+}
+
+.slide .h1,
+.slide .h2 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.slide .h1 em,
+.slide .h2 em,
+.slide .accent {
+  font-style: italic;
+  color: var(--dm-accent);
+}
+
+.slide .kicker {
+  color: var(--dm-sec);
+  letter-spacing: 0.18em;
+}
+
+.slide .card {
+  box-shadow: 0 12px 34px -22px rgba(20, 24, 32, 0.22);
+}
+
+.slide .card.featured {
+  border-color: rgba(29, 78, 216, 0.34);
+  background: rgba(29, 78, 216, 0.045);
+}
+
+.slide .chip {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.slide .chip.accent {
+  border-color: rgba(29, 78, 216, 0.3);
+  background: rgba(29, 78, 216, 0.08);
+  color: var(--dm-accent);
+}
+
+.slide .chip.warn {
+  border-color: rgba(194, 65, 12, 0.3);
+  background: rgba(194, 65, 12, 0.08);
+  color: var(--dm-accent-2);
+}
+
+.slide code {
+  font-family: var(--dm-mono);
+  font-size: 0.88em;
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: rgba(20, 24, 32, 0.06);
+  border: 1px solid rgba(20, 24, 32, 0.12);
+  color: var(--dm-accent);
+}
+
+.slide .dm-secchip i {
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.12);
+}
+
+.slide .dm-live .tag {
+  background: var(--dm-accent-2);
+  color: #FAF8F4;
+}
+
+.slide .shot {
+  box-shadow: 0 28px 70px -26px rgba(20, 24, 32, 0.22), 0 0 0 1px var(--dm-line);
+}
+
+.notes {
+  background: rgba(20, 24, 32, 0.94);
+  color: #FAF8F4;
+}
+
+/* Section color accents */
+.slide[data-sec="intro"],
+.slide[data-sec="architecture"],
+.slide[data-sec="solution"],
+.slide[data-sec="pipeline"] {
+  --dm-sec: var(--dm-accent);
+}
+
+.slide[data-sec="problem"],
+.slide[data-sec="challenge"],
+.slide[data-sec="risk"] {
+  --dm-sec: var(--dm-accent-2);
+}
+
+.slide[data-sec="workflow"],
+.slide[data-sec="demo"],
+.slide[data-sec="agents"] {
+  --dm-sec: #0F766E;
+}
+
+.slide[data-sec="exports"],
+.slide[data-sec="metrics"],
+.slide[data-sec="results"] {
+  --dm-sec: var(--dm-accent);
+}
+
+.slide[data-sec="closing"],
+.slide[data-sec="get-started"] {
+  --dm-sec: var(--dm-accent-2);
+}
+
+/* Divider and closing slide variants */
+.slide.divider,
+.slide .divider {
+  background-color: #F3EFE7;
+  background-image:
+    radial-gradient(960px 680px at 50% 45%, rgba(29, 78, 216, 0.08), transparent 68%);
+}
+
+.slide.divider .content,
+.slide .divider .content {
+  justify-content: center;
+  border-top: 2px solid var(--dm-ink);
+  border-bottom: 1px solid var(--dm-line);
+  padding: 56px 0;
+}
+
+.slide.divider .h1,
+.slide .divider .h1 {
+  font-size: 92px;
+  max-width: 1420px;
+}
+
+.slide.closing,
+.slide .closing {
+  background-color: #141820;
+  background-image:
+    radial-gradient(900px 600px at 85% 15%, rgba(194, 65, 12, 0.2), transparent 64%),
+    radial-gradient(840px 580px at 15% 88%, rgba(29, 78, 216, 0.22), transparent 64%);
+  color: #FAF8F4;
+  --dm-ink: #FAF8F4;
+  --dm-ink-2: #D5DBE5;
+  --dm-ink-3: #9AA3B4;
+  --dm-line: rgba(250, 248, 244, 0.16);
+  --dm-card: rgba(250, 248, 244, 0.06);
+  --dm-accent: #60A5FA;
+}
