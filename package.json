@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Schereo/deckmaster.git"
+    "url": "https://github.com/Schereo/decktron.git"
   },
-  "homepage": "https://github.com/Schereo/deckmaster#readme",
+  "homepage": "https://github.com/Schereo/decktron#readme",
   "bugs": {
-    "url": "https://github.com/Schereo/deckmaster/issues"
+    "url": "https://github.com/Schereo/decktron/issues"
   },
   "keywords": [
     "presentations",

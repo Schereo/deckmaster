@@ -7,7 +7,7 @@
 **HTML decks in disguise.**<br />
 AI-first, self-hosted `1920×1080` presentation studio. Draft slides with coding agents over MCP or CLI, pin visual review feedback in the browser, edit live, and transform into HTML, PDF, or PowerPoint — with **zero headless Chromium**.
 
-[![CI](https://github.com/Schereo/deckmaster/actions/workflows/ci.yml/badge.svg)](https://github.com/Schereo/deckmaster/actions/workflows/ci.yml)
+[![CI](https://github.com/Schereo/decktron/actions/workflows/ci.yml/badge.svg)](https://github.com/Schereo/decktron/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-818cf8.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)](./package.json)
 [![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-38bdf8)](#connect-your-ai-agent)
@@ -42,7 +42,7 @@ AI-first, self-hosted `1920×1080` presentation studio. Draft slides with coding
 **Docker Compose** *(recommended — seeds 3 themes & a welcome deck on first boot)*:
 
 ```bash
-git clone https://github.com/Schereo/deckmaster.git decktron && cd decktron
+git clone https://github.com/Schereo/decktron.git && cd decktron
 cp .env.example .env   # set DECKTRON_ADMIN_PASSWORD, DECKTRON_API_TOKEN, DECKTRON_SESSION_SECRET
 docker compose up -d --build
 ```
