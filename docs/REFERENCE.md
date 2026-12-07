@@ -23,7 +23,7 @@ Decktron serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `A
 | Export single-file HTML | `GET …/export/html` (`?variant=share` for the share version) | `export_html` (`variant: "share"`) |
 | Sync bundle | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
-*PDF (`?print`) and PowerPoint (`.pptx`) export render inside the browser studio and are not run headlessly. `generate_image` and `improve_wording` optionally use the bundled Codex CLI under a server ChatGPT login; see [DEPLOYMENT.md, step 5d](../DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).*
+*PDF and PowerPoint (`.pptx`) export render inside the browser studio and are not run headlessly. **Export → PDF** downloads a 16:9 file without margins (one image per slide at 3840×2160, links stay clickable); **Export → Print layout** (`?print`) opens the browser's print dialog for a PDF with selectable text.* `generate_image` and `improve_wording` optionally use the bundled Codex CLI under a server ChatGPT login; see [DEPLOYMENT.md, step 5d](../DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).*
 
 ---
 
