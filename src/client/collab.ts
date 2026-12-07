@@ -281,6 +281,11 @@ export class DeckCollabClient {
   }
 }
 
+/** How a collaborator shows up in lists: name, else address, else what it is. */
+function collaboratorLabel(c: { name?: string; email?: string }): string {
+  return c.name || c.email || "Invite link";
+}
+
 export function getInitials(nameOrEmail: string): string {
   const parts = nameOrEmail
     .trim()
@@ -314,8 +319,8 @@ export function openCollaboratorsModal(params: {
         <form data-invite-form>
           <div class="dm-ui-field-row dm-ui-field-row--wide">
             <div class="dm-ui-field">
-              <label class="dm-ui-label" for="dm-ui-invite-email">Email</label>
-              <input class="dm-ui-input" id="dm-ui-invite-email" name="email" type="email" placeholder="name@company.com" autocomplete="off" required />
+              <label class="dm-ui-label" for="dm-ui-invite-email">Email <span class="dm-ui-label-opt">Only to send by email</span></label>
+              <input class="dm-ui-input" id="dm-ui-invite-email" name="email" type="email" placeholder="name@company.com" autocomplete="off" />
             </div>
             <div class="dm-ui-field">
               <label class="dm-ui-label" for="dm-ui-invite-role">Role</label>
@@ -327,7 +332,7 @@ export function openCollaboratorsModal(params: {
           </div>
 
           <div class="dm-ui-field">
-            <label class="dm-ui-label" for="dm-ui-invite-name">Name <span class="dm-ui-label-opt">Optional · used in the greeting</span></label>
+            <label class="dm-ui-label" for="dm-ui-invite-name">Name <span class="dm-ui-label-opt">Optional · greeting and list</span></label>
             <input class="dm-ui-input" id="dm-ui-invite-name" name="name" type="text" placeholder="Anna" autocomplete="off" maxlength="120" />
           </div>
 
@@ -447,6 +452,7 @@ export function openCollaboratorsModal(params: {
   nameInput.addEventListener("input", () => {
     if (previewOpen) void refreshEmailPreview();
   });
+  emailInput.addEventListener("input", () => emailInput.setCustomValidity(""));
 
   previewBtn.addEventListener("click", () => {
     previewOpen = !previewOpen;
@@ -472,10 +478,10 @@ export function openCollaboratorsModal(params: {
       const row = document.createElement("div");
       row.className = "dm-ui-collab-row";
       row.innerHTML = `
-        <span class="dm-ui-avatar" style="background:${escapeHtml(c.color)}">${escapeHtml(getInitials(c.name || c.email))}</span>
+        <span class="dm-ui-avatar" style="background:${escapeHtml(c.color)}">${escapeHtml(getInitials(collaboratorLabel(c)))}</span>
         <div class="dm-ui-collab-who">
           <div class="dm-ui-collab-name">
-            ${escapeHtml(c.name || c.email)}${c.name ? `<span>${escapeHtml(c.email)}</span>` : ""}
+            ${escapeHtml(collaboratorLabel(c))}${c.name && c.email ? `<span>${escapeHtml(c.email)}</span>` : ""}
           </div>
           <div class="dm-ui-collab-state${online ? " is-online" : ""}">
             ${
@@ -483,12 +489,12 @@ export function openCollaboratorsModal(params: {
                 ? `Online${slideNum ? ` on slide ${slideNum}` : ""}${online.mode === "editing" ? ", editing" : ""}`
                 : c.acceptedAt
                   ? `Joined ${escapeHtml(formatRelativeTime(c.acceptedAt))}`
-                  : `Invite pending · sent ${escapeHtml(formatRelativeTime(c.createdAt))}`
+                  : `Invite pending · ${c.email && mailStatus.configured ? "sent" : "created"} ${escapeHtml(formatRelativeTime(c.createdAt))}`
             }
           </div>
         </div>
         <div class="dm-ui-collab-actions">
-          <select class="dm-ui-select" aria-label="Role for ${escapeHtml(c.email)}" data-role-select="${escapeHtml(c.id)}">
+          <select class="dm-ui-select" aria-label="Role for ${escapeHtml(collaboratorLabel(c))}" data-role-select="${escapeHtml(c.id)}">
             <option value="editor" ${c.role === "editor" ? "selected" : ""}>Editor</option>
             <option value="reviewer" ${c.role === "reviewer" ? "selected" : ""}>Reviewer</option>
           </select>
@@ -502,7 +508,7 @@ export function openCollaboratorsModal(params: {
         try {
           await updateCollaboratorRole(slug, c.id, rSel.value as CollaboratorRole);
           c.role = rSel.value as CollaboratorRole;
-          onNotify(`${c.email} is now ${c.role === "editor" ? "an editor" : "a reviewer"}`, "success");
+          onNotify(`${collaboratorLabel(c)} is now ${c.role === "editor" ? "an editor" : "a reviewer"}`, "success");
         } catch (err) {
           rSel.value = c.role;
           onNotify(err instanceof Error ? err.message : "Failed to update role", "error");
@@ -527,7 +533,7 @@ export function openCollaboratorsModal(params: {
           await revokeCollaborator(slug, c.id);
           collaborators = collaborators.filter((x) => x.id !== c.id);
           renderCollaborators();
-          onNotify(`Removed access for ${c.email}`, "info");
+          onNotify(`Removed access for ${collaboratorLabel(c)}`, "info");
         } catch (err) {
           onNotify(err instanceof Error ? err.message : "Failed to remove access", "error");
         }
@@ -571,6 +577,9 @@ export function openCollaboratorsModal(params: {
   };
 
   const submitInvite = async (sendEmail: boolean) => {
+    // An address is needed only when the invite goes out by email.
+    const needsEmail = sendEmail && mailStatus.configured;
+    emailInput.setCustomValidity(needsEmail && !emailInput.value.trim() ? "Enter an email address, or create a link only." : "");
     if (!emailInput.reportValidity()) return;
     sendBtn.disabled = true;
     linkOnlyBtn.disabled = true;
@@ -587,7 +596,7 @@ export function openCollaboratorsModal(params: {
       onNotify(
         res.emailSent
           ? `Invite sent to ${res.collaborator.email}`
-          : `Invite link created for ${res.collaborator.email}`,
+          : `Invite link created${res.collaborator.email || res.collaborator.name ? ` for ${collaboratorLabel(res.collaborator)}` : ""}`,
         "success",
       );
       await load();
@@ -672,7 +681,7 @@ export async function openInviteAcceptModal(params: {
       </p>
       <div class="dm-ui-invite-deck">
         <div class="dm-ui-invite-deck-title">${escapeHtml(info.deckTitle)}</div>
-        <div class="dm-ui-hint">${info.slideCount} ${isDe ? "Folien" : "slides"} · ${escapeHtml(info.email)}</div>
+        <div class="dm-ui-hint">${info.slideCount} ${isDe ? "Folien" : "slides"}${info.email ? ` · ${escapeHtml(info.email)}` : ""}</div>
       </div>
       <form data-accept-form>
         <div class="dm-ui-field">

@@ -205,7 +205,8 @@ const UpsertSlideBodySchema = z.object({
 });
 
 const InviteCollaboratorBodySchema = z.object({
-  email: z.string().trim().email().max(240),
+  // Optional: "Create link only" needs no address; sending by email does.
+  email: z.union([z.literal(""), z.string().trim().email().max(240)]).optional(),
   name: z.string().max(120).optional(),
   role: CollaboratorRoleSchema.default("editor"),
   locale: InviteLocaleSchema.default("en"),
@@ -879,6 +880,11 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Deck not found" }, 404);
     }
     const body = parseBody(InviteCollaboratorBodySchema, await readJsonBody(c));
+    const mailStatus = getMailStatus();
+    const shouldSend = body.sendEmail !== false && mailStatus.configured;
+    if (shouldSend && !body.email) {
+      return c.json({ error: "Enter an email address to send the invite, or create a link only." }, 400);
+    }
     const inviterName = readDecktronEnv("INVITER_NAME")?.trim() || "Admin";
     const created = await store.createCollaboratorInvite(slug, {
       email: body.email,
@@ -909,8 +915,6 @@ export function createApp(options: CreateAppOptions): Hono {
       expiresInDays: body.expiresInDays ?? 14,
     });
 
-    const mailStatus = getMailStatus();
-    const shouldSend = body.sendEmail !== false && mailStatus.configured;
     const mailRes = shouldSend
       ? await sendMail({
           to: created.collaborator.email,
@@ -965,7 +969,8 @@ export function createApp(options: CreateAppOptions): Hono {
     });
 
     const mailStatus = getMailStatus();
-    const mailRes = mailStatus.configured
+    // A link-only invite has no address: the new link is shown instead of sent.
+    const mailRes = mailStatus.configured && rotated.collaborator.email
       ? await sendMail({
           to: rotated.collaborator.email,
           subject: rendered.subject,

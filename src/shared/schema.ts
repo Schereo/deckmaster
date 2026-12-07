@@ -48,7 +48,8 @@ export type InviteLocale = z.infer<typeof InviteLocaleSchema>;
 
 export const CollaboratorRecordSchema = z.object({
   id: z.string().min(1).max(80),
-  email: z.string().email().max(240),
+  // Empty for an invite link created without an address.
+  email: z.union([z.literal(""), z.string().email().max(240)]).default(""),
   name: z.string().max(120).default(""),
   role: CollaboratorRoleSchema,
   color: z.string().max(32).default("#c026d3"),
