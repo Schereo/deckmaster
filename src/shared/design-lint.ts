@@ -126,6 +126,18 @@ function countClass(tokens: string[], name: string): number {
   return tokens.filter((t) => t === name).length;
 }
 
+/** Most frequent identical class list among elements that carry `card` (custom grids too). */
+function repeatedCardClass(html: string): number {
+  const counts = new Map<string, number>();
+  for (const m of html.matchAll(/\bclass\s*=\s*("([^"]*)"|'([^']*)')/gi)) {
+    const list = (m[2] ?? m[3] ?? "").split(/\s+/).filter(Boolean);
+    if (!list.includes("card")) continue;
+    const key = list.sort().join(" ");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return Math.max(0, ...counts.values());
+}
+
 /** Inline styles plus <style> blocks of a slide. */
 function slideCss(html: string): string {
   const parts: string[] = [];
@@ -232,7 +244,7 @@ export function lintDeckDesign(inputSlides: DesignLintSlide[], inputCss = ""): s
       tokens.includes("grid-3") ||
       tokens.includes("grid-4") ||
       /grid-template-columns\s*:\s*repeat\(\s*[34]/i.test(css);
-    if (equalGrid && cards >= 3) {
+    if ((equalGrid && cards >= 3) || repeatedCardClass(slide.html) >= 3) {
       warnings.push(
         `Design: ${label} is a row of ${cards} equal cards, the most generic AI layout. Lead with one item and support it (.split + .rules), or make the point as one .statement.`,
       );
