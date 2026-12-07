@@ -89,7 +89,12 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
       }
     })();
 
-  const greetingName = recipientName?.trim() || recipientEmail.split("@")[0] || (isDe ? "Hallo" : "there");
+  // Without a name the greeting stays neutral: the address' local part ("anna.mueller",
+  // or "colleague" in the preview) reads like a mistake in a personal invitation.
+  const greetingName = recipientName?.trim();
+  const hello = isDe
+    ? greetingName ? `Hallo ${greetingName},` : "Hallo,"
+    : greetingName ? `Hi ${greetingName},` : "Hi,";
   const cleanInviter = inviterName.trim() || "Admin";
   const cleanDeck = deckTitle.trim();
   const cleanMsg = (personalMessage ?? "").trim();
@@ -113,11 +118,11 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
 
   const lead = isDe
     ? isEditor
-      ? `Hallo ${greetingName}, du hast direkten Zugang zu dieser Präsentation erhalten — inklusive Live-Präsenz im Studio, parallelem Arbeiten pro Folie und Pin-Kommentaren.`
-      : `Hallo ${greetingName}, du hast direkten Review-Zugang zu dieser Präsentation erhalten — schau dir die Folien live an und setze Pin-Kommentare direkt auf Elemente.`
+      ? `${hello} du hast direkten Zugang zu dieser Präsentation erhalten — inklusive Live-Präsenz im Studio, parallelem Arbeiten pro Folie und Pin-Kommentaren.`
+      : `${hello} du hast direkten Review-Zugang zu dieser Präsentation erhalten — schau dir die Folien live an und setze Pin-Kommentare direkt auf Elemente.`
     : isEditor
-      ? `Hi ${greetingName}, you have direct access to co-edit this presentation — with live presence in the studio, conflict-free per-slide editing, and element-pinned comments.`
-      : `Hi ${greetingName}, you have direct review access to this presentation — view the slides live and pin feedback comments directly on any element.`;
+      ? `${hello} you have direct access to co-edit this presentation — with live presence in the studio, conflict-free per-slide editing, and element-pinned comments.`
+      : `${hello} you have direct review access to this presentation — view the slides live and pin feedback comments directly on any element.`;
 
   const roleBadge = isDe
     ? isEditor

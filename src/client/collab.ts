@@ -327,6 +327,11 @@ export function openCollaboratorsModal(params: {
           </div>
 
           <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-invite-name">Name <span class="dm-ui-label-opt">Optional · used in the greeting</span></label>
+            <input class="dm-ui-input" id="dm-ui-invite-name" name="name" type="text" placeholder="Anna" autocomplete="off" maxlength="120" />
+          </div>
+
+          <div class="dm-ui-field">
             <label class="dm-ui-label" for="dm-ui-invite-message">Personal note <span class="dm-ui-label-opt">Optional</span></label>
             <input class="dm-ui-input" id="dm-ui-invite-message" name="message" type="text" placeholder="Could you look over slide 4 before Thursday?" />
           </div>
@@ -365,6 +370,7 @@ export function openCollaboratorsModal(params: {
 
   const form = backdrop.querySelector("[data-invite-form]") as HTMLFormElement;
   const emailInput = form.querySelector("input[name='email']") as HTMLInputElement;
+  const nameInput = form.querySelector("input[name='name']") as HTMLInputElement;
   const roleSelect = form.querySelector("select[name='role']") as HTMLSelectElement;
   const messageInput = form.querySelector("input[name='message']") as HTMLInputElement;
   const mailStatusEl = form.querySelector("[data-mail-status]") as HTMLElement;
@@ -402,6 +408,7 @@ export function openCollaboratorsModal(params: {
     try {
       const prev = await previewInviteEmail(slug, {
         email: emailInput.value.trim() || "colleague@example.com",
+        name: nameInput.value.trim() || undefined,
         role: roleSelect.value as CollaboratorRole,
         locale,
         message: messageInput.value,
@@ -435,6 +442,9 @@ export function openCollaboratorsModal(params: {
 
   roleSelect.addEventListener("change", () => void refreshEmailPreview());
   messageInput.addEventListener("input", () => {
+    if (previewOpen) void refreshEmailPreview();
+  });
+  nameInput.addEventListener("input", () => {
     if (previewOpen) void refreshEmailPreview();
   });
 
@@ -567,6 +577,7 @@ export function openCollaboratorsModal(params: {
     try {
       const res = await inviteCollaborator(slug, {
         email: emailInput.value.trim(),
+        name: nameInput.value.trim() || undefined,
         role: roleSelect.value as CollaboratorRole,
         locale,
         message: messageInput.value,
