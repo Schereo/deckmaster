@@ -1226,39 +1226,39 @@ describe("DeckMaster Backend Server", () => {
     const app = createTestApp();
     const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
     const body = {
-      label: "Volt",
+      label: "Acme",
       colorScheme: "light",
       tokens: { "--dm-accent": "#502379" },
       fonts: ["Ubuntu"],
       css: ".slide { background: #FAFAFA; }",
     };
 
-    expect((await app.request("/api/themes/volt", { method: "PUT", body: JSON.stringify(body) })).status).toBe(401);
-    const created = await app.request("/api/themes/volt", { method: "PUT", headers: auth, body: JSON.stringify(body) });
+    expect((await app.request("/api/themes/acme", { method: "PUT", body: JSON.stringify(body) })).status).toBe(401);
+    const created = await app.request("/api/themes/acme", { method: "PUT", headers: auth, body: JSON.stringify(body) });
     expect(created.status).toBe(201);
-    const updated = await app.request("/api/themes/volt", {
+    const updated = await app.request("/api/themes/acme", {
       method: "PUT",
       headers: auth,
-      body: JSON.stringify({ ...body, label: "Volt Europa" }),
+      body: JSON.stringify({ ...body, label: "Acme Studio" }),
     });
     expect(updated.status).toBe(200);
-    const fetched = await (await app.request("/api/themes/volt")).json();
-    expect(fetched.manifest.label).toBe("Volt Europa");
+    const fetched = await (await app.request("/api/themes/acme")).json();
+    expect(fetched.manifest.label).toBe("Acme Studio");
     expect(fetched.css).toContain("#FAFAFA");
 
     const mcpSaved = mcpJson(
-      await mcpCall(app, "upsert_theme", { name: "volt-dark", label: "Volt Dunkel", css: ".slide{}" }),
+      await mcpCall(app, "upsert_theme", { name: "acme-dark", label: "Acme Dark", css: ".slide{}" }),
     );
     expect(mcpSaved.created).toBe(true);
 
-    await mcpCall(app, "create_deck", { slug: "uses-volt", title: "Uses Volt", theme: "volt" });
-    const inUse = await app.request("/api/themes/volt", { method: "DELETE", headers: auth });
+    await mcpCall(app, "create_deck", { slug: "uses-acme", title: "Uses Acme", theme: "acme" });
+    const inUse = await app.request("/api/themes/acme", { method: "DELETE", headers: auth });
     expect(inUse.status).toBe(409);
-    expect((await mcpCall(app, "delete_theme", { name: "volt" })).isError).toBe(true);
+    expect((await mcpCall(app, "delete_theme", { name: "acme" })).isError).toBe(true);
 
-    expect(mcpJson(await mcpCall(app, "delete_theme", { name: "volt-dark" })).ok).toBe(true);
-    expect((await app.request("/api/themes/volt-dark")).status).toBe(404);
-    expect((await app.request("/api/themes/volt-dark", { method: "DELETE", headers: auth })).status).toBe(404);
+    expect(mcpJson(await mcpCall(app, "delete_theme", { name: "acme-dark" })).ok).toBe(true);
+    expect((await app.request("/api/themes/acme-dark")).status).toBe(404);
+    expect((await app.request("/api/themes/acme-dark", { method: "DELETE", headers: auth })).status).toBe(404);
   });
 
   it("duplicates a deck as a starting point over REST and MCP", async () => {
@@ -1305,12 +1305,12 @@ describe("DeckMaster Backend Server", () => {
       body: JSON.stringify({
         title: "Tagged Talk",
         slug: "tagged-talk",
-        tags: ["  Volt ", "Work", "volt", ""],
+        tags: ["  Talk ", "Work", "talk", ""],
       }),
     });
     expect(created.status).toBe(201);
     // Trimmed, empty entries dropped, duplicates removed ignoring case.
-    expect((await created.json()).manifest.tags).toEqual(["Volt", "Work"]);
+    expect((await created.json()).manifest.tags).toEqual(["Talk", "Work"]);
 
     const before = (await (await app.request("/api/decks/public-demo", { headers: auth })).json()).manifest;
     const tagged = await app.request("/api/decks/public-demo", {
@@ -1358,10 +1358,10 @@ describe("DeckMaster Backend Server", () => {
     });
     expect((await copy.json()).manifest.tags).toEqual(["Private", "Work"]);
 
-    const viaMcp = mcpJson(await mcpCall(app, "update_deck_meta", { slug: "public-demo", tags: ["Volt"] }));
-    expect(viaMcp.manifest.tags).toEqual(["Volt"]);
+    const viaMcp = mcpJson(await mcpCall(app, "update_deck_meta", { slug: "public-demo", tags: ["Talk"] }));
+    expect(viaMcp.manifest.tags).toEqual(["Talk"]);
     const listed = mcpJson(await mcpCall(app, "list_decks", {}));
-    expect(listed.decks.find((d: { slug: string }) => d.slug === "public-demo").tags).toEqual(["Volt"]);
+    expect(listed.decks.find((d: { slug: string }) => d.slug === "public-demo").tags).toEqual(["Talk"]);
 
     const cleared = await app.request("/api/decks/public-demo", {
       method: "PATCH",

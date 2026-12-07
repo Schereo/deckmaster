@@ -1,6 +1,6 @@
 # Remote Server Deployment Guide
 
-This guide walks through deploying **DeckMaster** on a remote Linux server behind a TLS reverse proxy using **`presentations.timsigl.de`** as a concrete example. Replace `presentations.timsigl.de` with your own domain wherever it appears.
+This guide walks through deploying **DeckMaster** on a remote Linux server behind a TLS reverse proxy using **`slides.example.com`** as a concrete example. Replace `slides.example.com` with your own domain wherever it appears.
 
 DeckMaster runs as a lightweight Node.js 22 container (~150–250 MB image, zero headless Chromium) and stores all decks, slides, assets, themes, and inline review comments as plain files in `./data`.
 
@@ -14,7 +14,7 @@ DeckMaster runs as a lightweight Node.js 22 container (~150–250 MB image, zero
   - `git` and `openssl`
   - One TLS reverse proxy on the host or Docker network: **Caddy** (recommended), **Nginx + Certbot**, or **Traefik**.
 - **DNS & Firewall**:
-  - DNS `A` (and optionally `AAAA`) record for `presentations.timsigl.de` pointing to your server's public IP.
+  - DNS `A` (and optionally `AAAA`) record for `slides.example.com` pointing to your server's public IP.
   - Inbound ports `80` and `443` open in your firewall; keep port `3000` private (DeckMaster binds to `127.0.0.1:3000` by default).
 
 ---
@@ -46,7 +46,7 @@ Edit `.env` (for example with `nano .env`) and fill in your production values:
 DECKMASTER_ADMIN_PASSWORD=choose-a-strong-admin-password
 DECKMASTER_API_TOKEN=<first-64-char-hex-from-openssl>
 DECKMASTER_SESSION_SECRET=<second-64-char-hex-from-openssl>
-DECKMASTER_PUBLIC_URL=https://presentations.timsigl.de
+DECKMASTER_PUBLIC_URL=https://slides.example.com
 
 PORT=3000
 HOST=0.0.0.0
@@ -99,7 +99,7 @@ DeckMaster listens only on `127.0.0.1:3000`. Put a TLS-terminating reverse proxy
 Install Caddy, then edit `/etc/caddy/Caddyfile`:
 
 ```caddyfile
-presentations.timsigl.de {
+slides.example.com {
     encode zstd gzip
 
     reverse_proxy 127.0.0.1:3000 {
@@ -120,13 +120,13 @@ sudo systemctl reload caddy
 
 ### Option B: Nginx + Certbot
 
-Create `/etc/nginx/sites-available/presentations.timsigl.de`:
+Create `/etc/nginx/sites-available/slides.example.com`:
 
 ```nginx
 server {
     listen 80;
     listen [::]:80;
-    server_name presentations.timsigl.de;
+    server_name slides.example.com;
 
     # Allow larger deck sync bundles, PPTX/HTML imports, and media assets
     client_max_body_size 30m;
@@ -150,10 +150,10 @@ server {
 Enable the site, verify syntax, reload Nginx, and obtain a Let's Encrypt certificate with Certbot:
 
 ```bash
-sudo ln -s /etc/nginx/sites-available/presentations.timsigl.de /etc/nginx/sites-enabled/
+sudo ln -s /etc/nginx/sites-available/slides.example.com /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
-sudo certbot --nginx -d presentations.timsigl.de
+sudo certbot --nginx -d slides.example.com
 ```
 
 *(Ensure `client_max_body_size 30m;` remains inside the SSL `server { ... }` block Certbot generates, or place it in the `http { ... }` block of `/etc/nginx/nginx.conf`.)*
@@ -172,7 +172,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=proxy"
-      - "traefik.http.routers.deckmaster.rule=Host(`presentations.timsigl.de`)"
+      - "traefik.http.routers.deckmaster.rule=Host(`slides.example.com`)"
       - "traefik.http.routers.deckmaster.entrypoints=websecure"
       - "traefik.http.routers.deckmaster.tls.certresolver=letsencrypt"
       - "traefik.http.services.deckmaster.loadbalancer.server.port=3000"
@@ -193,10 +193,10 @@ docker compose up -d
 From your workstation (or the server):
 
 ```bash
-curl -fsS https://presentations.timsigl.de/api/health
+curl -fsS https://slides.example.com/api/health
 ```
 
-Open `https://presentations.timsigl.de` in a browser and test logging in with `DECKMASTER_ADMIN_PASSWORD`.
+Open `https://slides.example.com` in a browser and test logging in with `DECKMASTER_ADMIN_PASSWORD`.
 
 ---
 
@@ -217,7 +217,7 @@ cp skills/deckmaster/SKILL.md ~/.claude/skills/deckmaster/SKILL.md
 On your local workstation (in a local clone with dependencies installed via `PUPPETEER_SKIP_DOWNLOAD=true npm ci`), export your remote server URL and API token:
 
 ```bash
-export DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
+export DECKMASTER_REMOTE_URL="https://slides.example.com"
 export DECKMASTER_API_TOKEN="<your-DECKMASTER_API_TOKEN>"
 ```
 
@@ -244,7 +244,7 @@ npm run cli -- push <slug>
 DeckMaster exposes a Streamable HTTP Model Context Protocol server at:
 
 ```text
-https://presentations.timsigl.de/mcp
+https://slides.example.com/mcp
 ```
 
 Authenticate requests with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. Example MCP client configuration (`.mcp.json` / Claude Code / compatible HTTP MCP clients):
@@ -254,7 +254,7 @@ Authenticate requests with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. Examp
   "mcpServers": {
     "deckmaster": {
       "type": "http",
-      "url": "https://presentations.timsigl.de/mcp",
+      "url": "https://slides.example.com/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_DECKMASTER_API_TOKEN"
       }
@@ -266,7 +266,7 @@ Authenticate requests with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. Examp
 You can verify that `/mcp` rejects unauthenticated requests cleanly:
 
 ```bash
-curl -i https://presentations.timsigl.de/mcp
+curl -i https://slides.example.com/mcp
 ```
 
 ### 5d. Image Generation and Wording over a ChatGPT Subscription (Optional)
@@ -286,9 +286,9 @@ The login lives in `/app/codex` (`DECKMASTER_CODEX_HOME`), a separate volume out
    docker exec -it -e CODEX_HOME=/app/codex -e HOME=/app/codex "$(docker ps -qf name=deckmaster | head -1)" codex login --device-auth
    ```
 
-3. Check the status with `curl -H "Authorization: Bearer $DECKMASTER_API_TOKEN" https://presentations.timsigl.de/api/image-generation/status` → `{"installed":true,"loggedIn":true}`.
+3. Check the status with `curl -H "Authorization: Bearer $DECKMASTER_API_TOKEN" https://slides.example.com/api/image-generation/status` → `{"installed":true,"loggedIn":true}`.
 
-Use a separate login for the server rather than copying `auth.json` from a workstation: Codex rotates refresh tokens, and two copies of one login invalidate each other. Without a login, `generate_image` answers with a clear error and everything else keeps working. Outside Docker, set `DECKMASTER_CODEX_BIN` and `DECKMASTER_CODEX_HOME` yourself.
+Use a separate login for the server rather than copying `auth.json` from a workstation: Codex rotates refresh tokens, and two copies of one login invalidate each other. Without a login, `generate_image` answers with a clear error and everything else keeps working. If you do not need server-side image generation and want an even leaner pure-Node image, build with `--build-arg ENABLE_CODEX_IMAGE_GEN=false`. Outside Docker, set `DECKMASTER_CODEX_BIN` and `DECKMASTER_CODEX_HOME` yourself.
 
 ---
 
@@ -323,7 +323,7 @@ The runtime container includes `git` and `ca-certificates`. If you want every br
    ```bash
    git init data
    git -C data config user.name "DeckMaster"
-   git -C data config user.email "deckmaster@presentations.timsigl.de"
+   git -C data config user.email "deckmaster@slides.example.com"
    git -C data add -A
    git -C data commit -m "Initial deck data"
    sudo chown -R 1000:1000 data

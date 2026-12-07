@@ -350,7 +350,7 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
         role: "admin",
         actor: {
           actorId: "admin",
-          name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim",
+          name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin",
           color: "#0284c7",
         },
       };

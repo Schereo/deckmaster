@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a bug or unexpected behavior in DeckMaster
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, commands, or MCP/REST calls to trigger the issue.
+      placeholder: |
+        1. Open deck '...'
+        2. Press '...'
+        3. Observe error '...'
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected area
+      options:
+        - Presenter / Slide Rendering
+        - Edit Studio
+        - Inline Review Comments
+        - Collaboration / Invites
+        - MCP Server / REST API
+        - Local CLI
+        - Import / Export (HTML, PDF, PPTX)
+        - Docker / Deployment
+        - Image Generation
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - Deployment: Docker / Local Node 22
+        - OS & Browser: macOS / Chrome ...
+        - Commit / Version:
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste any relevant console/server logs or attach screenshots (redact tokens and passwords).

@@ -409,7 +409,7 @@ export class CommentsOverlayController {
     const storedAuthor =
       (typeof localStorage !== "undefined" ? localStorage.getItem("dm-comment-author") : "") ||
       this.callbacks.defaultAuthor ||
-      "Tim";
+      "Admin";
 
     pop.innerHTML = `
       <div class="dm-ui-comment-target-chip" title="${escapeHtml(draft.selector)}">${escapeHtml(draft.selector)}</div>

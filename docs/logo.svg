@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="dm-sky" x1="22" y1="12" x2="80" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93d5ff"/>
+      <stop offset="100%" stop-color="#4f7cff"/>
+    </linearGradient>
+    <linearGradient id="dm-mid" x1="16" y1="22" x2="74" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3c3b37"/>
+      <stop offset="100%" stop-color="#1e1e1c"/>
+    </linearGradient>
+    <linearGradient id="dm-ember" x1="10" y1="32" x2="72" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffc178"/>
+      <stop offset="44%" stop-color="#ee7b4a"/>
+      <stop offset="100%" stop-color="#cf4720"/>
+    </linearGradient>
+    <linearGradient id="dm-rim" x1="40" y1="32" x2="40" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(8 54 34)">
+    <rect x="26" y="14" width="54" height="37" rx="8.5" fill="url(#dm-sky)" fill-opacity="0.24" stroke="url(#dm-sky)" stroke-opacity="0.88" stroke-width="2.2"/>
+  </g>
+  <g transform="rotate(3 48 45)">
+    <rect x="19" y="23" width="56" height="39" rx="9" fill="url(#dm-mid)" stroke="#f6f5f0" stroke-opacity="0.28" stroke-width="1.6"/>
+  </g>
+  <rect x="11" y="34" width="60" height="44" rx="10.5" fill="url(#dm-ember)"/>
+  <rect x="12" y="35" width="58" height="42" rx="9.5" stroke="url(#dm-rim)" stroke-width="1.6"/>
+  <path d="M35.2 46.8C35.2 45.1 37.05 44.05 38.52 44.92L52.6 53.32C54.02 54.17 54.02 56.23 52.6 57.08L38.52 65.48C37.05 66.35 35.2 65.3 35.2 63.6V46.8Z" fill="#171412"/>
+  <path d="M77 12L78.8 17.7L84.5 19.5L78.8 21.3L77 27L75.2 21.3L69.5 19.5L75.2 17.7L77 12Z" fill="#f5b865"/>
+</svg>

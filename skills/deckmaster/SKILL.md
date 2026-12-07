@@ -120,7 +120,7 @@ data/decks/<slug>/
 
 Key `deck.json` fields:
 - `visibility`: `"public" | "unlisted" | "private"` (`unlisted` uses `shareToken`)
-- `tags`: `["Work", "Volt"]` — labels the dashboard filters by. Up to 12, at most 32 characters each, no commas. Only admins see them.
+- `tags`: `["Work", "Talk"]` — labels the dashboard filters by. Up to 12, at most 32 characters each, no commas. Only admins see them.
 - `brand`: `{ "name": "...", "sublabel": "...", "logoSvg": "<svg ...>" }`
 - `sections`: `{ "problem": "Why It Matters", "demo": "Live Demo" }` — matched against each slide's `section` (`data-sec`)
 - `slides[]`: `{ id, file, title, section?, notes, demoUrl?, demoLabel?, hidden }`
@@ -169,11 +169,11 @@ deckmaster import-pptx deck.pptx --name corp     # Extract OOXML theme + media
 deckmaster import-html old.html --slug migrated  # Split standalone HTML deck
 deckmaster comments q4-roadmap                   # Print open feedback as Markdown
 deckmaster export-html q4-roadmap -o dist.html   # Build single-file HTML with embedded assets
-deckmaster push q4-roadmap --remote https://presentations.timsigl.de --token "$DECKMASTER_TOKEN"
-deckmaster pull q4-roadmap --remote https://presentations.timsigl.de --token "$DECKMASTER_TOKEN"
+deckmaster push q4-roadmap --remote https://slides.example.com --token "$DECKMASTER_TOKEN"
+deckmaster pull q4-roadmap --remote https://slides.example.com --token "$DECKMASTER_TOKEN"
 ```
 
-### Remote MCP Server (`https://presentations.timsigl.de/mcp`)
+### Remote MCP Server (`https://slides.example.com/mcp`)
 When authoring or revising decks remotely without a local checkout, connect to the DeckMaster MCP server:
 
 ```json
@@ -181,7 +181,7 @@ When authoring or revising decks remotely without a local checkout, connect to t
   "mcpServers": {
     "deckmaster": {
       "type": "http",
-      "url": "https://presentations.timsigl.de/mcp",
+      "url": "https://slides.example.com/mcp",
       "headers": {
         "Authorization": "Bearer ${DECKMASTER_TOKEN}"
       }
