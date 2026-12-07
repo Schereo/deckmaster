@@ -23,8 +23,10 @@ services:
       GIT_AUTOPUSH: ${GIT_AUTOPUSH:-false}
       DECKMASTER_INVITER_NAME: ${DECKMASTER_INVITER_NAME:-Admin}
       DECKMASTER_CODEX_TEXT_MODEL: ${DECKMASTER_CODEX_TEXT_MODEL:-}
-      # Coolify's Traefik is one proxy hop; set to 1 to throttle sign-ins per visitor (see DEPLOYMENT.md).
-      DECKMASTER_TRUST_PROXY: ${DECKMASTER_TRUST_PROXY:-}
+      # Coolify's Traefik is one proxy hop, and ufw lets only the proxy reach the
+      # port (see above), so sign-ins are throttled per visitor rather than per
+      # proxy. Set it to 0 if the port is reachable without the proxy.
+      DECKMASTER_TRUST_PROXY: ${DECKMASTER_TRUST_PROXY:-1}
       DECKMASTER_MIN_FREE_DISK_MB: ${DECKMASTER_MIN_FREE_DISK_MB:-}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}

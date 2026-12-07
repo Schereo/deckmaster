@@ -198,7 +198,9 @@ Behind a reverse proxy every request arrives from the proxy's address, so by def
 DECKMASTER_TRUST_PROXY=1   # Caddy, Nginx, Traefik or Coolify; 2 with a CDN in front of them
 ```
 
-Only set this when DeckMaster's port is reachable **solely through the proxy** (the setups above bind it to `127.0.0.1` or keep it behind the firewall). If clients can reach the port directly, they can send their own `X-Forwarded-For` header.
+Only set this when DeckMaster's port is reachable **solely through the proxy** (the setups above bind it to `127.0.0.1` or keep it behind the firewall). If clients can reach the port directly, they can send their own `X-Forwarded-For` header. `docker-compose.coolify.yml` sets it to `1` by default, because that setup keeps the port behind ufw; set it to `0` there if your port is reachable without Traefik.
+
+Invite links are not affected by any of this: a valid invite link always works, and only failed invite attempts are slowed down.
 
 ### Limits Built Into DeckMaster
 
