@@ -1,7 +1,7 @@
 import { icon, type IconName } from "./ui/icons.js";
 import { toggleMenu } from "./ui/menu.js";
 
-export type UiTheme = "dark" | "light";
+export type UiTheme = "dark" | "light" | "decktron";
 /** What the user picked: follow the system, or force one theme. */
 export type UiThemePreference = UiTheme | "system";
 
@@ -9,10 +9,14 @@ const UI_THEME_STORAGE_KEY = "dm-ui-theme";
 const listeners = new Set<(theme: UiTheme) => void>();
 let initialized = false;
 
+function isUiTheme(value: string | null | undefined): value is UiTheme {
+  return value === "light" || value === "dark" || value === "decktron";
+}
+
 function readStoredTheme(): UiTheme | null {
   try {
     const raw = window.localStorage.getItem(UI_THEME_STORAGE_KEY);
-    return raw === "light" || raw === "dark" ? raw : null;
+    return isUiTheme(raw) ? raw : null;
   } catch {
     return null;
   }
@@ -35,12 +39,12 @@ export function resolveInitialUiTheme(): UiTheme {
 
 export function applyUiTheme(theme: UiTheme): void {
   document.documentElement.dataset.uiTheme = theme;
-  document.documentElement.style.colorScheme = theme;
+  document.documentElement.style.colorScheme = theme === "light" ? "light" : "dark";
 }
 
 export function getUiTheme(): UiTheme {
   const active = document.documentElement.dataset.uiTheme;
-  if (active === "light" || active === "dark") return active;
+  if (isUiTheme(active)) return active;
   return resolveInitialUiTheme();
 }
 
@@ -103,11 +107,12 @@ const PREFERENCES: Array<{ value: UiThemePreference; label: string; icon: IconNa
   { value: "system", label: "System", icon: "monitor" },
   { value: "light", label: "Light", icon: "sun" },
   { value: "dark", label: "Dark", icon: "moon" },
+  { value: "decktron", label: "Decktron", icon: "decktron" },
 ];
 
 /**
  * Turns a button into the appearance switcher: it shows the active choice and
- * opens a System / Light / Dark menu. Returns a cleanup function.
+ * opens a System / Light / Dark / Decktron menu. Returns a cleanup function.
  */
 export function bindThemeToggleButton(button: HTMLButtonElement): () => void {
   const sync = () => {

@@ -133,6 +133,66 @@
   --dm-ui-edge: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
+:root[data-ui-theme="decktron"] {
+  --dm-ui-r-xs: 2px;
+  --dm-ui-r-sm: 3px;
+  --dm-ui-r-md: 4px;
+  --dm-ui-r-lg: 6px;
+  --dm-ui-r-xl: 8px;
+
+  /* Cybertron Obsidian-Indigo surfaces */
+  --dm-ui-bg: #080913;
+  --dm-ui-panel: #0e1022;
+  --dm-ui-raised: #161932;
+  --dm-ui-hover: #202446;
+  --dm-ui-active: #2a2f59;
+  --dm-ui-sunken: #0a0b18;
+  --dm-ui-field: #0b0d1b;
+  --dm-ui-overlay: rgba(15, 17, 36, 0.94);
+  --dm-ui-scrim: rgba(4, 5, 14, 0.74);
+  --dm-ui-stage: #060711;
+  --dm-ui-stage-dot: rgba(129, 140, 248, 0.16);
+  --dm-ui-preview-bg: #12152b;
+
+  --dm-ui-line-1: rgba(129, 140, 248, 0.18);
+  --dm-ui-line-2: rgba(129, 140, 248, 0.3);
+  --dm-ui-line-3: rgba(56, 189, 248, 0.56);
+
+  --dm-ui-text-1: #f8fafc;
+  --dm-ui-text-2: #dbe3f8;
+  --dm-ui-text-3: #99a6cc;
+  --dm-ui-text-4: #68759e;
+
+  /* Energon Ember primary action */
+  --dm-ui-inverse: #ee7b4a;
+  --dm-ui-inverse-hover: #ff8f5c;
+  --dm-ui-inverse-ink: #0d0e15;
+
+  /* Apex Wing accents: Ember + Violet + Cyber-Cyan */
+  --dm-ui-accent: #ff7a3d;
+  --dm-ui-accent-ink: #0d0e15;
+  --dm-ui-accent-text: #ff9c6e;
+  --dm-ui-accent-soft: rgba(255, 122, 61, 0.16);
+  --dm-ui-accent-line: rgba(255, 122, 61, 0.58);
+  --dm-ui-focus: rgba(56, 189, 248, 0.42);
+
+  --dm-ui-danger-text: #fb7185;
+  --dm-ui-danger-soft: rgba(251, 113, 133, 0.16);
+  --dm-ui-danger-line: rgba(251, 113, 133, 0.4);
+  --dm-ui-warn-text: #fbbf24;
+  --dm-ui-warn-soft: rgba(251, 191, 36, 0.14);
+  --dm-ui-warn-line: rgba(251, 191, 36, 0.38);
+  --dm-ui-ok-text: #34d399;
+  --dm-ui-ok-soft: rgba(52, 211, 153, 0.14);
+  --dm-ui-ok-line: rgba(52, 211, 153, 0.36);
+
+  --dm-ui-shadow-sm: 0 2px 6px rgba(3, 4, 14, 0.55), 0 0 0 1px rgba(129, 140, 248, 0.08);
+  --dm-ui-shadow-md: 0 14px 32px -10px rgba(4, 6, 22, 0.85), 0 0 24px -8px rgba(129, 140, 248, 0.35);
+  --dm-ui-shadow-lg: 0 26px 64px -16px rgba(2, 4, 16, 0.92), 0 0 40px -12px rgba(99, 102, 241, 0.42);
+  --dm-ui-shadow-canvas: 0 30px 80px -20px rgba(2, 4, 18, 0.94), 0 0 0 1px rgba(129, 140, 248, 0.34), 0 0 46px -14px rgba(56, 189, 248, 0.25);
+  --dm-ui-edge: inset 0 1px 0 rgba(165, 180, 252, 0.16);
+}
+
 /* ============================================================
    Base
    ============================================================ */
@@ -3283,5 +3343,317 @@ body:not(.dm-deck):not(.dm-stacked) {
   }
   .dm-ui-collab-row {
     flex-wrap: wrap;
+  }
+}
+
+/* ============================================================
+   Decktron Theme — Playful Cyber-Mecha Command Mode
+   ============================================================ */
+:root[data-ui-theme="decktron"] body:not(.dm-deck):not(.dm-stacked) {
+  background-color: var(--dm-ui-bg);
+  background-image:
+    radial-gradient(ellipse 680px 420px at 14% -6%, rgba(129, 140, 248, 0.2), transparent 68%),
+    radial-gradient(ellipse 560px 360px at 88% 4%, rgba(56, 189, 248, 0.14), transparent 66%),
+    radial-gradient(ellipse 640px 360px at 52% 105%, rgba(238, 123, 74, 0.12), transparent 68%),
+    linear-gradient(rgba(129, 140, 248, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(129, 140, 248, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-attachment: fixed;
+}
+
+/* Energon energy rail under top bars */
+:root[data-ui-theme="decktron"] .dm-ui-navbar,
+:root[data-ui-theme="decktron"] .dm-ui-studio-topbar {
+  background: rgba(9, 11, 24, 0.86);
+  border-bottom: 1px solid rgba(129, 140, 248, 0.28);
+  box-shadow:
+    0 1px 0 rgba(56, 189, 248, 0.16),
+    0 12px 32px -18px rgba(99, 102, 241, 0.45);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-navbar::after,
+:root[data-ui-theme="decktron"] .dm-ui-studio-topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #818cf8 18%,
+    #38bdf8 50%,
+    #ee7b4a 82%,
+    transparent 100%
+  );
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-studio-topbar {
+  position: relative;
+}
+
+/* Bold metallic brand lockup + cheeky MK-III badge */
+:root[data-ui-theme="decktron"] .dm-ui-brand {
+  gap: 10px;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-brand-mark {
+  filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.55));
+  transition: transform 0.28s var(--dm-ui-ease-spring), filter 0.28s var(--dm-ui-ease);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-brand:hover .dm-ui-brand-mark {
+  transform: scale(1.1) rotate(-4deg);
+  filter: drop-shadow(0 0 12px rgba(238, 123, 74, 0.7));
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-brand > span {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  background: linear-gradient(95deg, #f8fafc 0%, #c7d2fe 58%, #ff9c6e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-brand::after {
+  content: "MK-III";
+  padding: 2px 6px;
+  font-family: var(--dm-ui-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+
+/* HUD Page Header */
+:root[data-ui-theme="decktron"] .dm-ui-page-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 0 24px rgba(129, 140, 248, 0.32);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-page-title::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  transform: rotate(45deg);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+  flex: none;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-page-sub {
+  font-family: var(--dm-ui-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #818cf8;
+}
+
+/* Chamfered Mecha Buttons */
+:root[data-ui-theme="decktron"] .dm-ui-btn {
+  border-color: rgba(129, 140, 248, 0.28);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-btn--icon {
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-btn--primary {
+  background: linear-gradient(135deg, #fbbf24 0%, #ee7b4a 52%, #e14d2a 100%);
+  color: #0d0e15;
+  border-color: rgba(254, 240, 138, 0.55);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 12px;
+  box-shadow: 0 0 18px -4px rgba(238, 123, 74, 0.65);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fde047 0%, #ff8a54 52%, #f05a30 100%);
+  box-shadow: 0 0 24px -2px rgba(255, 138, 84, 0.85);
+  transform: translateY(-1px);
+}
+
+/* Search Cockpit & Inputs */
+:root[data-ui-theme="decktron"] .dm-ui-input,
+:root[data-ui-theme="decktron"] .dm-ui-textarea,
+:root[data-ui-theme="decktron"] .dm-ui-select {
+  background: rgba(11, 13, 27, 0.86);
+  border-color: rgba(129, 140, 248, 0.28);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-search {
+  font-family: var(--dm-ui-font-mono);
+  font-size: 12.5px;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-kbd {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+/* Angular Tag Filter Chips */
+:root[data-ui-theme="decktron"] .dm-ui-chip {
+  font-family: var(--dm-ui-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  border-color: rgba(129, 140, 248, 0.28);
+  background: rgba(22, 25, 50, 0.72);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-chip.is-active {
+  background: linear-gradient(135deg, #6366f1 0%, #38bdf8 100%);
+  color: #080913;
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: 0 0 16px -3px rgba(56, 189, 248, 0.65);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-card-tag {
+  font-family: var(--dm-ui-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: #a5b4fc;
+  background: rgba(129, 140, 248, 0.12);
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+/* Deck Cards — Armored Slide Bays with Energon Hover */
+:root[data-ui-theme="decktron"] .dm-ui-card-preview {
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow:
+    0 0 0 1px rgba(129, 140, 248, 0.36),
+    0 12px 28px -14px rgba(2, 4, 16, 0.85);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-card-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1.5px solid rgba(129, 140, 248, 0.34);
+  transition: border-color 0.22s var(--dm-ui-ease), box-shadow 0.22s var(--dm-ui-ease);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-deck-card:hover .dm-ui-card-preview,
+:root[data-ui-theme="decktron"] .dm-ui-card-preview:focus-visible {
+  transform: translateY(-4px);
+  box-shadow:
+    0 0 0 1.5px rgba(56, 189, 248, 0.72),
+    0 18px 38px -12px rgba(99, 102, 241, 0.55),
+    0 0 28px -8px rgba(238, 123, 74, 0.42);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-deck-card:hover .dm-ui-card-preview::after,
+:root[data-ui-theme="decktron"] .dm-ui-card-preview:focus-visible::after {
+  border-color: rgba(56, 189, 248, 0.75);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-card-play {
+  background: linear-gradient(135deg, rgba(238, 123, 74, 0.96), rgba(251, 191, 36, 0.94));
+  color: #0d0e15;
+  font-family: var(--dm-ui-font-mono);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 11px;
+  border-radius: 3px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  box-shadow: 0 0 16px rgba(238, 123, 74, 0.65);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-new-tile {
+  border-color: rgba(129, 140, 248, 0.34);
+  background: rgba(14, 16, 34, 0.55);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-new-tile:hover {
+  border-color: rgba(56, 189, 248, 0.7);
+  background: rgba(99, 102, 241, 0.14);
+  box-shadow: 0 0 28px -10px rgba(56, 189, 248, 0.5);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-new-tile-icon {
+  background: rgba(129, 140, 248, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.42);
+  color: #a5b4fc;
+}
+
+/* Menus, Popovers, Modals & Presenter HUD */
+:root[data-ui-theme="decktron"] .dm-ui-menu,
+:root[data-ui-theme="decktron"] .dm-ui-popover,
+:root[data-ui-theme="decktron"] .dm-ui-modal,
+:root[data-ui-theme="decktron"] .dm-ui-comment-popover {
+  background: rgba(13, 15, 31, 0.96);
+  border: 1px solid rgba(129, 140, 248, 0.34);
+  box-shadow:
+    0 22px 54px -16px rgba(2, 4, 16, 0.92),
+    0 0 26px -10px rgba(129, 140, 248, 0.4);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-menu-item:hover,
+:root[data-ui-theme="decktron"] .dm-ui-menu-item:focus-visible {
+  background: rgba(129, 140, 248, 0.18);
+  color: #f8fafc;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-hud {
+  background: rgba(11, 13, 28, 0.9);
+  border-color: rgba(129, 140, 248, 0.42);
+  box-shadow:
+    0 18px 44px -14px rgba(2, 4, 16, 0.92),
+    0 0 24px -8px rgba(56, 189, 248, 0.4);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-hud-progress i {
+  background: linear-gradient(90deg, #818cf8 0%, #38bdf8 55%, #ee7b4a 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+}
+
+/* Edit Studio Stage & Filmstrip */
+:root[data-ui-theme="decktron"] .dm-ui-studio-workspace {
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.12), transparent 62%),
+    radial-gradient(var(--dm-ui-stage-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-pin {
+  background: linear-gradient(135deg, #fbbf24 0%, #ee7b4a 100%);
+  box-shadow: 0 0 0 2px #080913, 0 0 16px rgba(238, 123, 74, 0.72);
+}
+
+:root[data-ui-theme="decktron"] .dm-ui-toast {
+  background: rgba(15, 18, 38, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(129, 140, 248, 0.42);
+  box-shadow: 0 16px 38px -12px rgba(2, 4, 18, 0.9), 0 0 22px -8px rgba(56, 189, 248, 0.45);
+  --dm-ui-toast-ok: #34d399;
+  --dm-ui-toast-danger: #fb7185;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-theme="decktron"] .dm-ui-brand:hover .dm-ui-brand-mark,
+  :root[data-ui-theme="decktron"] .dm-ui-btn--primary:hover:not(:disabled),
+  :root[data-ui-theme="decktron"] .dm-ui-deck-card:hover .dm-ui-card-preview {
+    transform: none;
   }
 }

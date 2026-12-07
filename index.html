@@ -11,11 +11,11 @@
     (function () {
       try {
         var saved = localStorage.getItem("dm-ui-theme");
-        var theme = saved === "light" || saved === "dark"
+        var theme = saved === "light" || saved === "dark" || saved === "decktron"
           ? saved
           : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
         document.documentElement.dataset.uiTheme = theme;
-        document.documentElement.style.colorScheme = theme;
+        document.documentElement.style.colorScheme = theme === "light" ? "light" : "dark";
       } catch (e) {}
     })();
   </script>
