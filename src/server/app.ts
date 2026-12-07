@@ -7,6 +7,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import {
   type DeckAccessRole,
+  type DeckManifest,
   CollaboratorRoleSchema,
   DeckBrandSchema,
   DeckVisibilitySchema,
@@ -269,6 +270,19 @@ function resolvePublicBaseUrl(c: Context): string {
 }
 
 /**
+ * A deck manifest as a given role may see it. The unlisted share token and the
+ * admin's tags are for admins only, so every manifest that leaves the server
+ * for another role, in a response or a live event, goes through here.
+ */
+export function manifestForRole<T extends DeckManifest | null | undefined>(
+  manifest: T,
+  role: DeckAccessResult["role"],
+): T {
+  if (!manifest || role === "admin") return manifest;
+  return { ...manifest, shareToken: undefined, tags: [] };
+}
+
+/**
  * Builds the configured Hono application for DeckMaster's REST API, MCP
  * endpoint, collaboration SSE/invites, binary assets, and SPA client delivery.
  */
@@ -525,7 +539,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (access.role !== "admin") {
       return c.json({
         ...deck,
-        manifest: { ...deck.manifest, shareToken: undefined, tags: [] },
+        manifest: manifestForRole(deck.manifest, access.role),
         accessRole: access.role,
         ...(access.actor ? { currentActor: access.actor } : {}),
       });
@@ -566,7 +580,7 @@ export function createApp(options: CreateAppOptions): Hono {
       sourceSessionId,
     });
     scheduleGitCommit(store.dataDir, `Update deck ${slug}`);
-    return c.json(updated);
+    return c.json({ ...updated, manifest: manifestForRole(updated.manifest, gate.access.role) });
   });
 
   app.delete("/api/decks/:slug", auth.requireAuth, async (c) => {
@@ -783,12 +797,22 @@ export function createApp(options: CreateAppOptions): Hono {
       });
 
       let closed = false;
+      // Events are broadcast once with the full manifest; each subscriber gets
+      // the version its own role may see.
+      const role = gate.access.role;
+      const forThisSubscriber = (data: unknown): unknown => {
+        if (role === "admin" || !data || typeof data !== "object" || !("manifest" in data)) {
+          return data;
+        }
+        const payload = data as { manifest?: DeckManifest | null };
+        return { ...payload, manifest: manifestForRole(payload.manifest, role) };
+      };
       const unsubscribe = collab.subscribe(slug, (event, data) => {
         if (closed) return;
         void stream
           .writeSSE({
             event,
-            data: JSON.stringify(data),
+            data: JSON.stringify(forThisSubscriber(data)),
           })
           .catch(() => {
             closed = true;
@@ -879,7 +903,7 @@ export function createApp(options: CreateAppOptions): Hono {
       sourceSessionId: c.req.header("x-collab-session") || undefined,
     });
     scheduleGitCommit(store.dataDir, `Create slide ${slug}/${slide.id}`);
-    return c.json({ slide, manifest }, 201);
+    return c.json({ slide, manifest: manifestForRole(manifest, gate.access.role) }, 201);
   });
 
   // MUST be registered before /:slideId so "reorder" is matched literally.
@@ -900,7 +924,11 @@ export function createApp(options: CreateAppOptions): Hono {
       sourceSessionId: c.req.header("x-collab-session") || undefined,
     });
     scheduleGitCommit(store.dataDir, `Reorder slides in ${slug}`);
-    return c.json({ ok: true, slides: manifest.slides, manifest });
+    return c.json({
+      ok: true,
+      slides: manifest.slides,
+      manifest: manifestForRole(manifest, gate.access.role),
+    });
   });
 
   app.get("/api/decks/:slug/slides/:slideId", async (c) => {
@@ -940,7 +968,7 @@ export function createApp(options: CreateAppOptions): Hono {
       sourceSessionId: c.req.header("x-collab-session") || undefined,
     });
     scheduleGitCommit(store.dataDir, `Upsert slide ${slug}/${slideId}`);
-    return c.json({ slide, manifest });
+    return c.json({ slide, manifest: manifestForRole(manifest, gate.access.role) });
   });
 
   app.delete("/api/decks/:slug/slides/:slideId", async (c) => {
@@ -960,7 +988,7 @@ export function createApp(options: CreateAppOptions): Hono {
       sourceSessionId: c.req.header("x-collab-session") || undefined,
     });
     scheduleGitCommit(store.dataDir, `Delete slide ${slug}/${slideId}`);
-    return c.json({ ok: true, slug, slideId, manifest });
+    return c.json({ ok: true, slug, slideId, manifest: manifestForRole(manifest, gate.access.role) });
   });
 
   // --- Comments ---
