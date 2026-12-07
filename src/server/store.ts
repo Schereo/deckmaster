@@ -106,15 +106,6 @@ function toPublicCollaborator(rec: CollaboratorRecord): PublicCollaborator {
   });
 }
 
-function defaultNameFromEmail(email: string): string {
-  const local = email.split("@")[0] || "Collaborator";
-  return local
-    .replace(/[._-]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .trim()
-    .slice(0, 60) || "Collaborator";
-}
-
 export interface CreateDeckInput {
   slug: string;
   title: string;
@@ -171,7 +162,8 @@ export interface UpsertSlidePatch {
 }
 
 export interface CreateCollaboratorInviteInput {
-  email: string;
+  /** Optional: an invite link can be created without an address. */
+  email?: string;
   name?: string;
   role?: CollaboratorRole;
   invitedBy?: string;
@@ -1745,7 +1737,8 @@ export class DeckStore {
     input: CreateCollaboratorInviteInput,
   ): Promise<{ collaborator: PublicCollaborator; inviteToken: string } | null> {
     const validSlug = parseOrThrow(SlugSchema, slug, "slug");
-    const email = parseOrThrow(z.string().trim().email().max(240), input.email, "email").toLowerCase();
+    const rawEmail = (input.email ?? "").trim();
+    const email = rawEmail ? parseOrThrow(z.string().email().max(240), rawEmail, "email").toLowerCase() : "";
     const role = parseOrThrow(CollaboratorRoleSchema, input.role ?? "editor", "role");
     const locale = parseOrThrow(InviteLocaleSchema, input.locale ?? "en", "locale");
     const message = parseOrThrow(z.string().max(1000), (input.message ?? "").trim(), "message");
@@ -1763,8 +1756,11 @@ export class DeckStore {
       const createdAt = now.toISOString();
       const expiresAt = new Date(now.getTime() + expiresInDays * 86_400_000).toISOString();
 
-      const existingIdx = records.findIndex((r) => r.email.toLowerCase() === email && !r.revokedAt);
-      const displayName = (input.name ?? "").trim() || (existingIdx >= 0 ? records[existingIdx].name : "") || defaultNameFromEmail(email);
+      // Re-inviting an address renews its invite; link-only invites are always new.
+      const existingIdx = email ? records.findIndex((r) => r.email.toLowerCase() === email && !r.revokedAt) : -1;
+      // No name from the address: the greeting stays neutral, and the invitee
+      // enters a display name when accepting.
+      const displayName = (input.name ?? "").trim() || (existingIdx >= 0 ? records[existingIdx].name : "");
 
       let nextRecord: CollaboratorRecord;
       if (existingIdx >= 0) {

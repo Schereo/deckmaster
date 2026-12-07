@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { namespaceSvgIds } from "../src/client/api.js";
 import { createApp } from "../src/server/app.js";
 import { renderInviteEmail } from "../src/server/mailer.js";
@@ -364,6 +364,71 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
     expect(JSON.stringify(bundle)).not.toContain("coeditor@example.com");
     expect(JSON.stringify(bundle)).not.toContain("collaborators");
   });
+  it("creates invite links without an address and only requires one to send by email", async () => {
+    const app = createTestApp();
+    const json = { "Content-Type": "application/json" };
+    const loginRes = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    const admin = { ...json, Cookie: `dm_session=${extractCookies(loginRes).dm_session}` };
+    const invite = (body: object) =>
+      app.request("/api/decks/private-deck/collaborators/invite", {
+        method: "POST",
+        headers: admin,
+        body: JSON.stringify({ role: "reviewer", locale: "en", ...body }),
+      });
+
+    // Link only: no address, no name. Each link-only invite is its own collaborator.
+    const first = await invite({ sendEmail: false });
+    expect(first.status).toBe(201);
+    const firstData = await first.json();
+    expect(firstData.collaborator.email).toBe("");
+    expect(firstData.collaborator.name).toBe("");
+    expect(firstData.emailSent).toBe(false);
+    const second = await (await invite({ email: "", sendEmail: false })).json();
+    expect(second.collaborator.id).not.toBe(firstData.collaborator.id);
+
+    // The invitee enters a name when accepting.
+    const token = new URL(firstData.inviteUrl).searchParams.get("invite")!;
+    const preview = await app.request(`/api/invites/preview?slug=private-deck&token=${encodeURIComponent(token)}`);
+    expect(preview.status).toBe(200);
+    expect((await preview.json()).email).toBe("");
+    const accept = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ slug: "private-deck", token, name: "Julius" }),
+    });
+    expect(accept.status).toBe(200);
+    const list = await (await app.request("/api/decks/private-deck/collaborators", { headers: admin })).json();
+    const accepted = list.collaborators.find((c: { id: string }) => c.id === firstData.collaborator.id);
+    expect(accepted.name).toBe("Julius");
+
+    // A new link for an invite without an address sends nothing.
+    const resend = await app.request(`/api/decks/private-deck/collaborators/${second.collaborator.id}/resend`, {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ locale: "en" }),
+    });
+    expect(resend.status).toBe(200);
+    expect((await resend.json()).emailSent).toBe(false);
+
+    // Malformed addresses are still rejected.
+    expect((await invite({ email: "not-an-address", sendEmail: false })).status).toBe(400);
+
+    // Sending by email needs an address once mail is set up.
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("MAIL_FROM", "Decktron <bot@example.com>");
+    try {
+      const noAddress = await invite({ sendEmail: true });
+      expect(noAddress.status).toBe(400);
+      expect((await noAddress.json()).error).toMatch(/email address/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps tags and the share token away from collaborators in responses and live events", async () => {
     const app = createTestApp();
     const json = { "Content-Type": "application/json" };
