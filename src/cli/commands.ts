@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import {
   DeckManifestSchema,
+  DeckTagsSchema,
   DeckVisibilitySchema,
   InlineCommentSchema,
   SlideFilenameSchema,
@@ -19,6 +20,7 @@ import {
   escapeHtml,
   formatCommentsAsMarkdown,
   mimeTypeForFilename,
+  normalizeTags,
 } from "../shared/utils.js";
 
 export interface DeckListEntry {
@@ -36,6 +38,7 @@ export interface ScaffoldDeckOptions {
   theme?: string;
   visibility?: DeckVisibility;
   author?: string;
+  tags?: string[];
   dataDir: string;
 }
 
@@ -207,6 +210,7 @@ export async function scaffoldDeck(
   const visibility = DeckVisibilitySchema.parse(options.visibility ?? "private");
   const title = (options.title ?? "").trim() || titleFromSlug(slug);
   const author = (options.author ?? "").trim();
+  const tags = DeckTagsSchema.parse(normalizeTags(options.tags ?? []));
 
   const deckDir = path.join(path.resolve(options.dataDir), "decks", slug);
   if (await pathExists(deckDir)) {
@@ -227,6 +231,7 @@ export async function scaffoldDeck(
     author,
     theme,
     visibility,
+    tags,
     aspectRatio: { width: 1920, height: 1080 },
     brand: { name: "DeckMaster", sublabel: title },
     sections: {

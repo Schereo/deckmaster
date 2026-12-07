@@ -50,6 +50,7 @@ const CreateDeckBodySchema = z.object({
   brand: DeckBrandSchema.partial().optional(),
   demoBaseUrl: z.string().max(500).optional(),
   tokens: z.record(z.string(), z.string()).optional(),
+  tags: z.array(z.string()).optional(),
   starterSlides: z.boolean().optional(),
 });
 
@@ -65,6 +66,7 @@ const UpdateDeckBodySchema = z.object({
   sections: z.record(z.string(), z.string()).optional(),
   demoBaseUrl: z.string().max(500).optional(),
   tokens: z.record(z.string(), z.string()).optional(),
+  tags: z.array(z.string()).optional(),
   deckCss: z.string().optional(),
 });
 
@@ -482,6 +484,8 @@ export function createApp(options: CreateAppOptions): Hono {
       .map((deck) => ({
         ...deck,
         shareToken: undefined,
+        // Tags are the admin's own filing system, not part of the deck.
+        tags: [],
         accessRole: grantRoleBySlug.get(deck.slug) ?? ("viewer" as const),
       }));
     return c.json({ decks: visibleDecks });
@@ -501,6 +505,7 @@ export function createApp(options: CreateAppOptions): Hono {
       brand: body.brand,
       demoBaseUrl: body.demoBaseUrl,
       tokens: body.tokens,
+      tags: body.tags,
       starterSlides: body.starterSlides,
     });
     scheduleGitCommit(store.dataDir, `Create deck ${created.manifest.slug}`);
@@ -520,7 +525,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (access.role !== "admin") {
       return c.json({
         ...deck,
-        manifest: { ...deck.manifest, shareToken: undefined },
+        manifest: { ...deck.manifest, shareToken: undefined, tags: [] },
         accessRole: access.role,
         ...(access.actor ? { currentActor: access.actor } : {}),
       });
@@ -544,6 +549,9 @@ export function createApp(options: CreateAppOptions): Hono {
       (patch.visibility !== undefined || patch.shareToken !== undefined || patch.regenerateShareToken !== undefined)
     ) {
       return c.json({ error: "Only admins may change deck visibility or share links" }, 403);
+    }
+    if (gate.access.role !== "admin" && patch.tags !== undefined) {
+      return c.json({ error: "Only admins may change deck tags" }, 403);
     }
 
     const updated = await store.updateDeckManifest(slug, patch, deckCss);

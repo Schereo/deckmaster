@@ -11,6 +11,24 @@ export function slugify(input: string): string {
   return normalized || "deck";
 }
 
+/**
+ * Cleans a tag list: trims, collapses inner whitespace, drops empty entries and
+ * removes duplicates ignoring case (the first spelling wins).
+ */
+export function normalizeTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const tag = String(raw).replace(/\s+/g, " ").trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+  }
+  return result;
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")

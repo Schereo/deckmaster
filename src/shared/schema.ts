@@ -107,6 +107,19 @@ export const DeckBrandSchema = z.object({
 });
 export type DeckBrand = z.infer<typeof DeckBrandSchema>;
 
+/** Deck tags are free-form labels for organizing the deck list ("Work", "Volt"). */
+export const MAX_DECK_TAGS = 12;
+export const MAX_DECK_TAG_LENGTH = 32;
+export const DeckTagSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_DECK_TAG_LENGTH, `Tags can be at most ${MAX_DECK_TAG_LENGTH} characters long`)
+  .regex(/^[^,\n\r\t]+$/, "Tags cannot contain commas, tabs or line breaks");
+export const DeckTagsSchema = z
+  .array(DeckTagSchema)
+  .max(MAX_DECK_TAGS, `A deck can have at most ${MAX_DECK_TAGS} tags`);
+
 export const DeckManifestSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   slug: SlugSchema,
@@ -116,6 +129,7 @@ export const DeckManifestSchema = z.object({
   theme: ThemeNameSchema.default("midnight-navy"),
   visibility: DeckVisibilitySchema.default("private"),
   shareToken: z.string().max(128).optional(),
+  tags: DeckTagsSchema.default([]),
   aspectRatio: z
     .object({
       width: z.number().int().positive().default(1920),
@@ -165,6 +179,7 @@ export const DeckSummarySchema = z.object({
   author: z.string(),
   theme: z.string(),
   visibility: DeckVisibilitySchema,
+  tags: z.array(z.string()).default([]),
   shareToken: z.string().optional(),
   brand: DeckBrandSchema,
   slideCount: z.number().int().nonnegative(),

@@ -119,7 +119,7 @@ Run commands locally during development with `npm run cli -- <command>` (or `dec
 
 | Command | Description |
 | --- | --- |
-| `new` | Scaffold a new deck under `DATA_DIR/decks/<slug>` |
+| `new` | Scaffold a new deck under `DATA_DIR/decks/<slug>` (`--tags work,volt` files it under tags) |
 | `list` | List local decks with slide counts and open comment counts |
 | `check` | Validate a deck's manifest, slide HTML files, and asset references |
 | `import-pptx` | Import slides and assets from an existing `.pptx` deck |
@@ -166,6 +166,8 @@ PDF and PPTX export render in the browser studio and are not available headlessl
 See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)** for the agent presentation authoring skill.
 
 ---
+
+Decks can carry **tags** such as `Work` or `Volt`. The dashboard shows them as filter chips above the deck list, and `/?tag=Volt` opens the list already filtered. Set them from a deck's menu (Edit tags), when creating a deck, with `PATCH /api/decks/:slug` (`{"tags": [...]}`) or with `update_deck_meta`. Tags are returned to signed-in admins only.
 
 ## Security & Visibility Model
 

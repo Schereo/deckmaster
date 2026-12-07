@@ -44,6 +44,7 @@ describe("DeckMaster Declarative Animation Engine", () => {
         slug: "anim-test",
         title: "Animation Export",
         subtitle: "",
+        tags: [],
         author: "Tim",
         theme: "midnight-navy",
         visibility: "private",

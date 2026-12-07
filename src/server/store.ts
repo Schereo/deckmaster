@@ -12,6 +12,7 @@ import {
   type DeckManifest,
   DeckManifestSchema,
   type DeckSummary,
+  DeckTagsSchema,
   type DeckVisibility,
   DeckVisibilitySchema,
   type FullDeckPayload,
@@ -33,7 +34,7 @@ import {
   ThemeManifestSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
-import { escapeHtml, mimeTypeForFilename, slugify } from "../shared/utils.js";
+import { escapeHtml, mimeTypeForFilename, normalizeTags, slugify } from "../shared/utils.js";
 
 export class StoreError extends Error {
   readonly statusCode: number;
@@ -123,6 +124,7 @@ export interface CreateDeckInput {
   brand?: Partial<DeckBrand>;
   demoBaseUrl?: string;
   tokens?: Record<string, string>;
+  tags?: string[];
   starterSlides?: boolean;
 }
 
@@ -138,6 +140,7 @@ export interface UpdateDeckPatch {
   sections?: Record<string, string>;
   demoBaseUrl?: string;
   tokens?: Record<string, string>;
+  tags?: string[];
 }
 
 export interface CreateSlideInput {
@@ -560,6 +563,7 @@ export class DeckStore {
         author: manifest.author,
         theme: manifest.theme,
         visibility: manifest.visibility,
+        tags: manifest.tags,
         shareToken: manifest.shareToken,
         brand: manifest.brand,
         slideCount: manifest.slides.length,
@@ -623,6 +627,7 @@ export class DeckStore {
     const title = parseOrThrow(z.string().trim().min(1).max(200), input.title, "title");
     const subtitle = parseOrThrow(z.string().max(500), input.subtitle ?? "", "subtitle");
     const author = parseOrThrow(z.string().max(120), input.author ?? "", "author");
+    const tags = parseOrThrow(DeckTagsSchema, normalizeTags(input.tags ?? []), "tags");
 
     return this.withDeckLock(slug, async () => {
       const deckDir = safeResolve(this.decksDir, slug);
@@ -675,6 +680,7 @@ export class DeckStore {
           theme,
           visibility,
           shareToken: visibility === "unlisted" ? generateShareToken() : undefined,
+          tags,
           brand: input.brand ? { name: "DeckMaster", sublabel: "", ...input.brand } : undefined,
           demoBaseUrl: input.demoBaseUrl ?? "",
           tokens: input.tokens ?? {},
@@ -719,6 +725,13 @@ export class DeckStore {
         nextShareToken = generateShareToken();
       }
 
+      // Tagging only reorganizes the deck list. It should not make a deck look
+      // freshly edited, so a tags-only patch keeps the old timestamp.
+      const tagsOnly =
+        patch.tags !== undefined &&
+        deckCss === undefined &&
+        Object.entries(patch).every(([key, value]) => key === "tags" || value === undefined);
+
       const candidate = {
         ...existing,
         ...(patch.title !== undefined ? { title: patch.title } : {}),
@@ -731,7 +744,8 @@ export class DeckStore {
         ...(patch.sections !== undefined ? { sections: patch.sections } : {}),
         ...(patch.demoBaseUrl !== undefined ? { demoBaseUrl: patch.demoBaseUrl } : {}),
         ...(patch.tokens !== undefined ? { tokens: patch.tokens } : {}),
-        updatedAt: nextIsoTimestamp(existing.updatedAt),
+        ...(patch.tags !== undefined ? { tags: normalizeTags(patch.tags) } : {}),
+        updatedAt: tagsOnly ? existing.updatedAt : nextIsoTimestamp(existing.updatedAt),
       };
 
       const validated = parseOrThrow(DeckManifestSchema, candidate, "deck manifest");

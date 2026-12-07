@@ -924,6 +924,181 @@ body:not(.dm-deck):not(.dm-stacked) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tag filter above the deck grid */
+.dm-ui-tagbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -8px 0 24px;
+}
+
+.dm-ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--dm-ui-r-sm);
+  border: 1px solid var(--dm-ui-line-2);
+  background: var(--dm-ui-raised);
+  color: var(--dm-ui-text-2);
+  font-family: var(--dm-ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--dm-ui-ease),
+    border-color 0.15s var(--dm-ui-ease),
+    color 0.15s var(--dm-ui-ease),
+    transform 0.12s var(--dm-ui-ease);
+}
+
+.dm-ui-chip span {
+  color: var(--dm-ui-text-4);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-ui-chip:hover {
+  border-color: var(--dm-ui-line-3);
+  color: var(--dm-ui-text-1);
+}
+
+.dm-ui-chip:active {
+  transform: scale(0.97);
+}
+
+.dm-ui-chip.is-active {
+  background: var(--dm-ui-inverse);
+  border-color: transparent;
+  color: var(--dm-ui-inverse-ink);
+}
+
+.dm-ui-chip.is-active span {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.dm-ui-chip:focus-visible,
+.dm-ui-card-tag:focus-visible,
+.dm-ui-tag-chip button:focus-visible {
+  outline: 2px solid var(--dm-ui-accent);
+  outline-offset: 2px;
+}
+
+.dm-ui-card-tags,
+.dm-ui-tag-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dm-ui-card-tags {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+}
+
+.dm-ui-card-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--dm-ui-r-xs);
+  border: 1px solid var(--dm-ui-line-1);
+  background: var(--dm-ui-sunken);
+  color: var(--dm-ui-text-3);
+  font-family: var(--dm-ui-font);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.dm-ui-card-tag:hover {
+  border-color: var(--dm-ui-line-3);
+  color: var(--dm-ui-text-1);
+}
+
+/* Tag editor: chips and a text field inside one input-like box */
+.dm-ui-tag-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 3px 4px;
+  border-radius: var(--dm-ui-r-md);
+  border: 1px solid var(--dm-ui-line-2);
+  background: var(--dm-ui-field);
+  cursor: text;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dm-ui-tag-field:hover {
+  border-color: var(--dm-ui-line-3);
+}
+
+.dm-ui-tag-field:focus-within {
+  border-color: var(--dm-ui-accent);
+  box-shadow: 0 0 0 3px var(--dm-ui-focus);
+}
+
+.dm-ui-tag-text {
+  flex: 1;
+  min-width: 96px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--dm-ui-text-1);
+  font-family: var(--dm-ui-font);
+  font-size: 13px;
+  outline: none;
+}
+
+.dm-ui-tag-text::placeholder {
+  color: var(--dm-ui-text-4);
+}
+
+.dm-ui-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 6px;
+  background: var(--dm-ui-hover);
+  color: var(--dm-ui-text-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.dm-ui-tag-chip button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dm-ui-text-3);
+  cursor: pointer;
+}
+
+.dm-ui-tag-chip button:hover {
+  background: var(--dm-ui-active);
+  color: var(--dm-ui-text-1);
+}
+
+.dm-ui-tag-suggest {
+  margin-top: 8px;
+}
+
 .dm-ui-deck-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));

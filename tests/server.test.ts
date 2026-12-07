@@ -1292,6 +1292,82 @@ describe("DeckMaster Backend Server", () => {
     expect((await mcpCall(app, "duplicate_deck", { slug: "missing-deck", newSlug: "x-copy" })).isError).toBe(true);
   });
 
+  it("tags decks for filtering and keeps tags to admins", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+
+    const created = await app.request("/api/decks", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        title: "Tagged Talk",
+        slug: "tagged-talk",
+        tags: ["  Volt ", "Work", "volt", ""],
+      }),
+    });
+    expect(created.status).toBe(201);
+    // Trimmed, empty entries dropped, duplicates removed ignoring case.
+    expect((await created.json()).manifest.tags).toEqual(["Volt", "Work"]);
+
+    const before = (await (await app.request("/api/decks/public-demo", { headers: auth })).json()).manifest;
+    const tagged = await app.request("/api/decks/public-demo", {
+      method: "PATCH",
+      headers: auth,
+      body: JSON.stringify({ tags: ["Private", "Work"] }),
+    });
+    expect(tagged.status).toBe(200);
+    const taggedManifest = (await tagged.json()).manifest;
+    expect(taggedManifest.tags).toEqual(["Private", "Work"]);
+    // Filing a deck under a tag is not an edit.
+    expect(taggedManifest.updatedAt).toBe(before.updatedAt);
+
+    const retitled = await app.request("/api/decks/public-demo", {
+      method: "PATCH",
+      headers: auth,
+      body: JSON.stringify({ title: "Public Demo Deck" }),
+    });
+    const retitledManifest = (await retitled.json()).manifest;
+    expect(retitledManifest.tags).toEqual(["Private", "Work"]);
+    expect(retitledManifest.updatedAt).not.toBe(before.updatedAt);
+
+    for (const tags of [["a,b"], ["x".repeat(33)], Array.from({ length: 13 }, (_, i) => `t${i}`)]) {
+      const bad = await app.request("/api/decks/public-demo", {
+        method: "PATCH",
+        headers: auth,
+        body: JSON.stringify({ tags }),
+      });
+      expect(bad.status).toBe(400);
+    }
+
+    const adminList = (await (await app.request("/api/decks", { headers: auth })).json()).decks;
+    expect(adminList.find((d: { slug: string }) => d.slug === "public-demo").tags).toEqual(["Private", "Work"]);
+
+    // Anonymous visitors can open the public deck but never see how it is filed.
+    const anonList = (await (await app.request("/api/decks")).json()).decks;
+    expect(anonList.find((d: { slug: string }) => d.slug === "public-demo").tags).toEqual([]);
+    const anonDeck = await (await app.request("/api/decks/public-demo")).json();
+    expect(anonDeck.manifest.tags).toEqual([]);
+
+    const copy = await app.request("/api/decks/public-demo/duplicate", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ slug: "tagged-copy" }),
+    });
+    expect((await copy.json()).manifest.tags).toEqual(["Private", "Work"]);
+
+    const viaMcp = mcpJson(await mcpCall(app, "update_deck_meta", { slug: "public-demo", tags: ["Volt"] }));
+    expect(viaMcp.manifest.tags).toEqual(["Volt"]);
+    const listed = mcpJson(await mcpCall(app, "list_decks", {}));
+    expect(listed.decks.find((d: { slug: string }) => d.slug === "public-demo").tags).toEqual(["Volt"]);
+
+    const cleared = await app.request("/api/decks/public-demo", {
+      method: "PATCH",
+      headers: auth,
+      body: JSON.stringify({ tags: [] }),
+    });
+    expect((await cleared.json()).manifest.tags).toEqual([]);
+  });
+
   it("serves byte ranges of assets for video playback", async () => {
     const app = createTestApp();
     const auth = { Authorization: `Bearer ${API_TOKEN}` };

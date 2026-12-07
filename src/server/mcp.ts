@@ -144,6 +144,7 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
           author: d.author,
           theme: d.theme,
           visibility: d.visibility,
+          tags: d.tags,
           slideCount: d.slideCount,
           openCommentCount: d.openCommentCount,
           createdAt: d.createdAt,
@@ -185,10 +186,14 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
         brand: DeckBrandSchema.partial().optional().describe("Brand chrome: name, sublabel, logoSvg"),
         demoBaseUrl: z.string().max(500).optional(),
         tokens: z.record(z.string(), z.string()).optional().describe("--dm-* CSS token overrides"),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe('Labels for filtering the deck list, e.g. ["Work", "Volt"]'),
         starterSlides: z.boolean().optional().describe("Create starter slides (default true)"),
       }),
     },
-    async ({ slug, title, subtitle, author, theme, visibility, brand, demoBaseUrl, tokens, starterSlides }) =>
+    async ({ slug, title, subtitle, author, theme, visibility, brand, demoBaseUrl, tokens, tags, starterSlides }) =>
       runTool(async () => {
         const created = await store.createDeck({
           slug,
@@ -200,6 +205,7 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
           brand,
           demoBaseUrl,
           tokens,
+          tags,
           starterSlides,
         });
         scheduleGitCommit(store.dataDir, `mcp: create deck ${slug}`);
@@ -211,7 +217,7 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
     "update_deck_meta",
     {
       description:
-        "Update deck metadata: title, subtitle, author, theme, visibility, share token, brand, section labels, tokens, demoBaseUrl, or deck CSS.",
+        "Update deck metadata: title, subtitle, author, theme, visibility, share token, tags, brand, section labels, tokens, demoBaseUrl, or deck CSS.",
       inputSchema: z.object({
         slug: SlugSchema.describe("Deck slug"),
         title: z.string().min(1).max(200).optional(),
@@ -225,6 +231,10 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
         sections: z.record(z.string(), z.string()).optional().describe("Section key → label"),
         demoBaseUrl: z.string().max(500).optional(),
         tokens: z.record(z.string(), z.string()).optional(),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe("Replaces the deck's tags; pass [] to remove all of them"),
         deckCss: z.string().optional().describe("Custom deck-level CSS written to theme.css"),
       }),
     },
@@ -241,6 +251,7 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
       sections,
       demoBaseUrl,
       tokens,
+      tags,
       deckCss,
     }) =>
       runTool(async () => {
@@ -258,6 +269,7 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
             sections,
             demoBaseUrl,
             tokens,
+            tags,
           },
           deckCss,
         );
