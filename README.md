@@ -172,7 +172,15 @@ See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[ski
 - **Deck Visibility**:
   - `public`: Visible in the deck library and accessible to anyone.
   - `unlisted`: Accessible via its unique `shareToken` link without appearing in public listings.
-  - `private`: Accessible only to authenticated admins or Bearer API token holders.
+  - `private`: Accessible only to authenticated admins, invited per-deck collaborators, or Bearer API token holders.
+
+---
+
+## Declarative Animations & Live Collaboration
+
+- **Zero-JS Declarative Animation Engine**: Authors and AI agents can add `data-anim` (`fade-up`, `blur-in`, `clip-reveal`, `flip-in`, `pop`, `draw` for SVG paths), `data-stagger`, `data-motion` (`float-slow`, `pulse-glow`, `shimmer`, `flow`), `data-count`, and `data-step` directly in slide HTML. Animations run in the presenter and standalone HTML export, while Edit Studio, overview grids, `?all`, `?print`, PDF, PPTX, and `prefers-reduced-motion` render immediately at rest.
+- **Multi-User Collaboration & Bilingual Email Invites**: Invite **Editors** or **Reviewers** per deck via **Share → Invite Collaborators** (or `+ Invite` in Edit Studio) with HTML email previews in **English** or **Deutsch** and a Magic Link fallback (`?invite=<token>`). Edits, pins, and CLI/MCP pushes sync live over Server-Sent Events (SSE), and concurrent slide edits are guarded by `baseRevision` conflict detection (`409 SLIDE_CONFLICT`).
+- **Optional Mail Env Vars**: Set `RESEND_API_KEY` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`) plus `MAIL_FROM` and `DECKMASTER_INVITER_NAME` in `.env` / Coolify to deliver invite emails directly.
 - **Authentication**:
   - Browser manual editing, deck creation/deletion, visibility updates, and inline comment posting require logging in with `DECKMASTER_ADMIN_PASSWORD` (HMAC-signed HTTP-only cookie using `DECKMASTER_SESSION_SECRET`).
   - Remote automation (`/mcp`, `/api/decks/:slug/sync/*`, CLI `push`/`pull`) authenticates with `DECKMASTER_API_TOKEN`.

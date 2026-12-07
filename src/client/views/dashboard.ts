@@ -10,6 +10,7 @@ import {
   listDecks,
   listThemes,
   logout,
+  namespaceSvgIds,
   resolveSlideAssetUrls,
   scopeCss,
 } from "../api.js";
@@ -311,16 +312,19 @@ export class DashboardView {
       stage.className = "dm-ui-card-preview-stage";
       const slide = document.createElement("section");
       slide.className = "dm-slide slide active";
-      slide.innerHTML = resolveSlideAssetUrls(
-        deck.firstSlideHtml,
-        deck.slug,
-        deck.shareToken,
+      slide.innerHTML = namespaceSvgIds(
+        resolveSlideAssetUrls(
+          deck.firstSlideHtml,
+          deck.slug,
+          deck.shareToken,
+        ),
+        `dm-card-${idx}`,
       );
 
       if (deck.brand?.name || deck.brand?.sublabel || deck.brand?.logoSvg) {
         const brand = document.createElement("div");
         brand.className = "dm-brand";
-        if (deck.brand.logoSvg) brand.innerHTML = deck.brand.logoSvg;
+        if (deck.brand.logoSvg) brand.innerHTML = namespaceSvgIds(deck.brand.logoSvg, `dm-card-brand-${idx}`);
         if (deck.brand.name) brand.appendChild(document.createTextNode(deck.brand.name));
         if (deck.brand.sublabel) {
           const div = document.createElement("span");
@@ -346,10 +350,19 @@ export class DashboardView {
       preview.innerHTML = `<div class="dm-ui-card-preview-empty">No slides</div>`;
     }
 
+    const role = deck.accessRole;
+    const isReviewer = role === "reviewer";
+    const canDelete = !role || role === "admin";
+    const rolePillHtml =
+      role === "editor" || role === "reviewer"
+        ? `<span class="dm-ui-pill dm-ui-pill--role">${role === "editor" ? "Editor" : "Reviewer"}</span>`
+        : "";
+
     const overlayPills = document.createElement("div");
     overlayPills.className = "dm-ui-card-overlay-pills";
     overlayPills.innerHTML = `
       <span class="dm-ui-pill dm-ui-pill--${escapeHtml(deck.visibility)}">${escapeHtml(deck.visibility)}</span>
+      ${rolePillHtml}
       <span class="dm-ui-pill">${escapeHtml(deck.theme)}</span>
     `;
     preview.appendChild(overlayPills);
@@ -378,8 +391,16 @@ export class DashboardView {
       </div>
       <div class="dm-ui-card-actions">
         <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-present>Present</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-edit>Edit</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--danger" data-delete title="Delete deck">Delete</button>
+        ${
+          !isReviewer
+            ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm" data-edit>Edit</button>`
+            : ""
+        }
+        ${
+          canDelete
+            ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--danger" data-delete title="Delete deck">Delete</button>`
+            : ""
+        }
       </div>
     `;
 

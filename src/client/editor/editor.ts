@@ -2,6 +2,7 @@ import type {
   DeckManifest,
   FullDeckPayload,
   InlineComment,
+  PresenceUser,
   SlideWithHtml,
   ThemeManifest,
 } from "../../shared/schema.js";
@@ -21,6 +22,7 @@ import {
   updateSlide,
   uploadAsset,
 } from "../api.js";
+import { getInitials } from "../collab.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import {
   CommentsOverlayController,
@@ -207,6 +209,12 @@ export interface EditorStudioOptions {
   initialSlideIndex: number;
   commentsOverlay: CommentsOverlayController;
   pinMode: boolean;
+  isAdmin?: boolean;
+  presenceUsers?: PresenceUser[];
+  collabSessionId?: string | null;
+  collabConnected?: boolean;
+  onActiveSlideChange?: (slideId: string | null) => void;
+  onOpenInvite?: () => void;
   onPinModeToggle: () => void;
   onExitEdit: () => void;
   onDeckChanged: (deck: FullDeckPayload, activeIndex: number) => void;
@@ -249,16 +257,26 @@ export class EditorStudio {
   private currentSlideEl: HTMLElement | null = null;
   private inspectorBodyEl!: HTMLElement;
   private saveStatusEl!: HTMLElement;
+  private livePillEl!: HTMLElement;
+  private topAvatarsEl!: HTMLElement;
+  private collabBannerEl!: HTMLElement;
   private pinBtnEl!: HTMLButtonElement;
   private assetInputEl!: HTMLInputElement;
   private formatColorInputEl!: HTMLInputElement;
   private resizeObserver: ResizeObserver;
   private unsubThemeToggle: (() => void) | null = null;
+  private presenceUsers: PresenceUser[] = [];
+  private collabSessionId: string | null = null;
+  private collabConnected = false;
+  private conflictOpen = false;
   private destroyed = false;
 
   constructor(mountTarget: HTMLElement, opts: EditorStudioOptions) {
     this.opts = opts;
     this.deck = opts.deck;
+    this.presenceUsers = opts.presenceUsers ?? [];
+    this.collabSessionId = opts.collabSessionId ?? null;
+    this.collabConnected = Boolean(opts.collabConnected);
     this.activeIndex = Math.max(
       0,
       Math.min(opts.deck.slides.length - 1, opts.initialSlideIndex),
@@ -282,6 +300,202 @@ export class EditorStudio {
     window.addEventListener("keydown", this.handleKeyDown);
     void this.loadThemes();
     this.renderAll();
+    this.setCollabConnected(this.collabConnected);
+    this.renderPresenceUi();
+  }
+
+  setCollabConnected(connected: boolean): void {
+    this.collabConnected = connected;
+    if (!this.livePillEl) return;
+    this.livePillEl.style.display = connected ? "inline-flex" : "none";
+  }
+
+  setPresenceUsers(users: PresenceUser[], selfSessionId?: string | null): void {
+    this.presenceUsers = users;
+    if (selfSessionId !== undefined) {
+      this.collabSessionId = selfSessionId;
+    }
+    this.renderPresenceUi();
+  }
+
+  applyRemoteSlideUpdate(remoteSlide: SlideWithHtml, remoteManifest?: DeckManifest): void {
+    if (this.destroyed) return;
+    const idx = this.deck.slides.findIndex((s) => s.id === remoteSlide.id);
+    if (idx < 0) return;
+
+    const isActive = idx === this.activeIndex;
+    if (isActive && this.saveStatus === "dirty") {
+      if (remoteManifest) this.syncManifestSlides(remoteManifest);
+      this.opts.onNotify(
+        `Slide "${remoteSlide.title}" was updated remotely while you have unsaved edits. Save to compare revisions.`,
+        "info",
+      );
+      return;
+    }
+
+    this.deck.slides[idx] = remoteSlide;
+    this.syncManifestSlides(remoteManifest);
+    this.renderFilmstrip();
+    if (isActive) {
+      this.renderActiveSlide();
+      if (this.activeTab === "slide") {
+        this.renderInspectorBody();
+      }
+      this.opts.onNotify(`Slide "${remoteSlide.title}" synced from collaborator`, "info");
+    }
+  }
+
+  applyRemoteDeckState(nextDeck: FullDeckPayload): void {
+    if (this.destroyed) return;
+    const currentId = this.activeSlide?.id;
+    const activeDirty = this.saveStatus === "dirty" && Boolean(currentId);
+    const activeLocalHtml = activeDirty ? this.extractCleanSlideHtml() : null;
+
+    this.deck = nextDeck;
+    this.draftTheme = nextDeck.manifest.theme;
+    this.draftTokens = { ...(nextDeck.manifest.tokens || {}) };
+    this.draftDeckCss = nextDeck.deckCss || "";
+    this.currentThemeTokens = { ...(nextDeck.themeManifest?.tokens || {}) };
+
+    if (currentId) {
+      const nextIdx = this.deck.slides.findIndex((s) => s.id === currentId);
+      if (nextIdx >= 0) {
+        this.activeIndex = nextIdx;
+        if (activeDirty && activeLocalHtml !== null) {
+          this.deck.slides[nextIdx] = {
+            ...this.deck.slides[nextIdx],
+            html: activeLocalHtml,
+          };
+          this.opts.onNotify(
+            "Deck updated remotely while your current slide has unsaved edits.",
+            "info",
+          );
+        }
+      } else {
+        this.activeIndex = Math.max(0, Math.min(this.activeIndex, this.deck.slides.length - 1));
+        this.setSaveStatus("saved");
+      }
+    } else {
+      this.activeIndex = 0;
+    }
+
+    this.renderAll();
+    this.renderPresenceUi();
+  }
+
+  private getOtherPresenceUsers(): PresenceUser[] {
+    return this.presenceUsers.filter(
+      (u) => !this.collabSessionId || u.sessionId !== this.collabSessionId,
+    );
+  }
+
+  private populateThumbPresence(container: HTMLElement, slideId: string): void {
+    const others = this.getOtherPresenceUsers().filter((u) => u.slideId === slideId);
+    if (others.length === 0) {
+      container.innerHTML = "";
+      return;
+    }
+    const visible = others.slice(0, 3);
+    container.innerHTML =
+      visible
+        .map(
+          (u) =>
+            `<span class="dm-ui-avatar dm-ui-avatar--xs" style="background:${escapeHtml(
+              u.color,
+            )}" title="${escapeHtml(`${u.name} (${u.mode})`)}">${escapeHtml(
+              getInitials(u.name || u.email || u.role),
+            )}</span>`,
+        )
+        .join("") +
+      (others.length > 3
+        ? `<span class="dm-ui-avatar dm-ui-avatar--xs dm-ui-avatar--more">+${
+            others.length - 3
+          }</span>`
+        : "");
+  }
+
+  private renderPresenceUi(): void {
+    if (this.destroyed) return;
+    const others = this.getOtherPresenceUsers();
+
+    // Topbar avatar stack
+    if (this.topAvatarsEl) {
+      if (others.length === 0) {
+        this.topAvatarsEl.innerHTML = "";
+      } else {
+        const visible = others.slice(0, 5);
+        const extra = others.length - visible.length;
+        this.topAvatarsEl.innerHTML =
+          visible
+            .map((u) => {
+              const sIdx = u.slideId
+                ? this.deck.slides.findIndex((s) => s.id === u.slideId) + 1
+                : 0;
+              const tip = `${u.name} (${u.role})${sIdx > 0 ? ` · Slide ${sIdx}` : ""} · ${u.mode}`;
+              return `<span class="dm-ui-avatar dm-ui-avatar--sm" style="background:${escapeHtml(
+                u.color,
+              )}" title="${escapeHtml(tip)}">${escapeHtml(
+                getInitials(u.name || u.email || u.role),
+              )}</span>`;
+            })
+            .join("") +
+          (extra > 0
+            ? `<span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--more">+${extra}</span>`
+            : "");
+      }
+    }
+
+    // Filmstrip presence badges
+    if (this.filmstripListEl) {
+      this.filmstripListEl
+        .querySelectorAll<HTMLElement>("[data-slide-presence]")
+        .forEach((el) => {
+          const slideId = el.dataset.slidePresence;
+          if (slideId) this.populateThumbPresence(el, slideId);
+        });
+    }
+
+    // Soft-lock banner for active slide
+    this.updateCollabBanner();
+  }
+
+  private updateCollabBanner(): void {
+    if (!this.collabBannerEl) return;
+    const activeId = this.activeSlide?.id;
+    const onActive = activeId
+      ? this.getOtherPresenceUsers().filter((u) => u.slideId === activeId)
+      : [];
+    if (onActive.length === 0) {
+      this.collabBannerEl.style.display = "none";
+      this.collabBannerEl.innerHTML = "";
+      return;
+    }
+    const editingUsers = onActive.filter((u) => u.mode === "editing");
+    const primary = editingUsers[0] || onActive[0];
+    const dots = onActive
+      .slice(0, 3)
+      .map(
+        (u) =>
+          `<span class="dm-ui-avatar dm-ui-avatar--xs" style="background:${escapeHtml(
+            u.color,
+          )}">${escapeHtml(getInitials(u.name || u.email || u.role))}</span>`,
+      )
+      .join("");
+    const names = onActive.map((u) => escapeHtml(u.name)).join(", ");
+    const verb =
+      editingUsers.length > 0
+        ? onActive.length === 1
+          ? "is currently editing this slide"
+          : "are active on this slide"
+        : onActive.length === 1
+          ? "is viewing this slide"
+          : "are viewing this slide";
+    this.collabBannerEl.style.display = "flex";
+    this.collabBannerEl.style.borderColor = editingUsers.length > 0 ? primary.color : "";
+    this.collabBannerEl.innerHTML = `
+      <span class="dm-ui-avatar-stack">${dots}</span>
+      <span><b>${names}</b> ${verb} — saves check optimistic revisions so concurrent edits never silently overwrite.</span>
+    `;
   }
 
   setPinMode(enabled: boolean): void {
@@ -369,8 +583,17 @@ export class EditorStudio {
           </button>
           <span class="dm-ui-studio-deck-title" data-top="title"></span>
           <span class="dm-ui-save-status is-saved" data-top="save-status">Saved</span>
+          <span class="dm-ui-live-pill" data-top="live" style="display:none" title="Real-time collaboration connected">
+            <span class="dm-ui-live-dot"></span>Live
+          </span>
         </div>
         <div class="dm-ui-studio-top-group">
+          <div class="dm-ui-avatar-stack" data-top="avatars"></div>
+          ${
+            this.opts.isAdmin && this.opts.onOpenInvite
+              ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="invite" title="Invite collaborators by email or Magic Link">+ Invite</button>`
+              : ""
+          }
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="save" title="Save slide changes (⌘/Ctrl+S)">Save</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="raw-html">Raw HTML</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="pin-mode">Comments (C)</button>
@@ -413,6 +636,7 @@ export class EditorStudio {
             <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="clear" title="Clear formatting">Clear</button>
             <span class="dm-ui-hint" style="margin-left:auto;font-size:11.5px">Click any slide text to edit inline</span>
           </div>
+          <div class="dm-ui-collab-banner" data-el="collab-banner" style="display:none"></div>
           <div class="dm-ui-canvas-wrap" data-el="canvas-wrap">
             <div class="dm-ui-canvas-frame" data-el="canvas-frame">
               <div class="dm-stage stage" data-el="stage"></div>
@@ -437,6 +661,9 @@ export class EditorStudio {
     this.stageEl = this.rootEl.querySelector("[data-el='stage']") as HTMLElement;
     this.inspectorBodyEl = this.rootEl.querySelector("[data-el='inspector-body']") as HTMLElement;
     this.saveStatusEl = this.rootEl.querySelector("[data-top='save-status']") as HTMLElement;
+    this.livePillEl = this.rootEl.querySelector("[data-top='live']") as HTMLElement;
+    this.topAvatarsEl = this.rootEl.querySelector("[data-top='avatars']") as HTMLElement;
+    this.collabBannerEl = this.rootEl.querySelector("[data-el='collab-banner']") as HTMLElement;
     this.pinBtnEl = this.rootEl.querySelector("[data-top='pin-mode']") as HTMLButtonElement;
     this.assetInputEl = this.rootEl.querySelector("[data-film='file-input']") as HTMLInputElement;
     this.formatColorInputEl = this.rootEl.querySelector("[data-fmt='color']") as HTMLInputElement;
@@ -445,6 +672,9 @@ export class EditorStudio {
     titleEl.textContent = this.deck.manifest.title;
 
     // Topbar bindings
+    this.rootEl.querySelector("[data-top='invite']")?.addEventListener("click", () => {
+      this.opts.onOpenInvite?.();
+    });
     this.rootEl.querySelector("[data-top='present']")?.addEventListener("click", async () => {
       await this.flushSlideHtmlSave();
       this.opts.onExitEdit();
@@ -601,12 +831,18 @@ export class EditorStudio {
         this.deck.slides.length,
         this.deck.manifest,
         this.opts.token,
-        { active: true },
+        { active: true, namespaceSvgIds: true },
       );
       miniStage.appendChild(miniSlide);
       const scale = 212 / 1920;
       miniStage.style.transform = `scale(${scale})`;
       box.appendChild(miniStage);
+
+      const presenceBadgeWrap = document.createElement("div");
+      presenceBadgeWrap.className = "dm-ui-thumb-presence";
+      presenceBadgeWrap.dataset.slidePresence = slide.id;
+      this.populateThumbPresence(presenceBadgeWrap, slide.id);
+      box.appendChild(presenceBadgeWrap);
 
       const commentCount = openCountBySlide.get(slide.id) ?? 0;
       const foot = document.createElement("div");
@@ -720,6 +956,8 @@ export class EditorStudio {
     this.renderFilmstrip();
     this.renderActiveSlide();
     this.renderInspectorBody();
+    this.updateCollabBanner();
+    this.opts.onActiveSlideChange?.(this.activeSlide?.id ?? null);
     this.opts.onDeckChanged(this.deck, this.activeIndex);
   }
 
@@ -868,8 +1106,11 @@ export class EditorStudio {
 
     this.setSaveStatus("saving");
     try {
-      const res = await updateSlide(this.deck.manifest.slug, slide.id, { html: cleanHtml });
-      slide.html = res.slide.html;
+      const res = await updateSlide(this.deck.manifest.slug, slide.id, {
+        html: cleanHtml,
+        baseRevision: slide.revision,
+      });
+      Object.assign(slide, res.slide);
       this.syncManifestSlides(res.manifest);
       this.setSaveStatus("saved");
       this.renderFilmstrip();
@@ -883,9 +1124,137 @@ export class EditorStudio {
           return;
         }
       }
+      if (err instanceof ApiError && err.status === 409) {
+        this.setSaveStatus("error", "Conflict");
+        this.openSlideConflictModal(slide, cleanHtml, err.body);
+        return;
+      }
       this.setSaveStatus("error", "Save failed");
       this.opts.onNotify(err instanceof Error ? err.message : "Failed to save slide", "error");
     }
+  }
+
+  private openSlideConflictModal(
+    slide: SlideWithHtml,
+    localHtml: string,
+    errBody: unknown,
+    onDone?: () => void,
+  ): void {
+    if (this.conflictOpen) return;
+    this.conflictOpen = true;
+    const bodyObj =
+      errBody && typeof errBody === "object"
+        ? (errBody as { serverSlide?: SlideWithHtml; serverManifest?: DeckManifest })
+        : {};
+    const serverSlide = bodyObj.serverSlide;
+    const serverManifest = bodyObj.serverManifest;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "dm-ui-modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="dm-ui-modal dm-ui-modal--lg" style="width:min(680px,100%)">
+        <div class="dm-ui-modal-header">
+          <h3 class="dm-ui-modal-title">Slide Modified Remotely · ${escapeHtml(slide.title)}</h3>
+        </div>
+        <div class="dm-ui-modal-body">
+          <div class="dm-ui-warn-banner" style="margin-bottom:12px">
+            Another editor (or agent) saved a newer version of this slide while you were editing.
+            Choose how to resolve without losing work:
+          </div>
+          ${
+            serverSlide
+              ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                  <div>
+                    <div class="dm-ui-label" style="margin-bottom:6px">Your Unsaved Version</div>
+                    <textarea class="dm-ui-textarea dm-ui-code-textarea" style="min-height:180px" readonly>${escapeHtml(
+                      localHtml,
+                    )}</textarea>
+                  </div>
+                  <div>
+                    <div class="dm-ui-label" style="margin-bottom:6px">Latest Server Version (${escapeHtml(
+                      serverSlide.revision?.slice(0, 8) || "newer",
+                    )})</div>
+                    <textarea class="dm-ui-textarea dm-ui-code-textarea" style="min-height:180px" readonly>${escapeHtml(
+                      serverSlide.html,
+                    )}</textarea>
+                  </div>
+                </div>`
+              : `<p class="dm-ui-hint">Reload the latest server version or overwrite it with your edits.</p>`
+          }
+        </div>
+        <div class="dm-ui-modal-footer">
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-conflict="copy-reload">Copy Mine &amp; Load Server</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-conflict="theirs">Use Server Version</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-conflict="mine">Overwrite with Mine</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    const close = () => {
+      this.conflictOpen = false;
+      backdrop.remove();
+    };
+
+    const applyServerSlide = () => {
+      if (serverSlide) {
+        const idx = this.deck.slides.findIndex((s) => s.id === slide.id);
+        if (idx >= 0) this.deck.slides[idx] = serverSlide;
+      }
+      if (serverManifest) this.syncManifestSlides(serverManifest);
+      this.setSaveStatus("saved");
+      this.renderFilmstrip();
+      this.renderActiveSlide();
+      this.renderInspectorBody();
+      this.opts.onDeckChanged(this.deck, this.activeIndex);
+    };
+
+    backdrop.querySelector("[data-conflict='theirs']")?.addEventListener("click", () => {
+      applyServerSlide();
+      close();
+      onDone?.();
+      this.opts.onNotify("Loaded latest server version", "info");
+    });
+
+    backdrop.querySelector("[data-conflict='copy-reload']")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(localHtml);
+        this.opts.onNotify("Copied your HTML to clipboard and loaded server version", "info");
+      } catch {
+        this.opts.onNotify("Loaded server version (copy clipboard unavailable)", "info");
+      }
+      applyServerSlide();
+      close();
+      onDone?.();
+    });
+
+    backdrop.querySelector("[data-conflict='mine']")?.addEventListener("click", async () => {
+      const btn = backdrop.querySelector("[data-conflict='mine']") as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = "Overwriting...";
+      try {
+        const res = await updateSlide(this.deck.manifest.slug, slide.id, {
+          html: localHtml,
+          baseRevision: serverSlide?.revision,
+        });
+        Object.assign(slide, res.slide);
+        this.syncManifestSlides(res.manifest);
+        this.setSaveStatus("saved");
+        this.renderFilmstrip();
+        this.renderActiveSlide();
+        this.opts.onDeckChanged(this.deck, this.activeIndex);
+        close();
+        onDone?.();
+        this.opts.onNotify("Saved your version", "success");
+      } catch (retryErr) {
+        btn.disabled = false;
+        btn.textContent = "Overwrite with Mine";
+        this.opts.onNotify(
+          retryErr instanceof Error ? retryErr.message : "Retry failed",
+          "error",
+        );
+      }
+    });
   }
 
   private applyFormatCommand(cmd: string): void {
@@ -1022,8 +1391,11 @@ export class EditorStudio {
       saveBtn.disabled = true;
       saveBtn.textContent = "Saving...";
       try {
-        const res = await updateSlide(this.deck.manifest.slug, slide.id, { html: normalized });
-        slide.html = res.slide.html;
+        const res = await updateSlide(this.deck.manifest.slug, slide.id, {
+          html: normalized,
+          baseRevision: slide.revision,
+        });
+        Object.assign(slide, res.slide);
         this.syncManifestSlides(res.manifest);
         this.setSaveStatus("saved");
         this.renderActiveSlide();
@@ -1034,6 +1406,11 @@ export class EditorStudio {
       } catch (err) {
         saveBtn.disabled = false;
         saveBtn.textContent = "Apply & Save";
+        if (err instanceof ApiError && err.status === 409) {
+          close();
+          this.openSlideConflictModal(slide, normalized, err.body);
+          return;
+        }
         this.opts.onNotify(
           err instanceof Error ? err.message : "Failed to save raw HTML",
           "error",
@@ -1372,6 +1749,7 @@ export class EditorStudio {
           demoUrl,
           demoLabel,
           notes,
+          baseRevision: slide.revision,
         });
         Object.assign(slide, res.slide);
         this.syncManifestSlides(res.manifest);

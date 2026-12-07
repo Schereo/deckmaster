@@ -2,18 +2,24 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
 import { z } from "zod";
 import {
+  type DeckAccessRole,
+  CollaboratorRoleSchema,
   DeckBrandSchema,
   DeckVisibilitySchema,
+  InviteLocaleSchema,
   SlideIdSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
-import { type AuthConfigOptions, createAuthService } from "./auth.js";
+import { type AuthConfigOptions, type DeckAccessResult, createAuthService } from "./auth.js";
+import { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
+import { getMailStatus, renderInviteEmail, sendMail } from "./mailer.js";
 import { handleMcpRequest } from "./mcp.js";
 import {
   MAX_ASSET_BYTES,
@@ -23,7 +29,7 @@ import {
   importPptxThemeFromBytes,
   uploadAsset,
 } from "./operations.js";
-import { DeckStore, StoreError, safeResolve } from "./store.js";
+import { DeckStore, SlideConflictError, StoreError, safeResolve } from "./store.js";
 
 export interface CreateAppOptions {
   dataDir: string;
@@ -31,6 +37,7 @@ export interface CreateAppOptions {
   clientDir?: string;
   auth?: AuthConfigOptions;
   store?: DeckStore;
+  collab?: CollabHub;
 }
 
 const CreateDeckBodySchema = z.object({
@@ -84,6 +91,47 @@ const UpsertSlideBodySchema = z.object({
   demoUrl: z.string().max(1000).optional(),
   demoLabel: z.string().max(200).optional(),
   hidden: z.boolean().optional(),
+  baseRevision: z.string().max(64).optional(),
+});
+
+const InviteCollaboratorBodySchema = z.object({
+  email: z.string().trim().email().max(240),
+  name: z.string().max(120).optional(),
+  role: CollaboratorRoleSchema.default("editor"),
+  locale: InviteLocaleSchema.default("en"),
+  message: z.string().max(1000).optional(),
+  expiresInDays: z.number().int().min(1).max(90).optional(),
+  sendEmail: z.boolean().optional(),
+});
+
+const PreviewInviteEmailBodySchema = z.object({
+  email: z.string().max(240).default("colleague@example.com"),
+  name: z.string().max(120).optional(),
+  role: CollaboratorRoleSchema.default("editor"),
+  locale: InviteLocaleSchema.default("en"),
+  message: z.string().max(1000).optional(),
+});
+
+const UpdateCollaboratorBodySchema = z.object({
+  role: CollaboratorRoleSchema,
+});
+
+const ResendCollaboratorBodySchema = z.object({
+  locale: InviteLocaleSchema.optional(),
+  message: z.string().max(1000).optional(),
+});
+
+const AcceptInviteBodySchema = z.object({
+  slug: z.string().min(1).max(80),
+  token: z.string().min(1).max(200),
+  name: z.string().max(120).optional(),
+});
+
+const PresenceBodySchema = z.object({
+  sessionId: z.string().min(1).max(120),
+  slideId: SlideIdSchema.nullable().optional(),
+  mode: z.enum(["viewing", "editing"]).optional(),
+  leave: z.boolean().optional(),
 });
 
 const ReorderSlidesBodySchema = z.object({
@@ -203,17 +251,58 @@ async function tryServeFile(absPath: string): Promise<Response | null> {
   }
 }
 
+function resolvePublicBaseUrl(c: Context): string {
+  const configured = process.env.DECKMASTER_PUBLIC_URL?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
+  const host = c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || c.req.header("host")?.trim();
+  if (host) {
+    return `${proto || "http"}://${host}`;
+  }
+  try {
+    return new URL(c.req.url).origin;
+  } catch {
+    return "http://localhost:3000";
+  }
+}
+
 /**
  * Builds the configured Hono application for DeckMaster's REST API, MCP
- * endpoint, binary asset serving, and SPA static client delivery.
+ * endpoint, collaboration SSE/invites, binary assets, and SPA client delivery.
  */
 export function createApp(options: CreateAppOptions): Hono {
   const store = options.store ?? new DeckStore(options.dataDir, options.seedDir);
   const auth = createAuthService(options.auth);
+  const collab = options.collab ?? new CollabHub();
   const clientDir = options.clientDir ? path.resolve(options.clientDir) : undefined;
   const app = new Hono();
 
+  const requireDeckRole = async (
+    c: Context,
+    slug: string,
+    allowedRoles: DeckAccessRole[],
+  ): Promise<{ access: DeckAccessResult } | { response: Response }> => {
+    const manifest = await store.getDeckManifest(slug);
+    if (!manifest) {
+      return { response: c.json({ error: "Deck not found" }, 404) };
+    }
+    const access = await auth.resolveDeckAccess(slug, manifest, c, store);
+    if (!access.allowed || access.role === "none") {
+      return { response: c.json({ error: "Unauthorized" }, 401) };
+    }
+    if (!allowedRoles.includes(access.role)) {
+      return { response: c.json({ error: "Forbidden for your role" }, 403) };
+    }
+    return { access };
+  };
+
   app.onError((err, c) => {
+    if (err instanceof SlideConflictError) {
+      return c.json(
+        { error: err.message, code: "SLIDE_CONFLICT", serverSlide: err.serverSlide },
+        409,
+      );
+    }
     if (err instanceof StoreError) {
       return c.json({ error: err.message }, err.statusCode as 400 | 404 | 409 | 413 | 500);
     }
@@ -261,7 +350,78 @@ export function createApp(options: CreateAppOptions): Hono {
 
   app.post("/api/auth/logout", (c) => {
     auth.clearSessionCookie(c);
+    auth.clearCollaboratorCookie(c);
     return c.json({ ok: true });
+  });
+
+  // --- Invite Token Preview & Redemption (public, small JSON/query) ---
+
+  app.use(
+    "/api/invites/*",
+    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "Payload too large" }, 413) }),
+  );
+
+  app.get("/api/invites/preview", async (c) => {
+    const slug = (c.req.query("slug") || "").trim();
+    const token = (c.req.query("token") || "").trim();
+    if (!slug || !token) {
+      return c.json({ error: "Missing invite slug or token" }, 400);
+    }
+    const manifest = await store.getDeckManifest(slug);
+    if (!manifest) {
+      return c.json({ error: "Invite not found or deck deleted" }, 404);
+    }
+    const collabRec = await store.findCollaboratorByToken(slug, token);
+    if (!collabRec) {
+      return c.json({ error: "Invite link is invalid, revoked, or expired" }, 404);
+    }
+    return c.json({
+      ok: true,
+      slug: manifest.slug,
+      deckTitle: manifest.title,
+      deckSubtitle: manifest.subtitle,
+      slideCount: manifest.slides.length,
+      role: collabRec.role,
+      email: collabRec.email,
+      name: collabRec.name,
+      invitedBy: collabRec.invitedBy,
+      locale: collabRec.locale,
+      expiresAt: collabRec.expiresAt,
+    });
+  });
+
+  app.post("/api/invites/accept", async (c) => {
+    const body = parseBody(AcceptInviteBodySchema, await readJsonBody(c));
+    const manifest = await store.getDeckManifest(body.slug);
+    if (!manifest) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    const matched = await store.findCollaboratorByToken(body.slug, body.token);
+    if (!matched) {
+      return c.json({ error: "Invite link is invalid, revoked, or expired" }, 401);
+    }
+    const accepted = await store.markCollaboratorAccepted(body.slug, matched.id, body.name);
+    if (!accepted) {
+      return c.json({ error: "Invite could not be accepted" }, 404);
+    }
+    const exp = Date.parse(accepted.expiresAt);
+    auth.grantCollaboratorCookie(c, {
+      slug: body.slug,
+      collabId: accepted.id,
+      exp: Number.isFinite(exp) ? exp : Date.now() + 14 * 86_400_000,
+    });
+    return c.json({
+      ok: true,
+      slug: body.slug,
+      role: accepted.role,
+      actor: {
+        actorId: accepted.id,
+        name: accepted.name,
+        email: accepted.email,
+        color: accepted.color,
+      },
+      redirectUrl: accepted.role === "editor" ? `/${encodeURIComponent(body.slug)}?edit=1` : `/${encodeURIComponent(body.slug)}`,
+    });
   });
 
   // --- Themes ---
@@ -303,12 +463,28 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get("/api/decks", async (c) => {
     const allDecks = await store.listDecks();
     if (auth.isAuthenticated(c)) {
-      return c.json({ decks: allDecks });
+      return c.json({
+        decks: allDecks.map((deck) => ({ ...deck, accessRole: "admin" as const })),
+      });
     }
-    const publicDecks = allDecks
-      .filter((deck) => deck.visibility === "public")
-      .map((deck) => ({ ...deck, shareToken: undefined }));
-    return c.json({ decks: publicDecks });
+
+    const grants = auth.getCollaboratorGrants(c);
+    const grantRoleBySlug = new Map<string, DeckAccessRole>();
+    for (const g of grants) {
+      const rec = await store.findCollaboratorById(g.slug, g.collabId);
+      if (rec) {
+        grantRoleBySlug.set(g.slug, rec.role);
+      }
+    }
+
+    const visibleDecks = allDecks
+      .filter((deck) => deck.visibility === "public" || grantRoleBySlug.has(deck.slug))
+      .map((deck) => ({
+        ...deck,
+        shareToken: undefined,
+        accessRole: grantRoleBySlug.get(deck.slug) ?? ("viewer" as const),
+      }));
+    return c.json({ decks: visibleDecks });
   });
 
   app.post("/api/decks", auth.requireAuth, async (c) => {
@@ -337,26 +513,50 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!deck) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(deck.manifest, c)) {
+    const access = await auth.resolveDeckAccess(deck.manifest.slug, deck.manifest, c, store);
+    if (!access.allowed || access.role === "none") {
       return c.json({ error: "Unauthorized" }, 401);
     }
-    if (!auth.isAuthenticated(c)) {
+    if (access.role !== "admin") {
       return c.json({
         ...deck,
         manifest: { ...deck.manifest, shareToken: undefined },
+        accessRole: access.role,
+        ...(access.actor ? { currentActor: access.actor } : {}),
       });
     }
-    return c.json(deck);
+    return c.json({
+      ...deck,
+      accessRole: access.role,
+      ...(access.actor ? { currentActor: access.actor } : {}),
+    });
   });
 
-  app.patch("/api/decks/:slug", auth.requireAuth, async (c) => {
+  app.patch("/api/decks/:slug", async (c) => {
     const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const { deckCss, ...patch } = parseBody(UpdateDeckBodySchema, raw);
+    if (
+      gate.access.role !== "admin" &&
+      (patch.visibility !== undefined || patch.shareToken !== undefined || patch.regenerateShareToken !== undefined)
+    ) {
+      return c.json({ error: "Only admins may change deck visibility or share links" }, 403);
+    }
+
     const updated = await store.updateDeckManifest(slug, patch, deckCss);
     if (!updated) {
       return c.json({ error: "Deck not found" }, 404);
     }
+    const sourceSessionId = c.req.header("x-collab-session") || undefined;
+    collab.broadcast(updated.manifest.slug, "deck_updated", {
+      manifest: updated.manifest,
+      deckCss: updated.deckCss,
+      themeCss: updated.themeCss,
+      sourceSessionId,
+    });
     scheduleGitCommit(store.dataDir, `Update deck ${slug}`);
     return c.json(updated);
   });
@@ -382,10 +582,282 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json(copy, 201);
   });
 
+  // --- Collaborator Invites & Live Presence/SSE ---
+
+  app.get("/api/decks/:slug/collaborators", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const collaborators = await store.listCollaborators(slug);
+    if (!collaborators) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    return c.json({
+      collaborators,
+      mailStatus: getMailStatus(),
+    });
+  });
+
+  app.post("/api/decks/:slug/collaborators/preview-email", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const deck = await store.getDeckManifest(slug);
+    if (!deck) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    const body = parseBody(PreviewInviteEmailBodySchema, await readJsonBody(c));
+    const baseUrl = resolvePublicBaseUrl(c);
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const previewUrl = `${baseUrl}/${encodeURIComponent(deck.slug)}?invite=dm_inv_preview_token`;
+    const rendered = renderInviteEmail({
+      locale: body.locale,
+      role: body.role,
+      inviterName,
+      recipientEmail: body.email,
+      recipientName: body.name,
+      deckTitle: deck.title,
+      deckSubtitle: deck.subtitle,
+      slideCount: deck.slides.length,
+      inviteUrl: previewUrl,
+      personalMessage: body.message,
+      expiresInDays: 14,
+    });
+    return c.json({
+      ...rendered,
+      mailStatus: getMailStatus(),
+    });
+  });
+
+  app.post("/api/decks/:slug/collaborators/invite", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const manifest = await store.getDeckManifest(slug);
+    if (!manifest) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    const body = parseBody(InviteCollaboratorBodySchema, await readJsonBody(c));
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const created = await store.createCollaboratorInvite(slug, {
+      email: body.email,
+      name: body.name,
+      role: body.role,
+      invitedBy: inviterName,
+      locale: body.locale,
+      message: body.message,
+      expiresInDays: body.expiresInDays,
+    });
+    if (!created) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+
+    const baseUrl = resolvePublicBaseUrl(c);
+    const inviteUrl = `${baseUrl}/${encodeURIComponent(manifest.slug)}?invite=${encodeURIComponent(created.inviteToken)}`;
+    const rendered = renderInviteEmail({
+      locale: created.collaborator.locale,
+      role: created.collaborator.role,
+      inviterName,
+      recipientEmail: created.collaborator.email,
+      recipientName: created.collaborator.name,
+      deckTitle: manifest.title,
+      deckSubtitle: manifest.subtitle,
+      slideCount: manifest.slides.length,
+      inviteUrl,
+      personalMessage: created.collaborator.message,
+      expiresInDays: body.expiresInDays ?? 14,
+    });
+
+    const mailStatus = getMailStatus();
+    const shouldSend = body.sendEmail !== false && mailStatus.configured;
+    const mailRes = shouldSend
+      ? await sendMail({
+          to: created.collaborator.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+        })
+      : { sent: false, provider: mailStatus.provider };
+
+    return c.json(
+      {
+        collaborator: created.collaborator,
+        inviteUrl,
+        emailSent: mailRes.sent,
+        mailProvider: mailRes.provider,
+        mailError: mailRes.error,
+        emailPreview: rendered,
+      },
+      201,
+    );
+  });
+
+  app.post("/api/decks/:slug/collaborators/:id/resend", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const id = c.req.param("id");
+    const manifest = await store.getDeckManifest(slug);
+    if (!manifest) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    const raw = await readJsonBody(c).catch(() => ({}));
+    const body = parseBody(ResendCollaboratorBodySchema, raw ?? {});
+    const rotated = await store.resendCollaboratorInvite(slug, id, body);
+    if (!rotated) {
+      return c.json({ error: "Collaborator not found" }, 404);
+    }
+
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const baseUrl = resolvePublicBaseUrl(c);
+    const inviteUrl = `${baseUrl}/${encodeURIComponent(manifest.slug)}?invite=${encodeURIComponent(rotated.inviteToken)}`;
+    const rendered = renderInviteEmail({
+      locale: rotated.collaborator.locale,
+      role: rotated.collaborator.role,
+      inviterName,
+      recipientEmail: rotated.collaborator.email,
+      recipientName: rotated.collaborator.name,
+      deckTitle: manifest.title,
+      deckSubtitle: manifest.subtitle,
+      slideCount: manifest.slides.length,
+      inviteUrl,
+      personalMessage: rotated.collaborator.message,
+      expiresInDays: 14,
+    });
+
+    const mailStatus = getMailStatus();
+    const mailRes = mailStatus.configured
+      ? await sendMail({
+          to: rotated.collaborator.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+        })
+      : { sent: false, provider: mailStatus.provider };
+
+    return c.json({
+      collaborator: rotated.collaborator,
+      inviteUrl,
+      emailSent: mailRes.sent,
+      mailProvider: mailRes.provider,
+      mailError: mailRes.error,
+      emailPreview: rendered,
+    });
+  });
+
+  app.patch("/api/decks/:slug/collaborators/:id", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const id = c.req.param("id");
+    const body = parseBody(UpdateCollaboratorBodySchema, await readJsonBody(c));
+    const updated = await store.updateCollaboratorRole(slug, id, body.role);
+    if (!updated) {
+      return c.json({ error: "Collaborator not found" }, 404);
+    }
+    return c.json({ collaborator: updated });
+  });
+
+  app.delete("/api/decks/:slug/collaborators/:id", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const id = c.req.param("id");
+    const revoked = await store.revokeCollaborator(slug, id);
+    if (!revoked) {
+      return c.json({ error: "Collaborator not found" }, 404);
+    }
+    collab.broadcast(slug, "collaborator_revoked", { collaboratorId: id });
+    return c.json({ ok: true, id });
+  });
+
+  app.get("/api/decks/:slug/collab/stream", async (c) => {
+    const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
+    if ("response" in gate) return gate.response;
+
+    const sessionId = (c.req.query("sessionId") || "").trim();
+    c.header("Cache-Control", "no-cache, no-transform");
+    c.header("X-Accel-Buffering", "no");
+
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({
+        event: "presence",
+        data: JSON.stringify({ users: collab.listPresence(slug) }),
+      });
+
+      let closed = false;
+      const unsubscribe = collab.subscribe(slug, (event, data) => {
+        if (closed) return;
+        void stream
+          .writeSSE({
+            event,
+            data: JSON.stringify(data),
+          })
+          .catch(() => {
+            closed = true;
+          });
+      });
+
+      const keepAlive = setInterval(() => {
+        if (closed) return;
+        void stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {
+          closed = true;
+        });
+      }, 20_000);
+
+      stream.onAbort(() => {
+        closed = true;
+        clearInterval(keepAlive);
+        unsubscribe();
+        if (sessionId) {
+          collab.removePresence(slug, sessionId);
+        }
+      });
+
+      await new Promise<void>((resolve) => {
+        stream.onAbort(resolve);
+      });
+    });
+  });
+
+  app.post("/api/decks/:slug/collab/presence", async (c) => {
+    const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
+    if ("response" in gate) return gate.response;
+
+    let rawJson: unknown;
+    try {
+      const text = await c.req.text();
+      rawJson = text ? JSON.parse(text) : {};
+    } catch {
+      throw new StoreError(400, "Invalid JSON body");
+    }
+    const body = parseBody(PresenceBodySchema, rawJson);
+
+    if (body.leave) {
+      const users = collab.removePresence(slug, body.sessionId);
+      return c.json({ ok: true, users });
+    }
+
+    const actor = gate.access.actor ?? {
+      actorId: "admin",
+      name: "Tim",
+      color: "#0284c7",
+    };
+    const role: "admin" | "editor" | "reviewer" =
+      gate.access.role === "admin" || gate.access.role === "editor" || gate.access.role === "reviewer"
+        ? gate.access.role
+        : "reviewer";
+
+    const users = collab.upsertPresence(slug, {
+      sessionId: body.sessionId,
+      actorId: actor.actorId,
+      name: actor.name,
+      email: actor.email,
+      role,
+      color: actor.color,
+      slideId: body.slideId ?? null,
+      mode: role === "reviewer" ? "viewing" : body.mode ?? "viewing",
+    });
+    return c.json({ ok: true, users });
+  });
+
   // --- Slides ---
 
-  app.post("/api/decks/:slug/slides", auth.requireAuth, async (c) => {
+  app.post("/api/decks/:slug/slides", async (c) => {
     const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const body = parseBody(CreateSlideBodySchema, raw);
     const slide = await store.createSlide(slug, body);
@@ -393,19 +865,32 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Deck not found" }, 404);
     }
     const manifest = await store.getDeckManifest(slug);
+    collab.broadcast(slug, "slide_created", {
+      slide,
+      manifest,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Create slide ${slug}/${slide.id}`);
     return c.json({ slide, manifest }, 201);
   });
 
   // MUST be registered before /:slideId so "reorder" is matched literally.
-  app.put("/api/decks/:slug/slides/reorder", auth.requireAuth, async (c) => {
+  app.put("/api/decks/:slug/slides/reorder", async (c) => {
     const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const body = parseBody(ReorderSlidesBodySchema, raw);
     const manifest = await store.reorderSlides(slug, body.slideIds);
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
+    collab.broadcast(slug, "slides_reordered", {
+      slides: manifest.slides,
+      manifest,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Reorder slides in ${slug}`);
     return c.json({ ok: true, slides: manifest.slides, manifest });
   });
@@ -417,7 +902,8 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(manifest, c)) {
+    const access = await auth.resolveDeckAccess(manifest.slug, manifest, c, store);
+    if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const slide = await store.getSlide(slug, slideId);
@@ -427,9 +913,12 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json(slide);
   });
 
-  app.put("/api/decks/:slug/slides/:slideId", auth.requireAuth, async (c) => {
+  app.put("/api/decks/:slug/slides/:slideId", async (c) => {
     const slug = c.req.param("slug");
     const slideId = c.req.param("slideId");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const body = parseBody(UpsertSlideBodySchema, raw);
     const slide = await store.upsertSlide(slug, slideId, body);
@@ -437,18 +926,31 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Deck not found" }, 404);
     }
     const manifest = await store.getDeckManifest(slug);
+    collab.broadcast(slug, "slide_updated", {
+      slide,
+      manifest,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Upsert slide ${slug}/${slideId}`);
     return c.json({ slide, manifest });
   });
 
-  app.delete("/api/decks/:slug/slides/:slideId", auth.requireAuth, async (c) => {
+  app.delete("/api/decks/:slug/slides/:slideId", async (c) => {
     const slug = c.req.param("slug");
     const slideId = c.req.param("slideId");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const deleted = await store.deleteSlide(slug, slideId);
     if (!deleted) {
       return c.json({ error: "Deck or slide not found" }, 404);
     }
     const manifest = await store.getDeckManifest(slug);
+    collab.broadcast(slug, "slide_deleted", {
+      slideId,
+      manifest,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Delete slide ${slug}/${slideId}`);
     return c.json({ ok: true, slug, slideId, manifest });
   });
@@ -461,7 +963,8 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(manifest, c)) {
+    const access = await auth.resolveDeckAccess(manifest.slug, manifest, c, store);
+    if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const comments = (await store.listComments(slug)) ?? [];
@@ -478,38 +981,72 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json({ comments: filtered });
   });
 
-  app.post("/api/decks/:slug/comments", auth.requireAuth, async (c) => {
+  app.post("/api/decks/:slug/comments", async (c) => {
     const slug = c.req.param("slug");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const body = parseBody(AddCommentBodySchema, raw);
-    const comment = await store.addComment(slug, body);
+    const comment = await store.addComment(slug, {
+      ...body,
+      author: body.author?.trim() || gate.access.actor?.name,
+    });
     if (!comment) {
       return c.json({ error: "Deck not found" }, 404);
     }
+    collab.broadcast(slug, "comment_added", {
+      comment,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Add comment on ${slug}/${comment.slideId}`);
     return c.json({ comment }, 201);
   });
 
-  app.patch("/api/decks/:slug/comments/:id", auth.requireAuth, async (c) => {
+  app.patch("/api/decks/:slug/comments/:id", async (c) => {
     const slug = c.req.param("slug");
     const id = c.req.param("id");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
+    if ("response" in gate) return gate.response;
+
     const raw = await readJsonBody(c);
     const body = parseBody(UpdateCommentBodySchema, raw);
     const updated = await store.updateComment(slug, id, body);
     if (!updated) {
       return c.json({ error: "Deck or comment not found" }, 404);
     }
+    collab.broadcast(slug, "comment_updated", {
+      comment: updated,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Update comment ${id} in ${slug}`);
     return c.json({ comment: updated });
   });
 
-  app.delete("/api/decks/:slug/comments/:id", auth.requireAuth, async (c) => {
+  app.delete("/api/decks/:slug/comments/:id", async (c) => {
     const slug = c.req.param("slug");
     const id = c.req.param("id");
+    const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
+    if ("response" in gate) return gate.response;
+
+    if (gate.access.role === "reviewer") {
+      const existing = ((await store.listComments(slug)) ?? []).find((cm) => cm.id === id);
+      if (!existing) {
+        return c.json({ error: "Deck or comment not found" }, 404);
+      }
+      if (existing.author !== gate.access.actor?.name) {
+        return c.json({ error: "Reviewers can only delete their own comments" }, 403);
+      }
+    }
+
     const deleted = await store.deleteComment(slug, id);
     if (!deleted) {
       return c.json({ error: "Deck or comment not found" }, 404);
     }
+    collab.broadcast(slug, "comment_deleted", {
+      id,
+      sourceSessionId: c.req.header("x-collab-session") || undefined,
+    });
     scheduleGitCommit(store.dataDir, `Delete comment ${id} in ${slug}`);
     return c.json({ ok: true, id });
   });
@@ -522,7 +1059,8 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(manifest, c)) {
+    const access = await auth.resolveDeckAccess(manifest.slug, manifest, c, store);
+    if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const details = (await store.listAssetDetails(slug)) ?? [];
@@ -531,12 +1069,11 @@ export function createApp(options: CreateAppOptions): Hono {
     });
   });
 
-  app.post("/api/decks/:slug/assets", auth.requireAuth, async (c) => {
+  app.post("/api/decks/:slug/assets", async (c) => {
     const slug = c.req.param("slug");
-    const manifest = await store.getDeckManifest(slug);
-    if (!manifest) {
-      return c.json({ error: "Deck not found" }, 404);
-    }
+    const gate = await requireDeckRole(c, slug, ["admin", "editor"]);
+    if ("response" in gate) return gate.response;
+
     const file = await readMultipartFile(c, MAX_ASSET_BYTES);
     const saved = await uploadAsset(store, slug, file.name, file.bytes);
     if (!saved) {
@@ -564,7 +1101,8 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(manifest, c)) {
+    const access = await auth.resolveDeckAccess(manifest.slug, manifest, c, store);
+    if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const asset = await store.readAsset(slug, filename);
@@ -612,7 +1150,8 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-    if (!auth.canViewDeck(manifest, c)) {
+    const access = await auth.resolveDeckAccess(manifest.slug, manifest, c, store);
+    if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const html = await buildStandaloneHtml(store, slug);
@@ -641,6 +1180,10 @@ export function createApp(options: CreateAppOptions): Hono {
     const slug = c.req.param("slug");
     const body = await readJsonBody(c);
     const imported = await store.importSyncBundle(slug, body);
+    collab.broadcast(imported.manifest.slug, "sync_imported", {
+      slug: imported.manifest.slug,
+      manifest: imported.manifest,
+    });
     scheduleGitCommit(store.dataDir, `Import sync bundle for ${slug}`);
     return c.json(imported);
   });
@@ -674,7 +1217,7 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- MCP Streamable HTTP ---
 
   app.all("/mcp", auth.requireMcpAuth, async (c) => {
-    return handleMcpRequest(c.req.raw, store);
+    return handleMcpRequest(c.req.raw, store, collab);
   });
 
   // --- Unknown API / Deck Asset Routes (never fall back to SPA) ---

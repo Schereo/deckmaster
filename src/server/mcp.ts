@@ -10,6 +10,7 @@ import {
   ThemeNameSchema,
 } from "../shared/schema.js";
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
+import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import {
@@ -54,7 +55,7 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
  * Creates a configured McpServer wired to `store` with DeckMaster's
  * presentation authoring and review tools.
  */
-export function createDeckMcpServer(store: DeckStore): McpServer {
+export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpServer {
   const server = new McpServer({
     name: "deckmaster",
     version: "0.1.0",
@@ -261,6 +262,11 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
           deckCss,
         );
         if (!updated) return errorResult(`Deck "${slug}" not found`);
+        collab?.broadcast(slug, "deck_updated", {
+          manifest: updated.manifest,
+          deckCss: updated.deckCss,
+          themeCss: updated.themeCss,
+        });
         scheduleGitCommit(store.dataDir, `mcp: update deck ${slug}`);
         return jsonResult(updated);
       }),
@@ -327,6 +333,8 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const slide = await store.createSlide(slug, input);
         if (!slide) return errorResult(`Deck "${slug}" not found`);
+        const manifest = await store.getDeckManifest(slug);
+        collab?.broadcast(slug, "slide_created", { slide, manifest });
         scheduleGitCommit(store.dataDir, `mcp: create slide ${slug}/${slide.id}`);
         return jsonResult(slide);
       }),
@@ -378,6 +386,8 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
           hidden,
         });
         if (!slide) return errorResult(`Deck "${slug}" not found`);
+        const manifest = await store.getDeckManifest(slug);
+        collab?.broadcast(slug, "slide_updated", { slide, manifest });
         scheduleGitCommit(store.dataDir, `mcp: upsert slide ${slug}/${slideId}`);
         return jsonResult(slide);
       }),
@@ -396,6 +406,8 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const deleted = await store.deleteSlide(slug, slideId);
         if (!deleted) return errorResult(`Slide "${slideId}" in deck "${slug}" not found`);
+        const manifest = await store.getDeckManifest(slug);
+        collab?.broadcast(slug, "slide_deleted", { slideId, manifest });
         scheduleGitCommit(store.dataDir, `mcp: delete slide ${slug}/${slideId}`);
         return jsonResult({ ok: true, slug, slideId });
       }),
@@ -414,6 +426,7 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const manifest = await store.reorderSlides(slug, slideIds);
         if (!manifest) return errorResult(`Deck "${slug}" not found`);
+        collab?.broadcast(slug, "slides_reordered", { slides: manifest.slides, manifest });
         scheduleGitCommit(store.dataDir, `mcp: reorder slides ${slug}`);
         return jsonResult({ ok: true, slug, slides: manifest.slides });
       }),
@@ -462,6 +475,7 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
           status: status ?? "resolved",
         });
         if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        collab?.broadcast(slug, "comment_updated", { comment: updated });
         scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
         return jsonResult(updated);
       }),
@@ -487,6 +501,7 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const comment = await store.addComment(slug, input);
         if (!comment) return errorResult(`Deck "${slug}" not found`);
+        collab?.broadcast(slug, "comment_added", { comment });
         scheduleGitCommit(store.dataDir, `mcp: add comment on ${slug}/${comment.slideId}`);
         return jsonResult(comment);
       }),
@@ -507,6 +522,7 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const updated = await store.updateComment(slug, commentId, { body, status });
         if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        collab?.broadcast(slug, "comment_updated", { comment: updated });
         scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
         return jsonResult(updated);
       }),
@@ -525,6 +541,7 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
       runTool(async () => {
         const deleted = await store.deleteComment(slug, commentId);
         if (!deleted) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        collab?.broadcast(slug, "comment_deleted", { id: commentId });
         scheduleGitCommit(store.dataDir, `mcp: delete comment ${slug}/${commentId}`);
         return jsonResult({ ok: true, slug, commentId });
       }),
@@ -677,6 +694,10 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
     async ({ slug, bundle }) =>
       runTool(async () => {
         const imported = await store.importSyncBundle(slug, bundle);
+        collab?.broadcast(imported.manifest.slug, "sync_imported", {
+          slug: imported.manifest.slug,
+          manifest: imported.manifest,
+        });
         scheduleGitCommit(store.dataDir, `mcp: import sync bundle for ${slug}`);
         return jsonResult(imported);
       }),
@@ -729,7 +750,11 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
  * Handles an incoming HTTP request for `/mcp` using stateless Streamable HTTP
  * transport (JSON responses enabled, fresh server + transport per request).
  */
-export async function handleMcpRequest(req: Request, store: DeckStore): Promise<Response> {
+export async function handleMcpRequest(
+  req: Request,
+  store: DeckStore,
+  collab?: CollabHub,
+): Promise<Response> {
   let transportReq = req;
   if (req.method === "POST") {
     const accept = req.headers.get("accept")?.toLowerCase() ?? "";
@@ -749,7 +774,7 @@ export async function handleMcpRequest(req: Request, store: DeckStore): Promise<
     }
   }
 
-  const server = createDeckMcpServer(store);
+  const server = createDeckMcpServer(store, collab);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

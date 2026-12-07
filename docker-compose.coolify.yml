@@ -21,6 +21,14 @@ services:
       DECKMASTER_PUBLIC_URL: ${DECKMASTER_PUBLIC_URL:-https://presentations.timsigl.de}
       GIT_AUTOCOMMIT: ${GIT_AUTOCOMMIT:-false}
       GIT_AUTOPUSH: ${GIT_AUTOPUSH:-false}
+      DECKMASTER_INVITER_NAME: ${DECKMASTER_INVITER_NAME:-Tim}
+      MAIL_FROM: ${MAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
     volumes:
       # Named volume: Docker copies ownership (node, UID 1000) from the image on first use.
       - deckmaster-data:/app/data

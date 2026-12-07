@@ -1,5 +1,6 @@
 import { escapeHtml } from "../shared/utils.js";
 import { AuthStatus, getAuthStatus, login } from "./api.js";
+import { openInviteAcceptModal } from "./collab.js";
 import { initUiTheme } from "./ui-theme.js";
 import { DashboardView } from "./views/dashboard.js";
 import { PlayerView } from "./views/player.js";
@@ -185,6 +186,33 @@ async function renderRoute(): Promise<void> {
   if (!slug) {
     navigate("/");
     return;
+  }
+
+  const inviteToken = searchParams.get("invite");
+  if (inviteToken) {
+    const inviteResult = await openInviteAcceptModal({
+      slug,
+      token: inviteToken,
+      onNotify: showToast,
+    });
+    if (epoch !== routeEpoch) return;
+    if (inviteResult.accepted) {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete("invite");
+      if (inviteResult.redirectUrl) {
+        const target = new URL(inviteResult.redirectUrl, window.location.origin);
+        if (target.searchParams.has("edit")) {
+          nextParams.set("edit", target.searchParams.get("edit") || "1");
+        }
+      }
+      const nextSearch = nextParams.toString();
+      const nextPath = `/${encodeURIComponent(slug)}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      history.replaceState(null, "", nextPath);
+      if (nextParams.has("edit")) {
+        searchParams.set("edit", nextParams.get("edit") || "1");
+      }
+      searchParams.delete("invite");
+    }
   }
 
   const token = searchParams.get("token") || undefined;
