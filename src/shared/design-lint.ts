@@ -67,12 +67,39 @@ function classTokens(html: string): string[] {
   return tokens;
 }
 
+/** Longest slide HTML or deck CSS the lint looks at; keeps every check linear and cheap. */
+const MAX_LINT_INPUT = 200_000;
+
+/** Removes `<tag …>…</tag>` blocks with indexOf scans (linear, no backtracking). */
+function removeBlocks(html: string, tag: string): string {
+  const lower = html.toLowerCase();
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const start = lower.indexOf(open, pos);
+    if (start === -1) break;
+    const end = lower.indexOf(close, start + open.length);
+    out += html.slice(pos, start) + " ";
+    if (end === -1) return out;
+    pos = end + close.length;
+  }
+  return out + html.slice(pos);
+}
+
 function stripNonVisible(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-    .replace(/<svg\b[\s\S]*?<\/svg>/gi, " ");
+  let out = html;
+  for (const tag of ["style", "script", "svg"]) out = removeBlocks(out, tag);
+  return removeBlocks(out.replace(/<!--/g, "<dmcomment").replace(/-->/g, "</dmcomment>"), "dmcomment");
+}
+
+/** CSS split into short declarations, so each test runs on a bounded string. */
+function cssDeclarations(css: string): string[] {
+  return css
+    .split(/[;{}]/)
+    .map((d) => d.trim())
+    .filter((d) => d && d.length <= 2_000);
 }
 
 function decodeEntities(text: string): string {
@@ -103,7 +130,17 @@ function countClass(tokens: string[], name: string): number {
 function slideCss(html: string): string {
   const parts: string[] = [];
   for (const m of html.matchAll(/\bstyle\s*=\s*("([^"]*)"|'([^']*)')/gi)) parts.push(m[2] ?? m[3] ?? "");
-  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) parts.push(m[1]);
+  const lower = html.toLowerCase();
+  let pos = 0;
+  for (;;) {
+    const open = lower.indexOf("<style", pos);
+    if (open === -1) break;
+    const bodyStart = lower.indexOf(">", open);
+    const close = bodyStart === -1 ? -1 : lower.indexOf("</style>", bodyStart);
+    if (close === -1) break;
+    parts.push(html.slice(bodyStart + 1, close));
+    pos = close + 8;
+  }
   return parts.join("\n");
 }
 
@@ -174,9 +211,12 @@ function layoutSignature(tokens: string[], html: string): string {
 const NUMBERED_LABEL = /^(0[1-9](?![\d.,%×x])|(step|stage|phase|pass|schritt|stufe)\s*0?\d{1,2}\b)/i;
 
 /** Lints all visible slides plus the deck CSS. Every warning starts with "Design:". */
-export function lintDeckDesign(slides: DesignLintSlide[], deckCss = ""): string[] {
+export function lintDeckDesign(inputSlides: DesignLintSlide[], inputCss = ""): string[] {
   const warnings: string[] = [];
-  const visible = slides.filter((s) => !s.hidden);
+  const deckCss = inputCss.slice(0, MAX_LINT_INPUT);
+  const visible = inputSlides
+    .filter((s) => !s.hidden)
+    .map((s) => ({ ...s, html: s.html.slice(0, MAX_LINT_INPUT) }));
   const signatures: string[] = [];
   let kickerSlides = 0;
 
@@ -266,13 +306,18 @@ export function lintDeckDesign(slides: DesignLintSlide[], deckCss = ""): string[
   }
 
   if (deckCss) {
-    if (/background-clip\s*:\s*text/i.test(deckCss)) {
+    const decls = cssDeclarations(deckCss);
+    if (decls.some((d) => /^(-webkit-)?background-clip\s*:\s*text/i.test(d))) {
       warnings.push("Design: theme.css uses gradient text (background-clip: text). Use a solid color.");
     }
-    if (/radial-gradient\([^;]*\b1(\.\d+)?px\b[^;]*transparent/i.test(deckCss) && /background-size\s*:[^;]*\b\d{1,2}px/i.test(deckCss)) {
+    const dotGradient = decls.some(
+      (d) => /radial-gradient\(/i.test(d) && /\b1(\.\d+)?px\b/.test(d) && /transparent/i.test(d),
+    );
+    const smallTile = decls.some((d) => /^background-size\s*:.*\b\d{1,2}px/i.test(d));
+    if (dotGradient && smallTile) {
       warnings.push("Design: theme.css draws a dot grid. Drop the decorative texture or use a real image.");
     }
-    if (/(box|text)-shadow\s*:\s*0\s+0\s+\d{2,}px/i.test(deckCss)) {
+    if (decls.some((d) => /^(box|text)-shadow\s*:\s*0\s+0\s+\d{2,}px/i.test(d))) {
       warnings.push("Design: theme.css adds neon glows (0 0 Npx shadows). Use spacing and contrast instead.");
     }
     const hues = literalHues(deckCss);
