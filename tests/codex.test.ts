@@ -5,17 +5,22 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  CodexError,
   DISABLED_FEATURES,
-  ImageGenError,
+  baseExecArgs,
   classifyFailure,
-  codexArgs,
   codexEnv,
-  createCodexImageGenerator,
-  findGeneratedImage,
+  createCodexRunner,
   persistRenewedAuth,
-  sniffImageFormat,
   threadIdFrom,
-} from "../src/server/image-gen.js";
+} from "../src/server/codex.js";
+import { createImageGenerator, findGeneratedImage, imageArgs, sniffImageFormat } from "../src/server/image-gen.js";
+import { createWordingService, htmlSkeleton, wordingArgs, wordingPrompt } from "../src/server/wording.js";
+
+const codexArgs = (work: string, prompt: string, aspect: "16:9" | "9:16" | "1:1", refs: string[] = []) => [
+  ...baseExecArgs(),
+  ...imageArgs(work, prompt, aspect, refs),
+];
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -77,7 +82,7 @@ const paints: Behavior = ({ env }) => {
   return { stdout: `{"type":"thread.started","thread_id":"${THREAD}"}\n{"type":"turn.completed"}\n` };
 };
 
-describe("Codex image generator", () => {
+describe("Codex runner, image generator and wording", () => {
   let root: string;
   let codexBin: string;
   let codexHome: string;
@@ -99,15 +104,19 @@ describe("Codex image generator", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  function generator(behavior: Behavior, runs: FakeRun[] = [], extra: { timeoutMs?: number } = {}) {
-    return createCodexImageGenerator({
+  function runner(behavior: Behavior, runs: FakeRun[] = [], extra: { timeoutMs?: number } = {}) {
+    return createCodexRunner({
       codexBin,
       codexHome,
       runDir,
-      log: (l) => logs.push(l),
+      log: (l: string) => logs.push(l),
       spawn: fakeSpawn(behavior, runs),
       ...extra,
     });
+  }
+
+  function generator(behavior: Behavior, runs: FakeRun[] = [], extra: { timeoutMs?: number } = {}) {
+    return createImageGenerator(runner(behavior, runs, extra));
   }
 
   it("builds locked-down codex arguments and a minimal environment", () => {
@@ -192,7 +201,9 @@ describe("Codex image generator", () => {
     fs.rmSync(path.join(codexHome, "auth.json"));
     await expect(generator(paints, runs).generate({ prompt: "x" })).rejects.toMatchObject({ code: "not_logged_in" });
 
-    const missing = createCodexImageGenerator({ codexBin: path.join(root, "nope"), codexHome, spawn: fakeSpawn(paints, runs) });
+    const missing = createImageGenerator(
+      createCodexRunner({ codexBin: path.join(root, "nope"), codexHome, spawn: fakeSpawn(paints, runs) }),
+    );
     expect(missing.status()).toEqual({ installed: false, loggedIn: false });
     await expect(missing.generate({ prompt: "x" })).rejects.toMatchObject({ code: "not_installed" });
     expect(runs).toHaveLength(0);
@@ -204,7 +215,7 @@ describe("Codex image generator", () => {
     ).rejects.toMatchObject({ code: "quota", status: 429 });
     await expect(
       generator(() => ({ code: 0, stdout: '{"type":"turn.completed"}\n' })).generate({ prompt: "x" }),
-    ).rejects.toMatchObject({ code: "no_image" });
+    ).rejects.toMatchObject({ code: "no_result" });
     await expect(
       generator(() => ({ code: 0, stdout: '{"type":"error","message":"401 Unauthorized"}\n' })).generate({ prompt: "x" }),
     ).rejects.toMatchObject({ code: "not_logged_in" });
@@ -213,8 +224,8 @@ describe("Codex image generator", () => {
     });
     const err = await generator(() => ({ code: 1 }))
       .generate({ prompt: "x" })
-      .catch((e) => e);
-    expect(err).toBeInstanceOf(ImageGenError);
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CodexError);
     expect(fs.readdirSync(runDir)).toEqual([]);
   });
 
@@ -244,5 +255,74 @@ describe("Codex image generator", () => {
     const p = hanging.generate({ prompt: "x", signal: ctrl.signal });
     setTimeout(() => ctrl.abort(), 10);
     await expect(p).rejects.toMatchObject({ code: "aborted" });
+  });
+
+  it("builds the wording prompt, arguments and skeleton check", () => {
+    const prompt = wordingPrompt({
+      deckTitle: "Haiilo",
+      slides: [{ id: "a", title: "Reinkommen", html: "<h2>Hallo – Welt</h2>", notes: "n" }],
+      instructions: "einfache Sprache",
+    });
+    expect(prompt).toContain("Never invent facts");
+    expect(prompt).toContain("change only the text between tags");
+    expect(prompt).toContain("Return every slide's notes field exactly as given");
+    expect(prompt).toContain("einfache Sprache");
+    expect(prompt).toContain(JSON.stringify([{ id: "a", title: "Reinkommen", html: "<h2>Hallo – Welt</h2>", notes: "n" }]));
+    const textPrompt = wordingPrompt({ text: "Ein Text", context: "speaker notes" });
+    expect(textPrompt).toContain("Context: speaker notes");
+    expect(textPrompt).toContain('"Ein Text"');
+
+    const args = wordingArgs("/w", "P", "gpt-x");
+    expect(args.slice(0, 2)).toEqual(["--model", "gpt-x"]);
+    expect(args[args.indexOf("--output-schema") + 1]).toBe("/w/schema.json");
+    expect(args[args.indexOf("--output-last-message") + 1]).toBe("/w/answer.json");
+    expect(args.at(-1)).toBe("P");
+    expect(wordingArgs("/w", "P")).not.toContain("--model");
+
+    const before = '<div class="v-frame"><h2 class="v-title">Alt – Titel</h2><p>Text <b>fett</b></p></div>';
+    expect(htmlSkeleton('<div class="v-frame"><h2 class="v-title">Neuer Titel.</h2><p>Kürzer <b>fett</b></p></div>')).toBe(
+      htmlSkeleton(before),
+    );
+    expect(htmlSkeleton('<div class="v-frame"><h2 class="v-title">Neu</h2><p>Text</p></div>')).not.toBe(htmlSkeleton(before));
+    expect(htmlSkeleton(`${"<!--".repeat(50_000)}<p>x</p>`)).toBe("");
+  });
+
+  it("runs wording through Codex with a JSON schema and validates the answer", async () => {
+    const runs: FakeRun[] = [];
+    const answer = {
+      summary: "Titel geschärft.",
+      text: "",
+      slides: [{ id: "a", title: "Haiilo läuft im Browser.", html: "<h2>Haiilo läuft im Browser.</h2>", notes: "n", changes: ["Titel als Aussage"] }],
+    };
+    const wording = createWordingService(
+      runner((run) => {
+        const schema = JSON.parse(fs.readFileSync(run.args[run.args.indexOf("--output-schema") + 1], "utf8"));
+        expect(schema.required).toEqual(["summary", "slides", "text"]);
+        fs.writeFileSync(run.args[run.args.indexOf("--output-last-message") + 1], JSON.stringify(answer));
+        return { stdout: '{"type":"turn.completed"}\n' };
+      }, runs),
+    );
+    const result = await wording.improve({ deckTitle: "D", slides: [{ id: "a", title: "Reinkommen", html: "<h2>Reinkommen</h2>" }] });
+    expect(result).toEqual(answer);
+    expect(runs[0].args.slice(0, 2)).toEqual(["exec", "--skip-git-repo-check"]);
+    expect(fs.readdirSync(runDir)).toEqual([]);
+    expect(logs.join("\n")).not.toContain("Reinkommen");
+
+    const broken = createWordingService(
+      runner((run) => {
+        fs.writeFileSync(run.args[run.args.indexOf("--output-last-message") + 1], '{"summary": 3}');
+        return {};
+      }),
+    );
+    await expect(broken.improve({ text: "Hallo" })).rejects.toMatchObject({ code: "no_result" });
+
+    await expect(wording.improve({ slides: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      wording.improve({ slides: Array.from({ length: 31 }, (_, i) => ({ id: `s${i}`, title: "t", html: "<p>x</p>" })) }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(wording.improve({ slides: [{ id: "big", title: "t", html: "x".repeat(70_000) }] })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(runs).toHaveLength(1);
   });
 });

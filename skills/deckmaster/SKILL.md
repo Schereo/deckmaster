@@ -52,6 +52,7 @@ Pick the layout from what the content *is*, and never use the same layout family
 - Keep one radius scale and one gray family per deck.
 
 ### 1.6 Type and copy
+- **Wording goes through Codex first.** When slide text, titles or notes should get clearer, shorter or sharper, call `improve_wording` (section 5) instead of rewriting the copy yourself, then review what it changed. Write the first draft yourself; use Codex for the polish.
 - Hierarchy through size and weight, not extra colors. Headlines balance automatically (`text-wrap: balance`); keep them to two lines.
 - **No em or en dashes** in slide text: use a period, comma or colon, and a hyphen for ranges.
 - **No filler words:** seamless, elevate, unleash, unlock, empower, next-gen, cutting-edge, game-changer, revolutionary (also *nahtlos*, *bahnbrechend*). Say concretely what changes.
@@ -195,6 +196,7 @@ MCP tools (the REST API offers the same operations):
 - **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
 - **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
 - **Images:** `generate_image` (prompt → new deck asset via the server's ChatGPT subscription; see below)
+- **Wording:** `improve_wording` (Codex rewrites slide copy or a single text; preferred for every wording pass; see below)
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
 - **Quality & export:** `check_deck` (run after edits), `export_html`, `export_deck_bundle` / `import_deck_bundle`
 
@@ -207,6 +209,17 @@ MCP tools (the REST API offers the same operations):
 - **Consistency:** pass up to four existing assets in `referenceAssets` to keep one visual style across slides, or to rework an image.
 - **Check it:** call `get_asset` to look at the result before placing it; with an explicit `filename` a retry replaces the old file, without one it gets a new name.
 - **Errors:** "not logged in" or "not set up" means the server needs `codex login` (DEPLOYMENT.md, step 5d); a usage-limit error means wait, don't retry in a loop.
+
+### Improving Wording (`improve_wording`) — preferred for copy
+For every wording pass, **prefer `improve_wording` over editing the text yourself.** It sends the slides to Codex (OpenAI, on the server's ChatGPT subscription), which applies the writing rules of section 1: titles as full-sentence claims, short active sentences, no filler or buzzwords, no em dashes, the original language, form of address, facts, names and numbers. It returns one proposal per slide with the old and new title and a list of changes.
+
+1. **Preview:** `improve_wording({ slug, slideIds? })`. Without `slideIds` it takes every visible slide (max 30 per run; split long decks).
+2. **Check** the proposals against what the user wants: no invented facts, UI labels unchanged, tone right. Add `instructions` for a second run if needed, e.g. `"einfache Sprache"`, `"kürzer"`, `"Sie statt du"`, `"für den Stadtrat"`.
+3. **Apply:** `apply: true` saves every changed proposal whose HTML structure is unchanged (only text differs). Proposals that touched markup come back with `structureOk: false` and their HTML; fix and save those with `upsert_slide`, or skip them. When the user simply asked to improve the wording, you may run with `apply: true` directly and report the changes.
+4. `includeNotes: true` also reworks speaker notes. For a single text (deck subtitle, one note, an email draft for the invite), pass `text` and `context` instead of `slug`.
+5. Run `check_deck` afterwards.
+
+Only fall back to rewriting copy yourself when the tool reports that Codex is not set up, not logged in or out of quota, and say so. One run takes about 20–90 seconds and shares the queue with `generate_image`.
 
 ---
 

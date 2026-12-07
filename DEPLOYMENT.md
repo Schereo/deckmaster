@@ -269,11 +269,11 @@ You can verify that `/mcp` rejects unauthenticated requests cleanly:
 curl -i https://presentations.timsigl.de/mcp
 ```
 
-### 5d. Image Generation over a ChatGPT Subscription (Optional)
+### 5d. Image Generation and Wording over a ChatGPT Subscription (Optional)
 
-The MCP tool `generate_image` (REST: `POST /api/decks/:slug/assets/generate`) lets agents create images and saves them straight into the deck's `assets/`. The Docker image ships the **Codex CLI** (pinned version, release checksums verified at build time); Codex draws with OpenAI's image model under a ChatGPT login, so images count against that account's Codex usage instead of an API key.
+The MCP tool `generate_image` (REST: `POST /api/decks/:slug/assets/generate`) lets agents create images and saves them straight into the deck's `assets/`. `improve_wording` (REST: `POST /api/decks/:slug/wording`, `POST /api/wording`) lets Codex rewrite slide copy. Both share one queue and one login. The Docker image ships the **Codex CLI** (pinned version, release checksums verified at build time); Codex draws with OpenAI's image model under a ChatGPT login, so images count against that account's Codex usage instead of an API key.
 
-Codex runs locked down for every request: no shell, browser, apps or plugins, read-only sandbox, a minimal environment without DeckMaster's secrets, and a throwaway `CODEX_HOME` in a temp directory that is deleted after the run. Only the prompt (and any reference images the agent passes) leave the server. Requests run one at a time, about 30–90 seconds each.
+Codex runs locked down for every request: no shell, browser, apps or plugins, read-only sandbox, a minimal environment without DeckMaster's secrets, and a throwaway `CODEX_HOME` in a temp directory that is deleted after the run. Only the prompt, any reference images and, for wording, the selected slides' text and HTML leave the server. Set `DECKMASTER_CODEX_TEXT_MODEL` to pick a different model for wording (default: Codex's default model). Requests run one at a time, about 30–90 seconds each.
 
 The login lives in `/app/codex` (`DECKMASTER_CODEX_HOME`), a separate volume outside `./data`, so git sync never sees it. Log in once per server with a device code:
 

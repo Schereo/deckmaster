@@ -158,13 +158,14 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 | Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
 | Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset` (base64), `get_asset`, `delete_asset` |
 | Generate images (ChatGPT subscription via Codex) | `POST …/assets/generate` (JSON `prompt`, `aspect`, `filename`, `referenceAssets`), `GET /api/image-generation/status` | `generate_image` |
+| Improve wording (ChatGPT subscription via Codex) | `POST …/wording` (JSON `slideIds`, `instructions`, `includeNotes`, `apply`), `POST /api/wording` (JSON `text`, `context`), `GET /api/codex/status` | `improve_wording` |
 | Validate deck (incl. design lint against generic AI-slide patterns) | `GET …/check` | `check_deck` |
 | Export single-file HTML | `GET …/export/html` | `export_html` |
 | Sync bundle (backup/copy) | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
 PDF and PPTX export render in the browser studio and are not available headlessly.
 
-`generate_image` runs the bundled Codex CLI under a ChatGPT login on the server (no API key; images count against that account's Codex usage) and saves the picture as a deck asset. Setup: [DEPLOYMENT.md, step 5d](./DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).
+`generate_image` and `improve_wording` run the bundled Codex CLI under a ChatGPT login on the server (no API key; they count against that account's Codex usage). `generate_image` saves the picture as a deck asset; `improve_wording` rewrites slide copy by DeckMaster's writing rules and applies only proposals that keep the HTML structure. The MCP server tells agents to prefer it for wording. Setup: [DEPLOYMENT.md, step 5d](./DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).
 
 See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)** for the agent presentation authoring skill.
 

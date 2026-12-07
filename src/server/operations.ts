@@ -8,6 +8,7 @@ import {
   AssetFilenameSchema,
   type DeckVisibility,
   type FullDeckPayload,
+  type SlideWithHtml,
   SlugSchema,
   type ThemeManifest,
   ThemeNameSchema,
@@ -21,6 +22,7 @@ import {
   sniffImageFormat,
 } from "./image-gen.js";
 import { type DeckStore, StoreError, safeResolve } from "./store.js";
+import { type WordingService, WORDING_LIMITS, htmlSkeleton } from "./wording.js";
 
 /**
  * Operations shared by the REST API and the MCP server, so both surfaces
@@ -226,6 +228,126 @@ export async function generateDeckImage(
   const saved = await uploadAsset(store, manifest.slug, filename, image.bytes);
   if (!saved) return null;
   return { ...saved, src: `assets/${saved.filename}`, aspect, durationMs: image.durationMs };
+}
+
+export interface ImproveDeckWordingInput {
+  /** Slides to rework (default: every visible slide). */
+  slideIds?: string[];
+  instructions?: string;
+  /** Also rework speaker notes. */
+  includeNotes?: boolean;
+  /** Write every changed proposal whose HTML structure is unchanged. */
+  apply?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface WordingSlideOutcome {
+  id: string;
+  changed: boolean;
+  /** Tag skeleton unchanged: only text differs, safe to apply. */
+  structureOk: boolean;
+  applied: boolean;
+  titleBefore: string;
+  title: string;
+  changes: string[];
+  /** Proposed HTML and notes, included when the proposal was not applied. */
+  html?: string;
+  notes?: string;
+}
+
+export interface ImproveDeckWordingResult {
+  slug: string;
+  summary: string;
+  slides: WordingSlideOutcome[];
+  appliedSlides: SlideWithHtml[];
+}
+
+/**
+ * Reworks slide copy with Codex (wording.ts). Without `apply` it only returns
+ * proposals; with `apply` it writes those that changed text but kept the HTML
+ * structure. Returns null if the deck does not exist.
+ */
+export async function improveDeckWording(
+  store: DeckStore,
+  wording: WordingService,
+  slug: string,
+  input: ImproveDeckWordingInput,
+): Promise<ImproveDeckWordingResult | null> {
+  const manifest = await store.getDeckManifest(slug);
+  if (!manifest) return null;
+
+  const wanted = input.slideIds?.length ? new Set(input.slideIds) : null;
+  if (wanted) {
+    const missing = [...wanted].filter((id) => !manifest.slides.some((s) => s.id === id));
+    if (missing.length) throw new StoreError(404, `Slides not found: ${missing.join(", ")}`);
+  }
+  const entries = manifest.slides.filter((s) => (wanted ? wanted.has(s.id) : !s.hidden));
+  if (entries.length > WORDING_LIMITS.maxSlides) {
+    throw new StoreError(400, `At most ${WORDING_LIMITS.maxSlides} slides per run; pass slideIds to pick a subset.`);
+  }
+  const originals: SlideWithHtml[] = [];
+  for (const entry of entries) {
+    const slide = await store.getSlide(manifest.slug, entry.id);
+    if (slide) originals.push(slide);
+  }
+
+  const result = await wording.improve({
+    deckTitle: manifest.title,
+    slides: originals.map((s) => ({ id: s.id, title: s.title, html: s.html, notes: s.notes ?? "" })),
+    includeNotes: input.includeNotes,
+    instructions: input.instructions,
+    signal: input.signal,
+  });
+
+  const proposals = new Map(result.slides.map((p) => [p.id, p]));
+  const outcomes: WordingSlideOutcome[] = [];
+  const appliedSlides: SlideWithHtml[] = [];
+  for (const original of originals) {
+    const p = proposals.get(original.id);
+    const title = p?.title.trim() || original.title;
+    const html = p?.html ?? original.html;
+    const notes = input.includeNotes ? (p?.notes ?? original.notes ?? "") : (original.notes ?? "");
+    const changed =
+      !!p && (title !== original.title || html !== original.html || notes !== (original.notes ?? ""));
+    const structureOk = htmlSkeleton(html) === htmlSkeleton(original.html);
+    let applied = false;
+    if (input.apply && changed && structureOk) {
+      const saved = await store.upsertSlide(manifest.slug, original.id, {
+        html,
+        title: title.slice(0, 200),
+        ...(input.includeNotes ? { notes: notes.slice(0, 10_000) } : {}),
+      });
+      if (saved) {
+        applied = true;
+        appliedSlides.push(saved);
+      }
+    }
+    outcomes.push({
+      id: original.id,
+      changed,
+      structureOk,
+      applied,
+      titleBefore: original.title,
+      title,
+      changes: p?.changes ?? [],
+      ...(changed && !applied ? { html, ...(input.includeNotes ? { notes } : {}) } : {}),
+    });
+  }
+  return { slug: manifest.slug, summary: result.summary, slides: outcomes, appliedSlides };
+}
+
+/** Improves a free piece of text (a subtitle, notes, a paragraph) with Codex. */
+export async function improveText(
+  wording: WordingService,
+  input: { text: string; context?: string; instructions?: string; signal?: AbortSignal },
+): Promise<{ text: string; summary: string }> {
+  const result = await wording.improve({
+    text: input.text,
+    context: input.context,
+    instructions: input.instructions,
+    signal: input.signal,
+  });
+  return { text: result.text.trim() || input.text, summary: result.summary };
 }
 
 /** Validates a deck on disk: manifest, slide files, asset references, scripts and word density. */
