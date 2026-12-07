@@ -22,6 +22,9 @@ import {
   uploadAsset,
 } from "../api.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
+import { icon } from "../ui/icons.js";
+import { toggleMenu } from "../ui/menu.js";
+import { enhanceModal } from "../ui/modal.js";
 import {
   CommentsOverlayController,
   renderCommentsInspectorPanel,
@@ -54,8 +57,8 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   },
   {
     id: "two-col",
-    name: "2-Column Comparison",
-    description: "Side-by-side comparison cards for Before/After or Pros/Cons.",
+    name: "Two-column comparison",
+    description: "Side-by-side cards for before and after, or pros and cons.",
     defaultTitle: "Before & After Comparison",
     html: `<div class="content">
   <div class="kicker">Comparison</div>
@@ -84,7 +87,7 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   },
   {
     id: "three-card",
-    name: "3-Card Grid",
+    name: "Three-card grid",
     description: "Three equal pillars or capabilities with numbered tags.",
     defaultTitle: "Three Core Pillars",
     html: `<div class="content">
@@ -111,7 +114,7 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   },
   {
     id: "big-metrics",
-    name: "Big Metrics",
+    name: "Big metrics",
     description: "Three high-impact stat cards with bold KPI figures.",
     defaultTitle: "Key Metrics",
     html: `<div class="content">
@@ -138,7 +141,7 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   },
   {
     id: "split-shot",
-    name: "Split Screenshot",
+    name: "Split screenshot",
     description: "Two-column narrative alongside a framed browser mockup.",
     defaultTitle: "Product Walkthrough",
     html: `<div class="content">
@@ -165,7 +168,7 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   },
   {
     id: "callout",
-    name: "Quote / Callout",
+    name: "Quote or callout",
     description: "Editorial serif callout block with attribution.",
     defaultTitle: "Key Takeaway",
     html: `<div class="content fill">
@@ -195,10 +198,10 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
 
 const THEME_TOKEN_COLORS: Array<{ key: string; label: string; fallback: string }> = [
   { key: "--dm-bg", label: "Background", fallback: "#0B1830" },
-  { key: "--dm-ink", label: "Primary Ink", fallback: "#FFFFFF" },
+  { key: "--dm-ink", label: "Primary ink", fallback: "#FFFFFF" },
   { key: "--dm-accent", label: "Accent 1", fallback: "#7DD3FC" },
   { key: "--dm-accent-2", label: "Accent 2", fallback: "#E879F9" },
-  { key: "--dm-warn", label: "Highlight / Warn", fallback: "#FCD34D" },
+  { key: "--dm-warn", label: "Highlight", fallback: "#FCD34D" },
 ];
 
 export interface EditorStudioOptions {
@@ -209,6 +212,7 @@ export interface EditorStudioOptions {
   pinMode: boolean;
   onPinModeToggle: () => void;
   onExitEdit: () => void;
+  onExitToDashboard: () => void;
   onDeckChanged: (deck: FullDeckPayload, activeIndex: number) => void;
   onExportPptx: () => Promise<void>;
   onExportPdf: () => void;
@@ -218,6 +222,8 @@ export interface EditorStudioOptions {
 }
 
 type InspectorTab = "slide" | "theme" | "comments";
+
+const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
 type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
 export class EditorStudio {
@@ -237,6 +243,7 @@ export class EditorStudio {
   private hoveredEditableEl: HTMLElement | null = null;
   private commentFilter: "all" | "open" | "resolved" = "open";
   private showPins = true;
+  private pinMode: boolean;
   private selectedCommentId: string | null = null;
   private draggedSlideId: string | null = null;
 
@@ -253,12 +260,14 @@ export class EditorStudio {
   private assetInputEl!: HTMLInputElement;
   private formatColorInputEl!: HTMLInputElement;
   private resizeObserver: ResizeObserver;
+  private thumbObserver: ResizeObserver;
   private unsubThemeToggle: (() => void) | null = null;
   private destroyed = false;
 
   constructor(mountTarget: HTMLElement, opts: EditorStudioOptions) {
     this.opts = opts;
     this.deck = opts.deck;
+    this.pinMode = opts.pinMode;
     this.activeIndex = Math.max(
       0,
       Math.min(opts.deck.slides.length - 1, opts.initialSlideIndex),
@@ -279,14 +288,26 @@ export class EditorStudio {
     });
     this.resizeObserver.observe(this.canvasWrapEl);
 
+    // Thumbnails scale to whatever width the filmstrip gives them.
+    this.thumbObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const box = entry.target as HTMLElement;
+        const stage = box.firstElementChild as HTMLElement | null;
+        if (stage && box.clientWidth > 0) {
+          stage.style.transform = `scale(${box.clientWidth / 1920})`;
+        }
+      }
+    });
+
     window.addEventListener("keydown", this.handleKeyDown);
     void this.loadThemes();
     this.renderAll();
   }
 
   setPinMode(enabled: boolean): void {
+    this.pinMode = enabled;
     this.pinBtnEl.classList.toggle("is-active", enabled);
-    this.pinBtnEl.textContent = enabled ? "Pin Mode ON (C)" : "Comments (C)";
+    this.pinBtnEl.setAttribute("aria-pressed", String(enabled));
     if (enabled) {
       this.clearActiveEditable();
     }
@@ -337,6 +358,7 @@ export class EditorStudio {
       this.saveTimer = null;
     }
     this.resizeObserver.disconnect();
+    this.thumbObserver.disconnect();
     window.removeEventListener("keydown", this.handleKeyDown);
     this.rootEl.remove();
   }
@@ -361,57 +383,59 @@ export class EditorStudio {
   }
 
   private buildShell(): void {
+    const tool = (cmd: string, label: string, content: string): string =>
+      `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" data-fmt="${cmd}" data-tip="${label}" data-tip-pos="bottom" aria-label="${label}">${content}</button>`;
+
     this.rootEl.innerHTML = `
       <header class="dm-ui-studio-topbar">
         <div class="dm-ui-studio-top-group">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="present" title="Exit to Presenter (E)">
-            ← Present
-          </button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-top="home" data-tip="All decks" data-tip-pos="bottom" data-tip-align="start" aria-label="All decks">${icon("arrow-left")}</button>
           <span class="dm-ui-studio-deck-title" data-top="title"></span>
-          <span class="dm-ui-save-status is-saved" data-top="save-status">Saved</span>
+          <span class="dm-ui-save-status is-saved" role="status" data-top="save-status">Saved</span>
         </div>
         <div class="dm-ui-studio-top-group">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="save" title="Save slide changes (⌘/Ctrl+S)">Save</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="raw-html">Raw HTML</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="pin-mode">Comments (C)</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-pdf">PDF</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-pptx">PPTX</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-html">HTML</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon" data-top="theme"></button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="pin-mode" data-tip="Pin feedback on the slide · C" data-tip-pos="bottom" aria-pressed="false">${icon("comment")}Comment</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="raw-html" data-tip="Edit this slide’s markup" data-tip-pos="bottom">${icon("code")}HTML</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="export">${icon("download")}Export${icon("chevron-down", 13)}</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-top="theme" data-tip-pos="bottom"></button>
+          <span class="dm-ui-topbar-sep"></span>
+          <button type="button" class="dm-ui-btn" data-top="save" data-tip="Save now · ⌘/Ctrl S" data-tip-pos="bottom">Save</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-top="present">${icon("play", 14)}Present</button>
         </div>
       </header>
       <div class="dm-ui-studio-workspace">
-        <aside class="dm-ui-filmstrip" data-el="filmstrip">
+        <aside class="dm-ui-filmstrip" data-el="filmstrip" aria-label="Slides">
           <div class="dm-ui-filmstrip-head">
-            <span class="dm-ui-label dm-ui-filmstrip-hideable" style="margin:0">Slides</span>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon" data-film="collapse" title="Toggle Filmstrip">◀</button>
+            <span class="dm-ui-filmstrip-title dm-ui-filmstrip-hideable">Slides <span class="dm-ui-filmstrip-count" data-el="slide-count"></span></span>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" data-film="collapse" data-tip="Hide slide list" data-tip-pos="bottom" data-tip-align="start" aria-label="Hide slide list" aria-expanded="true">${icon("sidebar")}</button>
           </div>
           <div class="dm-ui-filmstrip-list dm-ui-filmstrip-hideable" data-el="filmstrip-list"></div>
           <div class="dm-ui-filmstrip-foot dm-ui-filmstrip-hideable">
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-film="add">+ Add Slide</button>
-            <div class="dm-ui-filmstrip-row">
-              <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-film="dup">Duplicate</button>
-              <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--danger" data-film="del">Delete</button>
-            </div>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-film="upload">Upload Image Asset</button>
-            <input type="file" accept="image/*" style="display:none" data-film="file-input" />
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-film="add">${icon("plus", 14)}Add slide</button>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" data-film="dup" data-tip="Duplicate slide" aria-label="Duplicate slide">${icon("copy")}</button>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" data-film="upload" data-tip="Upload image" aria-label="Upload image">${icon("image")}</button>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost dm-ui-btn--danger" data-film="del" data-tip="Delete slide" aria-label="Delete slide">${icon("trash")}</button>
+            <input type="file" accept="image/*" hidden data-film="file-input" />
           </div>
         </aside>
         <main class="dm-ui-stage-area">
-          <div class="dm-ui-formatbar" data-el="formatbar">
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="bold" title="Bold"><b>B</b></button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="italic" title="Italic"><i>I</i></button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="underline" title="Underline"><u>U</u></button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-mono" data-fmt="code" title="Inline Code">&lt;/&gt;</button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="link" title="Insert Link">Link</button>
-            <label class="dm-ui-color-chip" title="Text Color">
+          <div class="dm-ui-formatbar" role="toolbar" aria-label="Text formatting" data-el="formatbar">
+            ${tool("bold", "Bold", "<b>B</b>")}
+            ${tool("italic", "Italic", "<i>I</i>")}
+            ${tool("underline", "Underline", "<u>U</u>")}
+            ${tool("code", "Inline code", icon("code"))}
+            ${tool("link", "Link", icon("link"))}
+            <span class="dm-ui-format-sep"></span>
+            <label class="dm-ui-color-chip">
+              <input type="color" value="#7DD3FC" aria-label="Text color" data-fmt="color" />
               <span>Color</span>
-              <input type="color" value="#7DD3FC" data-fmt="color" />
             </label>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="size-down" title="Decrease font size">A-</button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="size-up" title="Increase font size">A+</button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-fmt="clear" title="Clear formatting">Clear</button>
-            <span class="dm-ui-hint" style="margin-left:auto;font-size:11.5px">Click any slide text to edit inline</span>
+            <span class="dm-ui-format-sep"></span>
+            ${tool("size-down", "Smaller text", "A−")}
+            ${tool("size-up", "Larger text", "A+")}
+            <span class="dm-ui-format-sep"></span>
+            ${tool("clear", "Clear formatting", icon("clear-format"))}
+            <span class="dm-ui-hint">Click any text on the slide to edit it</span>
           </div>
           <div class="dm-ui-canvas-wrap" data-el="canvas-wrap">
             <div class="dm-ui-canvas-frame" data-el="canvas-frame">
@@ -419,11 +443,11 @@ export class EditorStudio {
             </div>
           </div>
         </main>
-        <aside class="dm-ui-inspector">
-          <div class="dm-ui-tabs" data-el="tabs">
-            <button type="button" class="dm-ui-tab is-active" data-tab="slide">Slide &amp; Notes</button>
-            <button type="button" class="dm-ui-tab" data-tab="theme">Theme &amp; Tweaks</button>
-            <button type="button" class="dm-ui-tab" data-tab="comments">Comments</button>
+        <aside class="dm-ui-inspector" aria-label="Inspector">
+          <div class="dm-ui-tabs" role="tablist" data-el="tabs">
+            <button type="button" class="dm-ui-tab is-active" role="tab" data-tab="slide">Slide</button>
+            <button type="button" class="dm-ui-tab" role="tab" data-tab="theme">Design</button>
+            <button type="button" class="dm-ui-tab" role="tab" data-tab="comments">Comments</button>
           </div>
           <div class="dm-ui-inspector-body" data-el="inspector-body"></div>
         </aside>
@@ -445,6 +469,10 @@ export class EditorStudio {
     titleEl.textContent = this.deck.manifest.title;
 
     // Topbar bindings
+    this.rootEl.querySelector("[data-top='home']")?.addEventListener("click", () => {
+      // The view teardown flushes pending slide edits before the route changes.
+      this.opts.onExitToDashboard();
+    });
     this.rootEl.querySelector("[data-top='present']")?.addEventListener("click", async () => {
       await this.flushSlideHtmlSave();
       this.opts.onExitEdit();
@@ -458,14 +486,32 @@ export class EditorStudio {
     this.pinBtnEl.addEventListener("click", () => {
       this.opts.onPinModeToggle();
     });
-    this.rootEl.querySelector("[data-top='export-pdf']")?.addEventListener("click", () => {
-      this.opts.onExportPdf();
-    });
-    this.rootEl.querySelector("[data-top='export-pptx']")?.addEventListener("click", () => {
-      void this.opts.onExportPptx();
-    });
-    this.rootEl.querySelector("[data-top='export-html']")?.addEventListener("click", () => {
-      this.opts.onExportHtml();
+    const exportBtn = this.rootEl.querySelector("[data-top='export']") as HTMLButtonElement;
+    exportBtn.addEventListener("click", () => {
+      toggleMenu(
+        exportBtn,
+        [
+          {
+            label: "PDF",
+            description: "Opens the 16:9 print layout",
+            icon: "file",
+            onSelect: () => this.opts.onExportPdf(),
+          },
+          {
+            label: "PowerPoint",
+            description: "Editable .pptx with speaker notes",
+            icon: "download",
+            onSelect: () => void this.opts.onExportPptx(),
+          },
+          {
+            label: "Standalone HTML",
+            description: "One self-contained file with assets",
+            icon: "code",
+            onSelect: () => this.opts.onExportHtml(),
+          },
+        ],
+        { align: "end", minWidth: 260 },
+      );
     });
     const themeBtn = this.rootEl.querySelector("[data-top='theme']") as HTMLButtonElement | null;
     if (themeBtn) {
@@ -478,7 +524,10 @@ export class EditorStudio {
     collapseBtn.addEventListener("click", () => {
       this.filmstripCollapsed = !this.filmstripCollapsed;
       this.filmstripEl.classList.toggle("is-collapsed", this.filmstripCollapsed);
-      collapseBtn.textContent = this.filmstripCollapsed ? "▶" : "◀";
+      const label = this.filmstripCollapsed ? "Show slide list" : "Hide slide list";
+      collapseBtn.dataset.tip = label;
+      collapseBtn.setAttribute("aria-label", label);
+      collapseBtn.setAttribute("aria-expanded", String(!this.filmstripCollapsed));
       this.fitCanvas();
       this.syncCommentsOverlay();
     });
@@ -538,7 +587,7 @@ export class EditorStudio {
   private renderAll(): void {
     const titleEl = this.rootEl.querySelector("[data-top='title']") as HTMLElement;
     titleEl.textContent = this.deck.manifest.title;
-    this.setPinMode(this.opts.pinMode);
+    this.setPinMode(this.pinMode);
     this.renderTabs();
     this.renderFilmstrip();
     this.renderActiveSlide();
@@ -552,8 +601,9 @@ export class EditorStudio {
     this.rootEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
       const tab = btn.dataset.tab as InspectorTab;
       btn.classList.toggle("is-active", tab === this.activeTab);
+      btn.setAttribute("aria-selected", String(tab === this.activeTab));
       if (tab === "comments") {
-        btn.textContent = openCount > 0 ? `Comments (${openCount})` : "Comments";
+        btn.innerHTML = openCount > 0 ? `Comments<span class="dm-ui-num">${openCount}</span>` : "Comments";
       }
     });
   }
@@ -568,14 +618,18 @@ export class EditorStudio {
     const labels: Record<SaveStatus, string> = {
       saved: "Saved",
       dirty: "Unsaved changes",
-      saving: "Saving...",
-      error: "Save error",
+      saving: "Saving…",
+      error: "Couldn’t save",
     };
     this.saveStatusEl.textContent = labels[status];
   }
 
   private renderFilmstrip(): void {
+    this.thumbObserver.disconnect();
     this.filmstripListEl.innerHTML = "";
+    const countEl = this.rootEl.querySelector("[data-el='slide-count']");
+    if (countEl) countEl.textContent = String(this.deck.slides.length);
+
     const openCountBySlide = new Map<string, number>();
     for (const c of this.deck.comments) {
       if (c.status === "open") {
@@ -584,12 +638,24 @@ export class EditorStudio {
     }
 
     this.deck.slides.forEach((slide, index) => {
+      const selected = index === this.activeIndex;
       const item = document.createElement("div");
-      item.className = `dm-ui-thumb-item${
-        index === this.activeIndex ? " is-selected" : ""
-      }${slide.hidden ? " is-hidden-slide" : ""}`;
+      item.className = `dm-ui-thumb-item${selected ? " is-selected" : ""}${
+        slide.hidden ? " is-hidden-slide" : ""
+      }`;
       item.draggable = true;
+      item.tabIndex = 0;
+      item.setAttribute("role", "button");
+      item.setAttribute("aria-label", `Slide ${index + 1}: ${slide.title}${slide.hidden ? " (hidden)" : ""}`);
+      if (selected) item.setAttribute("aria-current", "true");
       item.dataset.slideId = slide.id;
+
+      const num = document.createElement("span");
+      num.className = "dm-ui-thumb-num";
+      num.textContent = String(index + 1);
+
+      const main = document.createElement("div");
+      main.className = "dm-ui-thumb-main";
 
       const box = document.createElement("div");
       box.className = "dm-ui-thumb-box";
@@ -604,22 +670,34 @@ export class EditorStudio {
         { active: true },
       );
       miniStage.appendChild(miniSlide);
-      const scale = 212 / 1920;
-      miniStage.style.transform = `scale(${scale})`;
       box.appendChild(miniStage);
+      this.thumbObserver.observe(box);
 
       const commentCount = openCountBySlide.get(slide.id) ?? 0;
       const foot = document.createElement("div");
       foot.className = "dm-ui-thumb-foot";
       foot.innerHTML = `
-        <span class="dm-ui-thumb-num">${String(index + 1).padStart(2, "0")}</span>
         <span class="dm-ui-thumb-title" title="${escapeHtml(slide.title)}">${escapeHtml(slide.title)}</span>
-        ${slide.hidden ? `<span class="dm-ui-pill" style="padding:1px 5px;font-size:9.5px">Hidden</span>` : ""}
-        ${commentCount > 0 ? `<span class="dm-ui-hud-badge">${commentCount}</span>` : ""}
+        ${slide.hidden ? `<span class="dm-ui-thumb-flag" title="Hidden from the presentation">${icon("eye-off", 13)}</span>` : ""}
+        ${commentCount > 0 ? `<span class="dm-ui-num" title="${commentCount} open comment${commentCount === 1 ? "" : "s"}">${commentCount}</span>` : ""}
       `;
 
-      item.appendChild(box);
-      item.appendChild(foot);
+      main.appendChild(box);
+      main.appendChild(foot);
+      item.appendChild(num);
+      item.appendChild(main);
+
+      item.addEventListener("keydown", (e) => {
+        if (e.target !== item) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          if (index !== this.activeIndex) void this.switchSlide(index, true);
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const next = index + (e.key === "ArrowDown" ? 1 : -1);
+          if (next >= 0 && next < this.deck.slides.length) void this.switchSlide(next, true);
+        }
+      });
 
       item.addEventListener("click", () => {
         if (index !== this.activeIndex) {
@@ -708,16 +786,19 @@ export class EditorStudio {
       slideEl: this.currentSlideEl,
       slideId: slide?.id || "",
       comments: this.deck.comments,
-      pinMode: this.opts.pinMode,
-      showPins: this.opts.pinMode || this.activeTab === "comments" || this.showPins,
+      pinMode: this.pinMode,
+      showPins: this.pinMode || this.activeTab === "comments" || this.showPins,
       selectedCommentId: this.selectedCommentId,
     });
   }
 
-  private async switchSlide(nextIndex: number): Promise<void> {
+  private async switchSlide(nextIndex: number, keepFilmstripFocus = false): Promise<void> {
     await this.flushSlideHtmlSave();
     this.activeIndex = Math.max(0, Math.min(this.deck.slides.length - 1, nextIndex));
     this.renderFilmstrip();
+    const activeThumb = this.filmstripListEl.children[this.activeIndex] as HTMLElement | undefined;
+    activeThumb?.scrollIntoView({ block: "nearest" });
+    if (keepFilmstripFocus) activeThumb?.focus();
     this.renderActiveSlide();
     this.renderInspectorBody();
     this.opts.onDeckChanged(this.deck, this.activeIndex);
@@ -755,7 +836,7 @@ export class EditorStudio {
   }
 
   private handleStageMouseOver = (e: MouseEvent): void => {
-    if (this.opts.pinMode) return;
+    if (this.pinMode) return;
     const candidate = this.resolveEditableElement(e.target);
     if (this.hoveredEditableEl && this.hoveredEditableEl !== candidate) {
       this.hoveredEditableEl.classList.remove("dm-ui-editable-hover");
@@ -774,7 +855,7 @@ export class EditorStudio {
   };
 
   private handleStageClick = (e: MouseEvent): void => {
-    if (this.opts.pinMode) return;
+    if (this.pinMode) return;
     const editable = this.resolveEditableElement(e.target);
     if (!editable) {
       this.clearActiveEditable();
@@ -890,7 +971,7 @@ export class EditorStudio {
 
   private applyFormatCommand(cmd: string): void {
     if (!this.activeEditableEl) {
-      this.opts.onNotify("Click a text element on the slide first to format it.", "info");
+      this.opts.onNotify("Click some text on the slide first, then format it", "info");
       return;
     }
 
@@ -927,20 +1008,20 @@ export class EditorStudio {
     const backdrop = document.createElement("div");
     backdrop.className = "dm-ui-modal-backdrop";
     backdrop.innerHTML = `
-      <div class="dm-ui-modal" style="width:min(420px,100%)">
+      <div class="dm-ui-modal dm-ui-modal--sm">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Insert Link</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Add link</h3>
+          ${CLOSE_BUTTON}
         </div>
-        <form class="dm-ui-modal-body">
-          <div class="dm-ui-field" style="margin-bottom:0">
-            <label class="dm-ui-label">URL</label>
-            <input class="dm-ui-input" name="url" type="url" placeholder="https://example.com" required />
+        <form class="dm-ui-modal-body" novalidate>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-link-url">URL</label>
+            <input class="dm-ui-input" id="dm-ui-link-url" name="url" type="url" placeholder="https://" autocomplete="off" spellcheck="false" />
           </div>
         </form>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>Cancel</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-apply>Apply Link</button>
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-apply>Add link</button>
         </div>
       </div>
     `;
@@ -963,7 +1044,7 @@ export class EditorStudio {
       this.markSlideHtmlDirty();
     };
 
-    backdrop.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", close));
+    enhanceModal(backdrop, close);
     backdrop.querySelector("[data-apply]")?.addEventListener("click", apply);
     backdrop.querySelector("form")?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -983,16 +1064,16 @@ export class EditorStudio {
     backdrop.innerHTML = `
       <div class="dm-ui-modal dm-ui-modal--lg">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Raw Slide HTML · ${escapeHtml(slide.title)}</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Slide HTML<span>${escapeHtml(slide.title)}</span></h3>
+          ${CLOSE_BUTTON}
         </div>
         <div class="dm-ui-modal-body">
-          <p class="dm-ui-hint" style="margin-top:0">Edit raw slide markup directly. Asset paths should reference <code class="dm-ui-mono">assets/&lt;filename&gt;</code>.</p>
-          <textarea class="dm-ui-textarea dm-ui-code-textarea" spellcheck="false"></textarea>
+          <p class="dm-ui-hint">This is the slide’s inner markup. Reference uploaded files as <span class="dm-ui-mono">assets/&lt;filename&gt;</span>.</p>
+          <textarea class="dm-ui-textarea dm-ui-code-textarea" spellcheck="false" aria-label="Slide HTML"></textarea>
         </div>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>Cancel</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-save>Apply &amp; Save</button>
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-save>Save HTML</button>
         </div>
       </div>
     `;
@@ -1015,12 +1096,13 @@ export class EditorStudio {
     });
 
     const close = () => backdrop.remove();
-    backdrop.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", close));
+    // A stray click outside must not throw away markup edits.
+    enhanceModal(backdrop, close, { dismissOnBackdrop: false });
 
     saveBtn.addEventListener("click", async () => {
       const normalized = normalizeSlideAssetUrls(textarea.value, this.deck.manifest.slug);
       saveBtn.disabled = true;
-      saveBtn.textContent = "Saving...";
+      saveBtn.textContent = "Saving…";
       try {
         const res = await updateSlide(this.deck.manifest.slug, slide.id, { html: normalized });
         slide.html = res.slide.html;
@@ -1033,7 +1115,7 @@ export class EditorStudio {
         close();
       } catch (err) {
         saveBtn.disabled = false;
-        saveBtn.textContent = "Apply & Save";
+        saveBtn.textContent = "Save HTML";
         this.opts.onNotify(
           err instanceof Error ? err.message : "Failed to save raw HTML",
           "error",
@@ -1052,26 +1134,26 @@ export class EditorStudio {
     backdrop.innerHTML = `
       <div class="dm-ui-modal dm-ui-modal--lg">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Add New Slide</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Add slide</h3>
+          ${CLOSE_BUTTON}
         </div>
         <div class="dm-ui-modal-body">
-          <div style="display:grid;grid-template-columns:1fr 220px;gap:12px;margin-bottom:16px">
-            <div class="dm-ui-field" style="margin:0">
-              <label class="dm-ui-label">Slide Title</label>
-              <input class="dm-ui-input" name="title" type="text" value="${escapeHtml(selectedTpl.defaultTitle)}" required />
+          <div class="dm-ui-field-row dm-ui-field-row--wide">
+            <div class="dm-ui-field">
+              <label class="dm-ui-label" for="dm-ui-slide-title">Title</label>
+              <input class="dm-ui-input" id="dm-ui-slide-title" name="title" type="text" value="${escapeHtml(selectedTpl.defaultTitle)}" />
             </div>
-            <div class="dm-ui-field" style="margin:0">
-              <label class="dm-ui-label">Section Key (Optional)</label>
-              <input class="dm-ui-input" name="section" type="text" placeholder="e.g. architecture" />
+            <div class="dm-ui-field">
+              <label class="dm-ui-label" for="dm-ui-slide-section">Section <span class="dm-ui-label-opt">Optional</span></label>
+              <input class="dm-ui-input" id="dm-ui-slide-section" name="section" type="text" placeholder="architecture" />
             </div>
           </div>
-          <label class="dm-ui-label" style="margin-bottom:8px">Choose Template</label>
-          <div class="dm-ui-template-grid" data-el="tpl-grid"></div>
+          <div class="dm-ui-label" id="dm-ui-tpl-label">Layout</div>
+          <div class="dm-ui-template-grid" role="radiogroup" aria-labelledby="dm-ui-tpl-label" data-el="tpl-grid"></div>
         </div>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>Cancel</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-create>Add Slide</button>
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-create>Add slide</button>
         </div>
       </div>
     `;
@@ -1092,6 +1174,8 @@ export class EditorStudio {
         const card = document.createElement("button");
         card.type = "button";
         card.className = `dm-ui-template-card${tpl.id === selectedTpl.id ? " is-selected" : ""}`;
+        card.setAttribute("role", "radio");
+        card.setAttribute("aria-checked", String(tpl.id === selectedTpl.id));
         card.innerHTML = `
           <div class="dm-ui-template-name">${escapeHtml(tpl.name)}</div>
           <div class="dm-ui-template-desc">${escapeHtml(tpl.description)}</div>
@@ -1100,6 +1184,7 @@ export class EditorStudio {
           selectedTpl = tpl;
           if (!userEditedTitle) titleInput.value = tpl.defaultTitle;
           renderGrid();
+          (grid.querySelector(".is-selected") as HTMLElement | null)?.focus();
         });
         grid.appendChild(card);
       }
@@ -1107,7 +1192,9 @@ export class EditorStudio {
     renderGrid();
 
     const close = () => backdrop.remove();
-    backdrop.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", close));
+    enhanceModal(backdrop, close);
+    titleInput.focus();
+    titleInput.select();
 
     createBtn.addEventListener("click", async () => {
       const title = titleInput.value.trim() || selectedTpl.defaultTitle;
@@ -1115,7 +1202,7 @@ export class EditorStudio {
       const afterId = this.activeSlide?.id;
 
       createBtn.disabled = true;
-      createBtn.textContent = "Creating...";
+      createBtn.textContent = "Adding…";
       try {
         await this.flushSlideHtmlSave();
         const res = await addSlide(this.deck.manifest.slug, {
@@ -1132,11 +1219,11 @@ export class EditorStudio {
         this.activeIndex = insertPos;
         this.renderAll();
         this.opts.onDeckChanged(this.deck, this.activeIndex);
-        this.opts.onNotify(`Added "${title}"`, "success");
+        this.opts.onNotify(`Added “${title}”`, "success");
         close();
       } catch (err) {
         createBtn.disabled = false;
-        createBtn.textContent = "Add Slide";
+        createBtn.textContent = "Add slide";
         this.opts.onNotify(err instanceof Error ? err.message : "Failed to add slide", "error");
       }
     });
@@ -1148,7 +1235,7 @@ export class EditorStudio {
     await this.flushSlideHtmlSave();
     try {
       const res = await addSlide(this.deck.manifest.slug, {
-        title: `${slide.title} (Copy)`,
+        title: `${slide.title} copy`,
         html: slide.html,
         section: slide.section,
         notes: slide.notes,
@@ -1173,13 +1260,13 @@ export class EditorStudio {
     const slide = this.activeSlide;
     if (!slide) return;
     if (this.deck.slides.length <= 1) {
-      this.opts.onNotify("A deck must have at least one slide.", "error");
+      this.opts.onNotify("A deck needs at least one slide", "error");
       return;
     }
 
     const ok = await this.confirmAction(
-      `Delete Slide ${this.activeIndex + 1}?`,
-      `Remove "${slide.title}" permanently from this deck?`,
+      `Delete slide ${this.activeIndex + 1}?`,
+      `“${slide.title}” will be removed from this deck. This can’t be undone.`,
     );
     if (!ok) return;
 
@@ -1238,27 +1325,27 @@ export class EditorStudio {
       const backdrop = document.createElement("div");
       backdrop.className = "dm-ui-modal-backdrop";
       backdrop.innerHTML = `
-        <div class="dm-ui-modal" style="width:min(460px,100%)">
+        <div class="dm-ui-modal dm-ui-modal--sm">
           <div class="dm-ui-modal-header">
-            <h3 class="dm-ui-modal-title">Image Uploaded</h3>
-            <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+            <h3 class="dm-ui-modal-title">Image uploaded</h3>
+            ${CLOSE_BUTTON}
           </div>
           <div class="dm-ui-modal-body">
-            <div style="border-radius:10px;overflow:hidden;border:1px solid var(--dm-ui-border-mid);background:var(--dm-ui-preview-bg);margin-bottom:12px;max-height:200px;display:grid;place-items:center">
-              <img src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(uploaded.filename)}" style="max-width:100%;max-height:200px;object-fit:contain" />
+            <div class="dm-ui-asset-preview">
+              <img src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(uploaded.filename)}" />
             </div>
-            <div class="dm-ui-info-banner dm-ui-mono" style="font-size:12px">${escapeHtml(assetRelPath)}</div>
+            <div class="dm-ui-info-banner dm-ui-mono">${escapeHtml(assetRelPath)}</div>
           </div>
           <div class="dm-ui-modal-footer">
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-copy>Copy Path</button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-insert>Insert into Slide</button>
+            <button type="button" class="dm-ui-btn" data-copy>${icon("copy", 14)}Copy path</button>
+            <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-insert>Insert into slide</button>
           </div>
         </div>
       `;
       document.body.appendChild(backdrop);
 
       const close = () => backdrop.remove();
-      backdrop.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", close));
+      enhanceModal(backdrop, close);
 
       backdrop.querySelector("[data-copy]")?.addEventListener("click", async () => {
         await navigator.clipboard.writeText(assetRelPath);
@@ -1286,7 +1373,7 @@ export class EditorStudio {
         close();
       });
     } catch (err) {
-      this.opts.onNotify(err instanceof Error ? err.message : "Asset upload failed", "error");
+      this.opts.onNotify(err instanceof Error ? err.message : "Image upload failed", "error");
     }
   }
 
@@ -1305,7 +1392,7 @@ export class EditorStudio {
   private renderSlideNotesTab(): void {
     const slide = this.activeSlide;
     if (!slide) {
-      this.inspectorBodyEl.innerHTML = `<div class="dm-ui-hint">No slide selected.</div>`;
+      this.inspectorBodyEl.innerHTML = `<p class="dm-ui-hint">No slide selected.</p>`;
       return;
     }
 
@@ -1314,40 +1401,45 @@ export class EditorStudio {
     this.inspectorBodyEl.innerHTML = `
       <form data-form="slide-meta">
         <div class="dm-ui-field">
-          <label class="dm-ui-label">Slide Title</label>
-          <input class="dm-ui-input" name="title" type="text" value="${escapeHtml(slide.title)}" required />
+          <label class="dm-ui-label" for="dm-ui-meta-title">Title</label>
+          <input class="dm-ui-input" id="dm-ui-meta-title" name="title" type="text" value="${escapeHtml(slide.title)}" required />
         </div>
         <div class="dm-ui-field">
-          <label class="dm-ui-label">Section Key</label>
-          <input class="dm-ui-input" name="section" type="text" list="dm-ui-sections-list" value="${escapeHtml(slide.section || "")}" placeholder="e.g. pipeline" />
+          <label class="dm-ui-label" for="dm-ui-meta-section">Section</label>
+          <input class="dm-ui-input" id="dm-ui-meta-section" name="section" type="text" list="dm-ui-sections-list" value="${escapeHtml(slide.section || "")}" placeholder="pipeline" />
           <datalist id="dm-ui-sections-list">
             ${sectionEntries
               .map(([k, label]) => `<option value="${escapeHtml(k)}">${escapeHtml(label)}</option>`)
               .join("")}
           </datalist>
         </div>
-        <div class="dm-ui-field">
-          <label class="dm-ui-checkbox-row">
-            <input type="checkbox" name="hidden" ${slide.hidden ? "checked" : ""} />
-            <span>Hide slide from presentation &amp; exports</span>
-          </label>
-        </div>
-        <div class="dm-ui-section-card">
-          <div class="dm-ui-section-title">Live Demo Badge (D)</div>
+        <label class="dm-ui-checkbox-row">
+          <input type="checkbox" name="hidden" ${slide.hidden ? "checked" : ""} />
+          <span>Hide from presentation and exports</span>
+        </label>
+
+        <div class="dm-ui-section">
           <div class="dm-ui-field">
-            <label class="dm-ui-label">Demo URL</label>
-            <input class="dm-ui-input dm-ui-mono" name="demoUrl" type="text" value="${escapeHtml(slide.demoUrl || "")}" placeholder="/app/demo or https://..." />
-          </div>
-          <div class="dm-ui-field" style="margin-bottom:0">
-            <label class="dm-ui-label">Demo Label</label>
-            <input class="dm-ui-input" name="demoLabel" type="text" value="${escapeHtml(slide.demoLabel || "")}" placeholder="Open Live Console" />
+            <label class="dm-ui-label" for="dm-ui-meta-notes">Speaker notes</label>
+            <textarea class="dm-ui-textarea dm-ui-textarea--tall" id="dm-ui-meta-notes" name="notes" placeholder="Talking points. Shown with N while presenting and exported to PowerPoint.">${escapeHtml(slide.notes || "")}</textarea>
           </div>
         </div>
-        <div class="dm-ui-field">
-          <label class="dm-ui-label">Speaker Notes (N)</label>
-          <textarea class="dm-ui-textarea" name="notes" style="min-height:150px" placeholder="Presenter talking points (also exported to PPTX speaker notes)...">${escapeHtml(slide.notes || "")}</textarea>
+
+        <div class="dm-ui-section">
+          <h4 class="dm-ui-section-title">Live demo link</h4>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-meta-demo-url">URL</label>
+            <input class="dm-ui-input dm-ui-mono" id="dm-ui-meta-demo-url" name="demoUrl" type="text" value="${escapeHtml(slide.demoUrl || "")}" placeholder="/app/demo or https://…" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-meta-demo-label">Button label</label>
+            <input class="dm-ui-input" id="dm-ui-meta-demo-label" name="demoLabel" type="text" value="${escapeHtml(slide.demoLabel || "")}" placeholder="Open live console" />
+          </div>
         </div>
-        <button type="submit" class="dm-ui-btn dm-ui-btn--primary" style="width:100%">Save Slide Metadata</button>
+
+        <div class="dm-ui-inspector-actions">
+          <button type="submit" class="dm-ui-btn dm-ui-btn--primary dm-ui-btn--block">Save slide details</button>
+        </div>
       </form>
     `;
 
@@ -1363,7 +1455,7 @@ export class EditorStudio {
       const notes = (form.elements.namedItem("notes") as HTMLTextAreaElement).value;
 
       submitBtn.disabled = true;
-      submitBtn.textContent = "Saving...";
+      submitBtn.textContent = "Saving…";
       try {
         const res = await updateSlide(this.deck.manifest.slug, slide.id, {
           title: title || slide.title,
@@ -1378,16 +1470,16 @@ export class EditorStudio {
         this.renderFilmstrip();
         this.renderActiveSlide();
         this.opts.onDeckChanged(this.deck, this.activeIndex);
-        this.opts.onNotify("Slide metadata updated", "success");
+        this.opts.onNotify("Slide details saved", "success");
       } catch (err) {
         this.opts.onNotify(
-          err instanceof Error ? err.message : "Failed to update slide metadata",
+          err instanceof Error ? err.message : "Failed to save slide details",
           "error",
         );
       } finally {
         if (submitBtn.isConnected) {
           submitBtn.disabled = false;
-          submitBtn.textContent = "Save Slide Metadata";
+          submitBtn.textContent = "Save slide details";
         }
       }
     });
@@ -1402,8 +1494,8 @@ export class EditorStudio {
 
     this.inspectorBodyEl.innerHTML = `
       <div class="dm-ui-field">
-        <label class="dm-ui-label">Theme</label>
-        <select class="dm-ui-select" data-theme="select">
+        <label class="dm-ui-label" for="dm-ui-theme-select">Theme</label>
+        <select class="dm-ui-select" id="dm-ui-theme-select" data-theme="select">
           ${
             this.themes.length > 0
               ? this.themes
@@ -1411,7 +1503,7 @@ export class EditorStudio {
                     (t) =>
                       `<option value="${escapeHtml(t.name)}" ${
                         t.name === this.draftTheme ? "selected" : ""
-                      }>${escapeHtml(t.label)} (${t.colorScheme})</option>`,
+                      }>${escapeHtml(t.label)} · ${escapeHtml(t.colorScheme)}</option>`,
                   )
                   .join("")
               : `<option value="${escapeHtml(this.draftTheme)}">${escapeHtml(this.draftTheme)}</option>`
@@ -1419,10 +1511,10 @@ export class EditorStudio {
         </select>
       </div>
 
-      <div class="dm-ui-section-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-          <div class="dm-ui-section-title" style="margin:0">Color Tokens</div>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-theme="reset">Reset</button>
+      <div class="dm-ui-section">
+        <div class="dm-ui-section-head">
+          <h4 class="dm-ui-section-title">Colors</h4>
+          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-theme="reset">Reset to theme</button>
         </div>
         ${THEME_TOKEN_COLORS.map(({ key, label, fallback }) => {
           const val = effectiveToken(key, fallback);
@@ -1430,48 +1522,50 @@ export class EditorStudio {
           return `
             <div class="dm-ui-color-row">
               <div>
-                <div style="font-size:12.5px;font-weight:600;color:var(--dm-ui-text)">${escapeHtml(label)}</div>
-                <div class="dm-ui-mono" style="font-size:10.5px;color:var(--dm-ui-text-subtle)">${escapeHtml(key)}</div>
+                <div class="dm-ui-color-name">${escapeHtml(label)}</div>
+                <div class="dm-ui-color-key">${escapeHtml(key)}</div>
               </div>
               <div class="dm-ui-color-input-group">
-                <input class="dm-ui-color-swatch" type="color" value="${escapeHtml(hexVal)}" data-token-picker="${escapeHtml(key)}" />
-                <input class="dm-ui-input dm-ui-mono" style="font-size:11.5px;padding:6px 7px" type="text" value="${escapeHtml(val)}" data-token-text="${escapeHtml(key)}" />
+                <input class="dm-ui-color-swatch" type="color" value="${escapeHtml(hexVal)}" aria-label="${escapeHtml(label)} color" data-token-picker="${escapeHtml(key)}" />
+                <input class="dm-ui-input dm-ui-mono" type="text" value="${escapeHtml(val)}" aria-label="${escapeHtml(label)} value" spellcheck="false" data-token-text="${escapeHtml(key)}" />
               </div>
             </div>
           `;
         }).join("")}
-        <div class="dm-ui-field" style="margin-top:12px;margin-bottom:0">
-          <label class="dm-ui-label">
-            <span>Card Radius (--dm-radius)</span>
+        <div class="dm-ui-field dm-ui-field--spaced">
+          <label class="dm-ui-label" for="dm-ui-theme-radius">
+            <span>Corner radius</span>
             <span class="dm-ui-mono" data-theme="radius-label">${radiusNum}px</span>
           </label>
-          <input type="range" min="0" max="44" value="${radiusNum}" data-theme="radius-slider" />
+          <input class="dm-ui-range" id="dm-ui-theme-radius" type="range" min="0" max="44" value="${radiusNum}" data-theme="radius-slider" />
         </div>
       </div>
 
-      <div class="dm-ui-section-card">
-        <div class="dm-ui-section-title">Deck &amp; Brand</div>
+      <div class="dm-ui-section">
+        <h4 class="dm-ui-section-title">Deck</h4>
         <div class="dm-ui-field">
-          <label class="dm-ui-label">Deck Title</label>
-          <input class="dm-ui-input" data-theme="deck-title" value="${escapeHtml(this.deck.manifest.title)}" />
+          <label class="dm-ui-label" for="dm-ui-theme-deck-title">Title</label>
+          <input class="dm-ui-input" id="dm-ui-theme-deck-title" data-theme="deck-title" value="${escapeHtml(this.deck.manifest.title)}" />
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="dm-ui-field-row">
           <div class="dm-ui-field">
-            <label class="dm-ui-label">Brand Name</label>
-            <input class="dm-ui-input" data-theme="brand-name" value="${escapeHtml(this.deck.manifest.brand.name)}" />
+            <label class="dm-ui-label" for="dm-ui-theme-brand-name">Brand name</label>
+            <input class="dm-ui-input" id="dm-ui-theme-brand-name" data-theme="brand-name" value="${escapeHtml(this.deck.manifest.brand.name)}" />
           </div>
           <div class="dm-ui-field">
-            <label class="dm-ui-label">Brand Sublabel</label>
-            <input class="dm-ui-input" data-theme="brand-sub" value="${escapeHtml(this.deck.manifest.brand.sublabel)}" />
+            <label class="dm-ui-label" for="dm-ui-theme-brand-sub">Brand sublabel</label>
+            <input class="dm-ui-input" id="dm-ui-theme-brand-sub" data-theme="brand-sub" value="${escapeHtml(this.deck.manifest.brand.sublabel)}" />
           </div>
         </div>
-        <div class="dm-ui-field" style="margin-bottom:0">
-          <label class="dm-ui-label">Custom Deck CSS</label>
-          <textarea class="dm-ui-textarea dm-ui-mono" style="min-height:92px;font-size:11.5px" data-theme="deck-css" placeholder=".slide .h1 { letter-spacing: -0.04em; }">${escapeHtml(this.draftDeckCss)}</textarea>
+        <div class="dm-ui-field">
+          <label class="dm-ui-label" for="dm-ui-theme-css">Custom CSS</label>
+          <textarea class="dm-ui-textarea dm-ui-mono" id="dm-ui-theme-css" spellcheck="false" data-theme="deck-css" placeholder=".slide .h1 { letter-spacing: -0.04em; }">${escapeHtml(this.draftDeckCss)}</textarea>
         </div>
       </div>
 
-      <button type="button" class="dm-ui-btn dm-ui-btn--primary" style="width:100%" data-theme="save">Save Theme &amp; Tweaks</button>
+      <div class="dm-ui-inspector-actions">
+        <button type="button" class="dm-ui-btn dm-ui-btn--primary dm-ui-btn--block" data-theme="save">Save design</button>
+      </div>
     `;
 
     const themeSelect = this.inspectorBodyEl.querySelector("[data-theme='select']") as HTMLSelectElement;
@@ -1542,7 +1636,7 @@ export class EditorStudio {
       }
 
       saveBtn.disabled = true;
-      saveBtn.textContent = "Saving...";
+      saveBtn.textContent = "Saving…";
       try {
         const res = await updateDeck(this.deck.manifest.slug, {
           title: titleInput.value.trim() || this.deck.manifest.title,
@@ -1562,16 +1656,16 @@ export class EditorStudio {
         applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
         this.renderAll();
         this.opts.onDeckChanged(this.deck, this.activeIndex);
-        this.opts.onNotify("Theme & tweaks saved", "success");
+        this.opts.onNotify("Design saved", "success");
       } catch (err) {
         this.opts.onNotify(
-          err instanceof Error ? err.message : "Failed to save theme tweaks",
+          err instanceof Error ? err.message : "Failed to save the design",
           "error",
         );
       } finally {
         if (saveBtn.isConnected) {
           saveBtn.disabled = false;
-          saveBtn.textContent = "Save Theme & Tweaks";
+          saveBtn.textContent = "Save design";
         }
       }
     });
@@ -1586,7 +1680,7 @@ export class EditorStudio {
       currentSlideId: slide?.id || "",
       selectedCommentId: this.selectedCommentId,
       filter: this.commentFilter,
-      pinMode: this.opts.pinMode,
+      pinMode: this.pinMode,
       showPins: this.showPins,
       onFilterChange: (next) => {
         this.commentFilter = next;
@@ -1640,28 +1734,28 @@ export class EditorStudio {
       const backdrop = document.createElement("div");
       backdrop.className = "dm-ui-modal-backdrop";
       backdrop.innerHTML = `
-        <div class="dm-ui-modal" style="width:min(420px,100%)">
+        <div class="dm-ui-modal dm-ui-modal--sm">
           <div class="dm-ui-modal-header">
             <h3 class="dm-ui-modal-title">${escapeHtml(title)}</h3>
           </div>
           <div class="dm-ui-modal-body">
-            <p class="dm-ui-hint" style="margin:0;color:var(--dm-ui-text-secondary);font-size:13.5px">${escapeHtml(message)}</p>
+            <p class="dm-ui-modal-text">${escapeHtml(message)}</p>
           </div>
           <div class="dm-ui-modal-footer">
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-no>Cancel</button>
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--danger" data-yes>Delete</button>
+            <button type="button" class="dm-ui-btn" data-no>Cancel</button>
+            <button type="button" class="dm-ui-btn dm-ui-btn--danger" data-yes>Delete</button>
           </div>
         </div>
       `;
       document.body.appendChild(backdrop);
-      backdrop.querySelector("[data-no]")?.addEventListener("click", () => {
+      const finish = (result: boolean) => {
         backdrop.remove();
-        resolve(false);
-      });
-      backdrop.querySelector("[data-yes]")?.addEventListener("click", () => {
-        backdrop.remove();
-        resolve(true);
-      });
+        resolve(result);
+      };
+      enhanceModal(backdrop, () => finish(false));
+      backdrop.querySelector("[data-no]")?.addEventListener("click", () => finish(false));
+      backdrop.querySelector("[data-yes]")?.addEventListener("click", () => finish(true));
+      (backdrop.querySelector("[data-no]") as HTMLButtonElement).focus();
     });
   }
 

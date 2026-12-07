@@ -1,6 +1,7 @@
 import type { InlineComment, SlideEntry } from "../../shared/schema.js";
 import { escapeHtml, formatCommentsAsMarkdown } from "../../shared/utils.js";
 import { formatRelativeTime } from "../api.js";
+import { icon } from "../ui/icons.js";
 
 export interface CommentAnchorDraft {
   slideId: string;
@@ -158,9 +159,7 @@ export class CommentsOverlayController {
     this.highlightEl.appendChild(this.highlightTagEl);
 
     this.pinsLayerEl = document.createElement("div");
-    this.pinsLayerEl.style.position = "relative";
-    this.pinsLayerEl.style.width = "100%";
-    this.pinsLayerEl.style.height = "100%";
+    this.pinsLayerEl.className = "dm-ui-pins-layer";
 
     this.overlayEl.appendChild(this.pinsLayerEl);
     this.overlayEl.appendChild(this.highlightEl);
@@ -293,6 +292,7 @@ export class CommentsOverlayController {
       pin.style.top = `${comment.yPct}%`;
       pin.textContent = String(index + 1);
       pin.title = `${comment.author}: ${comment.body}`;
+      pin.setAttribute("aria-label", `Comment ${index + 1} by ${comment.author}`);
       pin.addEventListener("click", (event) => {
         event.stopPropagation();
         this.selectedCommentId = comment.id;
@@ -404,21 +404,21 @@ export class CommentsOverlayController {
       <div class="dm-ui-comment-target-chip" title="${escapeHtml(draft.selector)}">${escapeHtml(draft.selector)}</div>
       ${
         draft.textSnippet
-          ? `<div class="dm-ui-comment-snippet">"${escapeHtml(draft.textSnippet)}"</div>`
+          ? `<div class="dm-ui-comment-snippet">${escapeHtml(draft.textSnippet)}</div>`
           : ""
       }
       <form class="dm-ui-comment-form">
-        <div class="dm-ui-field" style="margin-bottom:8px">
-          <input class="dm-ui-input" name="author" type="text" placeholder="Author" value="${escapeHtml(storedAuthor)}" maxlength="120" />
+        <div class="dm-ui-field">
+          <textarea class="dm-ui-textarea" name="body" aria-label="Comment" placeholder="What should change here?" required></textarea>
         </div>
-        <div class="dm-ui-field" style="margin-bottom:10px">
-          <textarea class="dm-ui-textarea" name="body" placeholder="Describe what to refine..." style="min-height:74px" required></textarea>
+        <div class="dm-ui-field">
+          <input class="dm-ui-input" name="author" type="text" aria-label="Your name" placeholder="Your name" value="${escapeHtml(storedAuthor)}" maxlength="120" />
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span class="dm-ui-hint" style="font-size:11px">⌘/Ctrl+Enter to post</span>
-          <div style="display:flex;gap:6px">
+        <div class="dm-ui-form-foot">
+          <span class="dm-ui-hint">⌘/Ctrl + Enter</span>
+          <div>
             <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-action="cancel">Cancel</button>
-            <button type="submit" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary">Submit</button>
+            <button type="submit" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary">Comment</button>
           </div>
         </div>
       </form>
@@ -450,13 +450,13 @@ export class CommentsOverlayController {
         // Ignore storage restrictions
       }
       submitBtn.disabled = true;
-      submitBtn.textContent = "Saving...";
+      submitBtn.textContent = "Posting…";
       try {
         await this.callbacks.onCreateComment({ ...draft, author, body });
         this.closePopover();
       } catch (err) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "Submit";
+        submitBtn.textContent = "Comment";
         this.callbacks.onNotify?.(
           err instanceof Error ? err.message : "Failed to save comment",
           "error",
@@ -494,24 +494,25 @@ export class CommentsOverlayController {
     pop.dataset.kind = "thread";
 
     pop.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <span class="dm-ui-pill">#${pinNum} · ${escapeHtml(comment.author)}</span>
-        <span class="dm-ui-hint" style="font-size:11px">${escapeHtml(formatRelativeTime(comment.createdAt))}</span>
+      <div class="dm-ui-comment-card-head">
+        <span class="dm-ui-num">${pinNum}</span>
+        <span class="dm-ui-comment-meta"><b>${escapeHtml(comment.author)}</b></span>
+        <span class="dm-ui-comment-time">${escapeHtml(formatRelativeTime(comment.createdAt))}</span>
+        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-action="close">${icon("x", 14)}</button>
       </div>
       ${
         comment.selector
-          ? `<div class="dm-ui-comment-target-chip">${escapeHtml(comment.selector)}</div>`
+          ? `<div class="dm-ui-comment-target-chip" title="${escapeHtml(comment.selector)}">${escapeHtml(comment.selector)}</div>`
           : ""
       }
       <div class="dm-ui-comment-card-body">${escapeHtml(comment.body)}</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px">
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-action="copy-ai">Copy AI Prompt</button>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-action="resolve">${
+      <div class="dm-ui-form-foot">
+        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-action="copy-ai">${icon("sparkle", 13)}Copy prompt</button>
+        <div>
+          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost dm-ui-btn--danger" data-action="delete">Delete</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-action="resolve">${icon("check", 13)}${
             comment.status === "open" ? "Resolve" : "Reopen"
           }</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--danger" data-action="delete">Delete</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-action="close">✕</button>
         </div>
       </div>
     `;
@@ -585,26 +586,29 @@ export function renderCommentsInspectorPanel(params: {
 
   container.innerHTML = "";
 
+  const filterButton = (value: "open" | "resolved" | "all", label: string, count: number): string =>
+    `<button type="button" class="dm-ui-seg-item${filter === value ? " is-active" : ""}" aria-pressed="${filter === value}" data-filter="${value}">${label}<span class="dm-ui-seg-count">${count}</span></button>`;
+
   const actionsBar = document.createElement("div");
-  actionsBar.className = "dm-ui-section-card";
+  actionsBar.className = "dm-ui-comment-toolbar";
   actionsBar.innerHTML = `
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm ${pinMode ? "is-active" : "dm-ui-btn--accent2"}" data-act="pin-mode">
-        ${pinMode ? "Pin Mode Active (C)" : "Add Pin Comment (C)"}
+    <div class="dm-ui-comment-toolbar-row">
+      <button type="button" class="dm-ui-btn dm-ui-btn--sm ${pinMode ? "is-active" : "dm-ui-btn--accent"}" aria-pressed="${pinMode}" data-act="pin-mode">
+        ${icon("comment", 14)}${pinMode ? "Click the slide to comment" : "Add comment"}
       </button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-act="copy-ai">
-        Copy AI Prompt
+      <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" title="Copies all open comments as a prompt for your AI agent" data-act="copy-ai">
+        ${icon("sparkle", 14)}<span data-copy-label>Copy prompt</span>
       </button>
     </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-      <div style="display:flex;gap:4px">
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs ${filter === "open" ? "is-active" : ""}" data-filter="open">Open (${openCount})</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs ${filter === "resolved" ? "is-active" : ""}" data-filter="resolved">Resolved (${resolvedCount})</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs ${filter === "all" ? "is-active" : ""}" data-filter="all">All (${comments.length})</button>
+    <div class="dm-ui-comment-toolbar-row">
+      <div class="dm-ui-seg" role="group" aria-label="Filter comments">
+        ${filterButton("open", "Open", openCount)}
+        ${filterButton("resolved", "Resolved", resolvedCount)}
+        ${filterButton("all", "All", comments.length)}
       </div>
-      <label class="dm-ui-checkbox-row" style="font-size:11.5px;color:var(--dm-ui-text-muted)">
+      <label class="dm-ui-checkbox-row">
         <input type="checkbox" data-act="toggle-pins" ${showPins ? "checked" : ""} />
-        Show pins
+        Pins
       </label>
     </div>
   `;
@@ -616,9 +620,11 @@ export function renderCommentsInspectorPanel(params: {
   const copyBtn = actionsBar.querySelector("[data-act='copy-ai']") as HTMLButtonElement | null;
   copyBtn?.addEventListener("click", async () => {
     await params.onCopyAiPrompt();
-    copyBtn.textContent = "Copied!";
+    const label = copyBtn.querySelector("[data-copy-label]");
+    if (!label) return;
+    label.textContent = "Copied";
     setTimeout(() => {
-      if (copyBtn.isConnected) copyBtn.textContent = "Copy AI Prompt";
+      if (label.isConnected) label.textContent = "Copy prompt";
     }, 1500);
   });
 
@@ -637,11 +643,13 @@ export function renderCommentsInspectorPanel(params: {
 
   if (filtered.length === 0) {
     const empty = document.createElement("div");
-    empty.className = "dm-ui-empty";
-    empty.style.padding = "28px 16px";
+    empty.className = "dm-ui-empty dm-ui-empty--compact";
     empty.innerHTML = `
-      <h3 style="font-size:14px">No ${filter === "all" ? "" : filter + " "}comments</h3>
-      <p style="font-size:12px;margin-bottom:0">Press <b>C</b> or click <b>Add Pin Comment</b>, then click any element on a slide to leave element-anchored feedback.</p>
+      <div class="dm-ui-empty-icon">${icon("comment", 20)}</div>
+      <h4 class="dm-ui-empty-title">${
+        filter === "resolved" ? "Nothing resolved yet" : filter === "open" ? "No open comments" : "No comments yet"
+      }</h4>
+      <p class="dm-ui-empty-text">Press <kbd class="dm-ui-kbd">C</kbd>, then click any element on the slide to pin feedback to it.</p>
     `;
     container.appendChild(empty);
     return;
@@ -662,18 +670,13 @@ export function renderCommentsInspectorPanel(params: {
 
     card.innerHTML = `
       <div class="dm-ui-comment-card-head">
-        <div style="display:flex;align-items:center;gap:6px;min-width:0">
-          ${
-            pinNum
-              ? `<span class="dm-ui-pill dm-ui-pill--accent2">#${pinNum}</span>`
-              : `<span class="dm-ui-pill dm-ui-pill--public">✓</span>`
-          }
-          <span style="font-size:12px;font-weight:700;color:var(--dm-ui-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-            ${slideNum ? `Slide ${slideNum}` : escapeHtml(comment.slideId)}
-          </span>
-          <span class="dm-ui-hint" style="font-size:11px">· ${escapeHtml(comment.author)}</span>
-        </div>
-        <span class="dm-ui-hint" style="font-size:11px">${escapeHtml(formatRelativeTime(comment.createdAt))}</span>
+        ${
+          pinNum
+            ? `<span class="dm-ui-num">${pinNum}</span>`
+            : `<span class="dm-ui-num dm-ui-num--done" title="Resolved">${icon("check", 11)}</span>`
+        }
+        <span class="dm-ui-comment-meta"><b>${slideNum ? `Slide ${slideNum}` : escapeHtml(comment.slideId)}</b> · ${escapeHtml(comment.author)}</span>
+        <span class="dm-ui-comment-time">${escapeHtml(formatRelativeTime(comment.createdAt))}</span>
       </div>
       ${
         comment.selector
@@ -681,13 +684,13 @@ export function renderCommentsInspectorPanel(params: {
           : ""
       }
       <div class="dm-ui-comment-card-body">${escapeHtml(comment.body)}</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-        <span class="dm-ui-hint" style="font-size:11px">${isCurrentSlide ? "On this slide" : "Click to jump"}</span>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-act="resolve">${
+      <div class="dm-ui-comment-actions">
+        <span class="dm-ui-comment-where">${isCurrentSlide ? "On this slide" : "Click to jump"}</span>
+        <div>
+          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost dm-ui-btn--danger" data-act="delete">Delete</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-act="resolve">${
             comment.status === "open" ? "Resolve" : "Reopen"
           }</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--danger" data-act="delete">Delete</button>
         </div>
       </div>
     `;
