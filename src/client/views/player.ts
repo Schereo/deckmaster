@@ -43,6 +43,15 @@ import {
   exportDeckToPptx,
 } from "../export/exporter.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
+import { icon } from "../ui/icons.js";
+import { openMenu } from "../ui/menu.js";
+import { enhanceModal } from "../ui/modal.js";
+
+const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
 
 export interface PlayerViewOptions {
   slug: string;
@@ -75,6 +84,7 @@ export class PlayerView {
   private hudEl: HTMLElement | null = null;
   private notesEl: HTMLElement | null = null;
   private popoverEl: HTMLElement | null = null;
+  private closeExportMenu: (() => void) | null = null;
   private modalEl: HTMLElement | null = null;
   private slideElements: HTMLElement[] = [];
 
@@ -198,8 +208,11 @@ export class PlayerView {
 
   private async init(): Promise<void> {
     this.mountEl.innerHTML = `
-      <div class="dm-ui-shell" style="display:grid;place-items:center;min-height:100vh">
-        <div class="dm-ui-hint">Loading presentation...</div>
+      <div class="dm-ui-shell dm-ui-center-screen" aria-busy="true">
+        <div class="dm-ui-loading">
+          <div class="dm-ui-skel-box dm-ui-loading-frame"></div>
+          <span>Loading presentation…</span>
+        </div>
       </div>
     `;
 
@@ -241,15 +254,16 @@ export class PlayerView {
     const msg = err instanceof Error ? err.message : "Failed to load deck";
 
     this.mountEl.innerHTML = `
-      <div class="dm-ui-shell" style="display:grid;place-items:center;min-height:100vh;padding:24px">
-        <div class="dm-ui-empty" style="max-width:460px;width:100%">
-          <h3>${isAuthErr ? "Sign in required" : "Unable to open presentation"}</h3>
-          <p>${escapeHtml(msg)}</p>
-          <div style="display:flex;gap:10px;justify-content:center">
-            <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-back>Back to Dashboard</button>
+      <div class="dm-ui-shell dm-ui-center-screen">
+        <div class="dm-ui-empty dm-ui-empty--panel">
+          <div class="dm-ui-empty-icon">${icon(isAuthErr ? "lock" : "alert", 20)}</div>
+          <h2 class="dm-ui-empty-title">${isAuthErr ? "Sign in to open this deck" : "Couldn’t open this deck"}</h2>
+          <p class="dm-ui-empty-text">${escapeHtml(msg)}</p>
+          <div class="dm-ui-empty-actions">
+            <button type="button" class="dm-ui-btn" data-back>Back to decks</button>
             ${
               isAuthErr
-                ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-signin>Sign In</button>`
+                ? `<button type="button" class="dm-ui-btn dm-ui-btn--primary" data-signin>Sign in</button>`
                 : ""
             }
           </div>
@@ -300,11 +314,14 @@ export class PlayerView {
       this.clearThemeUnsubs();
       const bar = document.createElement("div");
       bar.className = "dm-ui-stacked-bar";
+      bar.setAttribute("role", "toolbar");
+      bar.setAttribute("aria-label", "All slides");
+      bar.dataset.menuBoundary = "";
       bar.innerHTML = `
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-act="home">Dashboard</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-act="present">Present View</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--primary" data-act="print">Print / Save PDF</button>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon" data-act="theme"></button>
+        <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" aria-label="All decks" data-tip="All decks" data-tip-pos="bottom" data-act="home">${icon("home")}</button>
+        <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-act="present">${icon("play", 14)}Present</button>
+        <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-act="print">Print or save PDF</button>
+        <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-tip-pos="bottom" data-tip-align="end" data-act="theme"></button>
       `;
       bar.querySelector("[data-act='home']")?.addEventListener("click", () => {
         this.opts.onNavigate("/");
@@ -392,13 +409,19 @@ export class PlayerView {
 
     if (slides.length === 0) {
       const emptyWrap = document.createElement("div");
-      emptyWrap.style.cssText =
-        "position:fixed;inset:0;display:grid;place-items:center;padding:24px;";
+      emptyWrap.className = "dm-ui-shell dm-ui-center-screen dm-ui-center-screen--fixed";
       emptyWrap.innerHTML = `
-        <div class="dm-ui-empty" style="max-width:440px">
-          <h3>All slides are hidden</h3>
-          <p>Open Edit Studio to unhide or add slides to this deck.</p>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-edit>Open Edit Studio (E)</button>
+        <div class="dm-ui-empty dm-ui-empty--panel">
+          <div class="dm-ui-empty-icon">${icon("eye-off", 20)}</div>
+          <h2 class="dm-ui-empty-title">Nothing to present yet</h2>
+          <p class="dm-ui-empty-text">${
+            this.deck.slides.length === 0
+              ? "This deck has no slides. Open the editor to add the first one."
+              : "Every slide in this deck is hidden. Open the editor to unhide or add slides."
+          }</p>
+          <div class="dm-ui-empty-actions">
+            <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-edit>${icon("pencil", 15)}Open editor</button>
+          </div>
         </div>
       `;
       emptyWrap.querySelector("[data-edit]")?.addEventListener("click", () => {
@@ -549,21 +572,31 @@ export class PlayerView {
     this.notesEl.style.display = this.notesOpen && !this.editMode ? "block" : "none";
     const demoUrl = resolveDemoUrl(slide.demoUrl, this.deck.manifest.demoBaseUrl);
 
+    const key = (keys: string[], label: string): string =>
+      `<span>${keys.map((k) => `<kbd class="dm-ui-kbd">${k}</kbd>`).join("")}${label}</span>`;
+
     this.notesEl.innerHTML = `
       <div class="dm-ui-notes-head">
-        <span>Speaker Notes · ${index + 1} / ${total} · ${escapeHtml(slide.title)}</span>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close-notes>✕</button>
+        <div class="dm-ui-notes-title">Speaker notes <span>${index + 1} / ${total} · ${escapeHtml(slide.title)}</span></div>
+        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close speaker notes" data-close-notes>${icon("x")}</button>
       </div>
-      <div class="dm-ui-notes-body">${
+      <div class="dm-ui-notes-body${slide.notes?.trim() ? "" : " is-empty"}">${
         slide.notes?.trim()
           ? escapeHtml(slide.notes)
-          : `<span style="color:var(--dm-ui-text-subtle)">No speaker notes on this slide. Press E to edit notes.</span>`
+          : "No notes for this slide. Press E to open the editor and add some."
       }</div>
       <div class="dm-ui-notes-foot">
-        <span>←/→ Navigate · G Grid · C Comments · E Edit · F Fullscreen · S Demo Base</span>
+        <div class="dm-ui-keys">
+          ${key(["←", "→"], "Navigate")}
+          ${key(["G"], "Grid")}
+          ${key(["C"], "Comment")}
+          ${key(["E"], "Edit")}
+          ${key(["F"], "Fullscreen")}
+          ${key(["S"], "Demo URL")}
+        </div>
         ${
           demoUrl
-            ? `<button type="button" class="dm-ui-btn dm-ui-btn--xs" data-open-demo>Open Demo (D)</button>`
+            ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm" data-open-demo>${icon("external", 14)}Open demo <kbd class="dm-ui-kbd">D</kbd></button>`
             : ""
         }
       </div>
@@ -584,28 +617,29 @@ export class PlayerView {
     const isReviewer = this.deck?.accessRole === "reviewer";
     const hud = document.createElement("div");
     hud.className = "dm-ui-hud";
+    hud.setAttribute("role", "toolbar");
+    hud.setAttribute("aria-label", "Presentation controls");
+    hud.dataset.menuBoundary = "";
+    const hudButton = (id: string, iconHtml: string, tip: string, extra = ""): string =>
+      `<button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-hud="${id}" data-tip="${tip}" aria-label="${tip}">${iconHtml}${extra}</button>`;
     hud.innerHTML = `
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="home" title="Back to Dashboard">Home</button>
+      ${hudButton("home", icon("home"), "All decks")}
       <span class="dm-ui-hud-sep"></span>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon dm-ui-btn--ghost" data-hud="prev" title="Previous Slide (←)">‹</button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost dm-ui-counter" data-hud="grid" title="Grid Overview (G)">01 / 01</button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon dm-ui-btn--ghost" data-hud="next" title="Next Slide (→)">›</button>
+      ${hudButton("prev", icon("chevron-left"), "Previous · ←")}
+      <button type="button" class="dm-ui-btn dm-ui-btn--ghost dm-ui-counter" data-hud="grid" data-tip="All slides · G" aria-label="Show all slides"></button>
+      ${hudButton("next", icon("chevron-right"), "Next · →")}
       <span class="dm-ui-hud-sep"></span>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="notes" title="Speaker Notes (N)">Notes</button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="comments" title="Comment Pin Mode (C)">
-        Pins <span class="dm-ui-hud-badge" data-hud="comment-count" style="display:none">0</span>
-      </button>
-      ${
-        !isReviewer
-          ? `<button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="edit" title="Edit Studio (E)">Edit</button>`
-          : ""
-      }
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="share" title="Share &amp; Collaborators">Share</button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="export" title="Export PDF / PPTX / HTML">Export</button>
+      ${hudButton("notes", icon("notes"), "Speaker notes · N")}
+      ${hudButton("comments", icon("comment"), "Comment · C", `<span class="dm-ui-hud-badge" data-hud="comment-count" hidden>0</span>`)}
+      ${isReviewer ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
+      <span class="dm-ui-hud-sep"></span>
+      ${hudButton("share", icon("share"), "Share")}
+      ${hudButton("export", icon("download"), "Export")}
+      ${hudButton("fullscreen", icon("expand"), "Fullscreen · F")}
+      <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-hud="theme"></button>
       <span class="dm-ui-hud-sep" data-hud="collab-sep" style="display:none"></span>
-      <div class="dm-ui-avatar-stack dm-ui-avatar-stack--hud" data-hud="avatars" style="display:none"></div>
-      <span class="dm-ui-hud-sep"></span>
-      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon dm-ui-btn--ghost" data-hud="theme"></button>
+      <div class="dm-ui-avatar-stack" data-hud="avatars" style="display:none"></div>
+      <div class="dm-ui-hud-progress" aria-hidden="true"><i data-hud="progress"></i></div>
     `;
 
     const themeBtn = hud.querySelector("[data-hud='theme']") as HTMLButtonElement | null;
@@ -634,6 +668,9 @@ export class PlayerView {
     hud.querySelector("[data-hud='edit']")?.addEventListener("click", () => {
       void this.enterEditMode();
     });
+    hud.querySelector("[data-hud='fullscreen']")?.addEventListener("click", () => {
+      this.toggleFullscreen();
+    });
     hud.querySelector("[data-hud='share']")?.addEventListener("click", (e) => {
       e.stopPropagation();
       this.togglePopover("share", e.currentTarget as HTMLElement);
@@ -651,11 +688,11 @@ export class PlayerView {
   private updateHudState(): void {
     if (!this.hudEl || !this.deck) return;
     const total = this.visibleSlides.length;
+    const current = total > 0 ? this.currentVisibleIndex + 1 : 0;
     const counter = this.hudEl.querySelector("[data-hud='grid']") as HTMLElement;
-    counter.textContent = `${String(total > 0 ? this.currentVisibleIndex + 1 : 0).padStart(
-      2,
-      "0",
-    )} / ${String(total).padStart(2, "0")}`;
+    counter.innerHTML = `<span>${pad2(current)}</span><span class="dm-ui-counter-total">/ ${pad2(total)}</span>`;
+    const progress = this.hudEl.querySelector("[data-hud='progress']") as HTMLElement;
+    progress.style.transform = `scaleX(${total > 0 ? current / total : 0})`;
 
     this.hudEl
       .querySelector("[data-hud='notes']")
@@ -672,8 +709,8 @@ export class PlayerView {
 
     const openCount = this.deck.comments.filter((c) => c.status === "open").length;
     const badge = this.hudEl.querySelector("[data-hud='comment-count']") as HTMLElement;
-    badge.style.display = openCount > 0 ? "inline-flex" : "none";
-    badge.textContent = String(openCount);
+    badge.hidden = openCount === 0;
+    badge.textContent = openCount > 99 ? "99+" : String(openCount);
 
     const pinned = this.pinMode || this.notesOpen || this.activePopover !== null || this.gridOpen;
     this.hudEl.classList.toggle("is-pinned", pinned);
@@ -747,7 +784,7 @@ export class PlayerView {
     this.editorStudio?.setPinMode(this.pinMode);
     this.updateHudState();
     if (this.pinMode) {
-      this.opts.onNotify("Comment Pin Mode active — click any slide element to comment", "info");
+      this.opts.onNotify("Comment mode: click any element on the slide to pin feedback", "info");
     }
   }
 
@@ -772,6 +809,8 @@ export class PlayerView {
       this.popoverEl.remove();
       this.popoverEl = null;
     }
+    this.closeExportMenu?.();
+    this.closeExportMenu = null;
     this.activePopover = null;
     this.updateHudState();
   }
@@ -785,21 +824,30 @@ export class PlayerView {
     this.activePopover = kind;
     this.updateHudState();
 
-    const pop = document.createElement("div");
-    pop.className = "dm-ui-popover";
-    document.body.appendChild(pop);
-    this.popoverEl = pop;
-
-    if (kind === "share") {
-      this.renderSharePopover(pop);
-    } else {
-      this.renderExportPopover(pop);
+    if (kind === "export") {
+      this.openExportMenu(anchorEl);
+      return;
     }
 
+    const pop = document.createElement("div");
+    pop.className = "dm-ui-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Share");
+    document.body.appendChild(pop);
+    this.popoverEl = pop;
+    this.renderSharePopover(pop);
+
+    // offsetWidth/Height ignore the entry animation's scale, unlike the bounding rect.
     const rect = anchorEl.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
-    const left = Math.max(12, Math.min(window.innerWidth - popRect.width - 12, rect.right - popRect.width));
-    const top = Math.max(12, rect.top - popRect.height - 10);
+    const left = Math.max(
+      12,
+      Math.min(
+        window.innerWidth - pop.offsetWidth - 12,
+        rect.left + rect.width / 2 - pop.offsetWidth / 2,
+      ),
+    );
+    const barTop = (this.hudEl ?? anchorEl).getBoundingClientRect().top;
+    const top = Math.max(12, barTop - pop.offsetHeight - 6);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
   }
@@ -818,36 +866,38 @@ export class PlayerView {
     };
 
     pop.innerHTML = `
-      <div class="dm-ui-popover-title">Share &amp; Visibility</div>
-      <div class="dm-ui-field" style="margin-bottom:10px">
-        <label class="dm-ui-label">Visibility</label>
-        <select class="dm-ui-select" data-share="vis" ${isAdmin ? "" : "disabled"}>
-          <option value="private" ${m.visibility === "private" ? "selected" : ""}>Private (Authenticated only)</option>
-          <option value="unlisted" ${m.visibility === "unlisted" ? "selected" : ""}>Unlisted (Anyone with token link)</option>
-          <option value="public" ${m.visibility === "public" ? "selected" : ""}>Public (Anyone can view)</option>
+      <h3 class="dm-ui-popover-title">Share</h3>
+      <div class="dm-ui-field">
+        <label class="dm-ui-label" for="dm-ui-share-vis">Who can view</label>
+        <select class="dm-ui-select" id="dm-ui-share-vis" data-share="vis" ${isAdmin ? "" : "disabled"}>
+          <option value="private" ${m.visibility === "private" ? "selected" : ""}>Private · signed-in or invited</option>
+          <option value="unlisted" ${m.visibility === "unlisted" ? "selected" : ""}>Unlisted · anyone with the link</option>
+          <option value="public" ${m.visibility === "public" ? "selected" : ""}>Public · anyone</option>
         </select>
       </div>
-      <div class="dm-ui-field" style="margin-bottom:10px">
-        <label class="dm-ui-label">Share URL</label>
-        <div style="display:flex;gap:6px">
-          <input class="dm-ui-input dm-ui-mono" style="font-size:11.5px" type="text" readonly value="${escapeHtml(buildShareUrl())}" data-share="url" />
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-share="copy">Copy</button>
+      <div class="dm-ui-field">
+        <label class="dm-ui-label" for="dm-ui-share-url">Link</label>
+        <div class="dm-ui-inline-field">
+          <input class="dm-ui-input dm-ui-mono" id="dm-ui-share-url" type="text" readonly value="${escapeHtml(buildShareUrl())}" data-share="url" />
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-share="copy">${icon("copy", 14)}Copy</button>
         </div>
       </div>
       ${
         isAdmin && m.visibility === "unlisted"
-          ? `<button type="button" class="dm-ui-btn dm-ui-btn--xs" style="width:100%" data-share="regen">Regenerate Share Token</button>`
-          : `<div class="dm-ui-hint" style="font-size:11.5px">${
+          ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--block" data-share="regen">Generate a new link</button>
+             <p class="dm-ui-hint">A new link stops the current one from working.</p>`
+          : `<p class="dm-ui-hint">${
               !isAdmin
-                ? "Managed by deck admin."
+                ? "Only the deck admin can change who can view."
                 : m.visibility === "private"
-                  ? "Only signed-in admins or invited collaborators can view this presentation."
-                  : "Anyone with the URL can view and leave review pins."
-            }</div>`
+                  ? "Only signed-in admins and invited collaborators can open this deck."
+                  : "Anyone with the link can view the deck and pin review comments."
+            }</p>`
       }
       ${
         isAdmin
-          ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" style="width:100%;margin-top:10px" data-share="invite">Invite Collaborators (Email / Link)</button>`
+          ? `<div class="dm-ui-popover-sep"></div>
+             <button type="button" class="dm-ui-btn dm-ui-btn--block" data-share="invite">${icon("plus", 15)}Invite people</button>`
           : ""
       }
     `;
@@ -860,7 +910,7 @@ export class PlayerView {
         });
         this.deck!.manifest = res.manifest;
         this.renderSharePopover(pop);
-        this.opts.onNotify(`Visibility set to ${res.manifest.visibility}`, "success");
+        this.opts.onNotify(`This deck is now ${res.manifest.visibility}`, "success");
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           const ok = await this.opts.onRequireAuth();
@@ -879,8 +929,13 @@ export class PlayerView {
 
     pop.querySelector("[data-share='copy']")?.addEventListener("click", async () => {
       const urlInput = pop.querySelector("[data-share='url']") as HTMLInputElement;
-      await navigator.clipboard.writeText(urlInput.value);
-      this.opts.onNotify("Share link copied to clipboard", "success");
+      try {
+        await navigator.clipboard.writeText(urlInput.value);
+        this.opts.onNotify("Link copied", "success");
+      } catch {
+        urlInput.select();
+        this.opts.onNotify("Couldn’t copy. The link is selected, press ⌘/Ctrl+C.", "error");
+      }
     });
 
     pop.querySelector("[data-share='regen']")?.addEventListener("click", async () => {
@@ -888,7 +943,7 @@ export class PlayerView {
         const res = await updateDeck(m.slug, { regenerateShareToken: true });
         this.deck!.manifest = res.manifest;
         this.renderSharePopover(pop);
-        this.opts.onNotify("New share token generated", "success");
+        this.opts.onNotify("New link generated. The old one no longer works.", "success");
       } catch (err) {
         this.opts.onNotify(
           err instanceof Error ? err.message : "Failed to regenerate token",
@@ -1045,60 +1100,54 @@ export class PlayerView {
     });
   }
 
-  private renderExportPopover(pop: HTMLElement): void {
-    pop.innerHTML = `
-      <div class="dm-ui-popover-title">Export Presentation</div>
-      <div class="dm-ui-menu-list">
-        <button type="button" class="dm-ui-menu-item" data-exp="pdf">
-          <div>
-            <div>PDF (16:9 Print)</div>
-            <span class="dm-ui-menu-sub">Opens crisp 1920×1080 print layout</span>
-          </div>
-          <span>↗</span>
-        </button>
-        <button type="button" class="dm-ui-menu-item" data-exp="pptx">
-          <div>
-            <div>Editable PPTX</div>
-            <span class="dm-ui-menu-sub">Client-side PowerPoint with speaker notes</span>
-          </div>
-          <span>↓</span>
-        </button>
-        <button type="button" class="dm-ui-menu-item" data-exp="html">
-          <div>
-            <div>Standalone HTML</div>
-            <span class="dm-ui-menu-sub">Self-contained single-file deck with assets</span>
-          </div>
-          <span>↓</span>
-        </button>
-        <button type="button" class="dm-ui-menu-item" data-exp="all">
-          <div>
-            <div>Stacked All-Slides View</div>
-            <span class="dm-ui-menu-sub">Review all slides vertically (?all)</span>
-          </div>
-          <span>▤</span>
-        </button>
-      </div>
-    `;
-
-    pop.querySelector("[data-exp='pdf']")?.addEventListener("click", () => {
-      this.closePopover();
-      this.handleExportPdf();
-    });
-    pop.querySelector("[data-exp='pptx']")?.addEventListener("click", () => {
-      this.closePopover();
-      void this.handleExportPptx();
-    });
-    pop.querySelector("[data-exp='html']")?.addEventListener("click", () => {
-      this.closePopover();
-      this.handleExportHtml();
-    });
-    pop.querySelector("[data-exp='all']")?.addEventListener("click", () => {
-      this.closePopover();
-      if (!this.deck) return;
-      const token = this.opts.token;
-      const q = token ? `?all&token=${encodeURIComponent(token)}` : "?all";
-      this.opts.onNavigate(`/${encodeURIComponent(this.deck.manifest.slug)}${q}`);
-    });
+  private openExportMenu(anchorEl: HTMLElement): void {
+    this.closeExportMenu = openMenu(
+      anchorEl,
+      [
+        {
+          label: "PDF",
+          description: "Opens the 16:9 print layout",
+          icon: "file",
+          onSelect: () => this.handleExportPdf(),
+        },
+        {
+          label: "PowerPoint",
+          description: "Editable .pptx with speaker notes",
+          icon: "download",
+          onSelect: () => void this.handleExportPptx(),
+        },
+        {
+          label: "Standalone HTML",
+          description: "One self-contained file with assets",
+          icon: "code",
+          onSelect: () => this.handleExportHtml(),
+        },
+        { separator: true },
+        {
+          label: "All slides on one page",
+          description: "Scroll through the whole deck",
+          icon: "stack",
+          onSelect: () => {
+            if (!this.deck) return;
+            const token = this.opts.token;
+            const q = token ? `?all&token=${encodeURIComponent(token)}` : "?all";
+            this.opts.onNavigate(`/${encodeURIComponent(this.deck.manifest.slug)}${q}`);
+          },
+        },
+      ],
+      {
+        placement: "top",
+        align: "end",
+        minWidth: 260,
+        onClose: () => {
+          this.closeExportMenu = null;
+          if (this.activePopover === "export") {
+            this.activePopover = null;
+            this.updateHudState();
+          }
+        },
+      },
+    );
   }
 
   // ---------- Grid Overview & Demo Settings Modals ----------
@@ -1128,8 +1177,8 @@ export class PlayerView {
     backdrop.innerHTML = `
       <div class="dm-ui-modal dm-ui-modal--xl">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">${escapeHtml(this.deck.manifest.title)} · All Slides (${slides.length})</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">${escapeHtml(this.deck.manifest.title)}<span>${slides.length} slide${slides.length === 1 ? "" : "s"}</span></h3>
+          ${CLOSE_BUTTON}
         </div>
         <div class="dm-ui-modal-body">
           <div class="dm-ui-overview-grid" data-grid></div>
@@ -1164,9 +1213,10 @@ export class PlayerView {
       const foot = document.createElement("div");
       foot.className = "dm-ui-thumb-foot";
       foot.innerHTML = `
-        <span class="dm-ui-thumb-num">${String(index + 1).padStart(2, "0")}</span>
+        <span class="dm-ui-thumb-num">${pad2(index + 1)}</span>
         <span class="dm-ui-thumb-title">${escapeHtml(slide.title)}</span>
       `;
+      if (index === this.currentVisibleIndex) card.setAttribute("aria-current", "true");
 
       card.appendChild(box);
       card.appendChild(foot);
@@ -1183,13 +1233,11 @@ export class PlayerView {
       });
     });
 
-    backdrop.querySelector("[data-close]")?.addEventListener("click", () => this.closeModal());
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) this.closeModal();
-    });
-
     document.body.appendChild(backdrop);
     this.modalEl = backdrop;
+    // G still toggles the overview while it is open, so page shortcuts stay live.
+    enhanceModal(backdrop, () => this.closeModal(), { allowGlobalKeys: true });
+    (grid.querySelector(".is-current") as HTMLElement | null)?.focus();
   }
 
   private openDemoBaseModal(): void {
@@ -1201,21 +1249,21 @@ export class PlayerView {
     const backdrop = document.createElement("div");
     backdrop.className = "dm-ui-modal-backdrop";
     backdrop.innerHTML = `
-      <div class="dm-ui-modal" style="width:min(440px,100%)">
+      <div class="dm-ui-modal dm-ui-modal--sm">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Live Demo Base URL (S)</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Demo base URL</h3>
+          ${CLOSE_BUTTON}
         </div>
         <form class="dm-ui-modal-body">
-          <p class="dm-ui-hint" style="margin-top:0">Relative <code class="dm-ui-mono">demoUrl</code> links on slides resolve against this base URL in your browser (<code class="dm-ui-mono">localStorage["dm-demo-base"]</code>).</p>
-          <div class="dm-ui-field" style="margin-bottom:0">
-            <label class="dm-ui-label">Demo Base URL</label>
-            <input class="dm-ui-input dm-ui-mono" name="base" type="text" placeholder="http://127.0.0.1:8080" value="${escapeHtml(current)}" />
+          <p class="dm-ui-hint">Slides with a relative demo link open against this address. It is stored in this browser only.</p>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-demo-base">Base URL</label>
+            <input class="dm-ui-input dm-ui-mono" id="dm-ui-demo-base" name="base" type="text" placeholder="http://127.0.0.1:8080" value="${escapeHtml(current)}" autocomplete="off" spellcheck="false" />
           </div>
         </form>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-reset>Reset</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-save>Save</button>
+          <button type="button" class="dm-ui-btn" data-reset>Reset</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-save>Save</button>
         </div>
       </div>
     `;
@@ -1230,14 +1278,14 @@ export class PlayerView {
       if (val) localStorage.setItem("dm-demo-base", val);
       else localStorage.removeItem("dm-demo-base");
       this.closeModal();
-      this.opts.onNotify("Demo base URL updated", "success");
+      this.opts.onNotify("Demo base URL saved", "success");
     };
 
-    backdrop.querySelector("[data-close]")?.addEventListener("click", () => this.closeModal());
+    enhanceModal(backdrop, () => this.closeModal());
     backdrop.querySelector("[data-reset]")?.addEventListener("click", () => {
       localStorage.removeItem("dm-demo-base");
       this.closeModal();
-      this.opts.onNotify("Cleared local demo base override", "info");
+      this.opts.onNotify("Demo base URL reset to the deck default", "info");
     });
     backdrop.querySelector("[data-save]")?.addEventListener("click", save);
     backdrop.querySelector("form")?.addEventListener("submit", (e) => {
@@ -1308,6 +1356,7 @@ export class PlayerView {
       onExitEdit: () => {
         void this.exitEditMode();
       },
+      onExitToDashboard: () => this.opts.onNavigate("/"),
       onDeckChanged: (updatedDeck, idx) => {
         this.deck = updatedDeck;
         const slide = updatedDeck.slides[idx];
@@ -1395,7 +1444,7 @@ export class PlayerView {
       this.deck.comments,
       this.deck.slides,
     );
-    this.opts.onNotify("Copied AI review prompt to clipboard", "success");
+    this.opts.onNotify("Review prompt copied", "success");
   }
 
   private handleExportPdf(): void {
@@ -1420,6 +1469,14 @@ export class PlayerView {
         err instanceof Error ? err.message : "PPTX export failed",
         "error",
       );
+    }
+  }
+
+  private toggleFullscreen(): void {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void document.documentElement.requestFullscreen?.();
     }
   }
 
@@ -1494,11 +1551,7 @@ export class PlayerView {
       this.toggleNotes();
     } else if (e.key === "f" || e.key === "F") {
       e.preventDefault();
-      if (document.fullscreenElement) {
-        void document.exitFullscreen();
-      } else {
-        void document.documentElement.requestFullscreen?.();
-      }
+      this.toggleFullscreen();
     } else if (e.key === "g" || e.key === "G") {
       e.preventDefault();
       this.toggleGridOverview();

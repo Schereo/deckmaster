@@ -6,7 +6,9 @@ import {
   buildTokenOverrideCss,
   createDeck,
   deleteDeck,
+  duplicateDeck,
   formatRelativeTime,
+  isTextInputTarget,
   listDecks,
   listThemes,
   logout,
@@ -15,12 +17,43 @@ import {
   scopeCss,
 } from "../api.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
+import { brandMark, icon, type IconName } from "../ui/icons.js";
+import { toggleMenu, type MenuItem } from "../ui/menu.js";
+import { enhanceModal } from "../ui/modal.js";
 
 export interface DashboardViewOptions {
   getAuthStatus: (forceRefresh?: boolean) => Promise<AuthStatus>;
   onOpenLogin: () => Promise<boolean>;
   onNavigate: (path: string) => void;
   onNotify: (msg: string, kind?: "info" | "success" | "error") => void;
+}
+
+const VISIBILITY_LABELS: Record<DeckVisibility, string> = {
+  public: "Public",
+  unlisted: "Unlisted",
+  private: "Private",
+};
+
+const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function emptyState(params: {
+  icon: IconName;
+  title: string;
+  text: string;
+  actions?: string;
+}): string {
+  return `
+    <div class="dm-ui-empty">
+      <div class="dm-ui-empty-icon">${icon(params.icon, 20)}</div>
+      <h2 class="dm-ui-empty-title">${params.title}</h2>
+      <p class="dm-ui-empty-text">${params.text}</p>
+      ${params.actions ? `<div class="dm-ui-empty-actions">${params.actions}</div>` : ""}
+    </div>
+  `;
 }
 
 export class DashboardView {
@@ -38,10 +71,13 @@ export class DashboardView {
   private loading = true;
   private loadError: string | null = null;
   private destroyed = false;
+  /** Cards rise in once per load, not on every search keystroke. */
+  private animateNextGrid = false;
 
   private resizeObserver: ResizeObserver;
   private gridEl!: HTMLElement;
   private navActionsEl!: HTMLElement;
+  private searchInputEl!: HTMLInputElement;
   private modalEl: HTMLElement | null = null;
   private unsubThemeToggle: (() => void) | null = null;
 
@@ -60,15 +96,17 @@ export class DashboardView {
     });
 
     document.body.classList.remove("dm-deck", "dm-stacked");
-    document.title = "DeckMaster — Presentations";
+    document.title = "DeckMaster";
     this.buildShell();
     this.renderNavActions();
+    window.addEventListener("keydown", this.handleKeyDown);
     void this.refresh();
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    window.removeEventListener("keydown", this.handleKeyDown);
     this.unsubThemeToggle?.();
     this.unsubThemeToggle = null;
     this.resizeObserver.disconnect();
@@ -76,38 +114,37 @@ export class DashboardView {
     this.mountEl.innerHTML = "";
   }
 
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.modalEl || isTextInputTarget(e.target)) return;
+    e.preventDefault();
+    this.searchInputEl.focus();
+    this.searchInputEl.select();
+  };
+
   private buildShell(): void {
     this.mountEl.innerHTML = `
       <div class="dm-ui-shell">
+        <a class="dm-ui-skip" href="#dm-ui-main">Skip to decks</a>
         <header class="dm-ui-navbar">
           <a class="dm-ui-brand" href="/" data-nav-home>
-            <span class="dm-ui-brand-mark">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <rect x="3" y="4" width="18" height="14" rx="3" stroke="#7DD3FC" stroke-width="2"/>
-                <path d="M10 8.5L15.5 11L10 13.5V8.5Z" fill="#E879F9"/>
-                <path d="M8 20H16" stroke="#94A3B8" stroke-width="2" stroke-linecap="round"/>
-              </svg>
-            </span>
+            ${brandMark(22)}
             <span>DeckMaster</span>
           </a>
 
-          <div class="dm-ui-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="7"/>
-              <path d="M20 20l-3.5-3.5"/>
-            </svg>
-            <input class="dm-ui-input dm-ui-search" type="search" placeholder="Search decks by title, slug, theme..." data-search />
+          <div class="dm-ui-search-wrap" role="search">
+            ${icon("search", 15)}
+            <input class="dm-ui-input dm-ui-search" type="search" placeholder="Search decks" aria-label="Search decks" autocomplete="off" spellcheck="false" data-search />
+            <kbd class="dm-ui-kbd" aria-hidden="true">/</kbd>
           </div>
 
           <div class="dm-ui-nav-actions" data-nav-actions></div>
         </header>
 
-        <main class="dm-ui-container">
+        <main class="dm-ui-container" id="dm-ui-main">
           <div class="dm-ui-page-head">
-            <div>
-              <h1 class="dm-ui-page-title">Presentations</h1>
-              <p class="dm-ui-page-sub" data-deck-count>Loading presentations...</p>
-            </div>
+            <h1 class="dm-ui-page-title">Presentations</h1>
+            <p class="dm-ui-page-sub" aria-live="polite" data-deck-count></p>
           </div>
           <div data-grid-container></div>
         </main>
@@ -116,20 +153,28 @@ export class DashboardView {
 
     this.navActionsEl = this.mountEl.querySelector("[data-nav-actions]") as HTMLElement;
     this.gridEl = this.mountEl.querySelector("[data-grid-container]") as HTMLElement;
+    this.searchInputEl = this.mountEl.querySelector("[data-search]") as HTMLInputElement;
 
     this.mountEl.querySelector("[data-nav-home]")?.addEventListener("click", (e) => {
       e.preventDefault();
-      this.searchQuery = "";
-      const input = this.mountEl.querySelector("[data-search]") as HTMLInputElement;
-      input.value = "";
-      this.renderGrid();
+      this.clearSearch();
     });
 
-    const searchInput = this.mountEl.querySelector("[data-search]") as HTMLInputElement;
-    searchInput.addEventListener("input", () => {
-      this.searchQuery = searchInput.value.trim().toLowerCase();
+    this.searchInputEl.addEventListener("input", () => {
+      this.searchQuery = this.searchInputEl.value.trim().toLowerCase();
       this.renderGrid();
     });
+    this.searchInputEl.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (this.searchInputEl.value) this.clearSearch();
+      else this.searchInputEl.blur();
+    });
+  }
+
+  private clearSearch(): void {
+    this.searchQuery = "";
+    this.searchInputEl.value = "";
+    this.renderGrid();
   }
 
   async refresh(): Promise<void> {
@@ -153,6 +198,7 @@ export class DashboardView {
     } finally {
       if (!this.destroyed) {
         this.loading = false;
+        this.animateNextGrid = true;
         this.renderNavActions();
         this.renderGrid();
       }
@@ -163,20 +209,22 @@ export class DashboardView {
     this.unsubThemeToggle?.();
     this.unsubThemeToggle = null;
 
-    const authLabel =
-      this.authStatus.authenticated && this.authStatus.authConfigured
-        ? "Sign Out"
-        : "Sign In";
+    const signedIn = this.authStatus.authenticated && this.authStatus.authConfigured;
+    const devMode = !this.authStatus.authConfigured && this.authStatus.allowInsecureDev;
 
     this.navActionsEl.innerHTML = `
       ${
-        !this.authStatus.authConfigured && this.authStatus.allowInsecureDev
-          ? `<span class="dm-ui-pill dm-ui-pill--unlisted" title="DECKMASTER_PASSWORD is unset; local insecure dev mode active">Dev Mode</span>`
+        devMode
+          ? `<span class="dm-ui-tag dm-ui-tag--warn" data-tip="No admin password set: anyone who can reach this server can edit" data-tip-pos="bottom" data-tip-align="end">Dev mode</span>`
           : ""
       }
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon" data-theme-toggle></button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-auth-btn>${authLabel}</button>
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-new-deck>+ New Deck</button>
+      <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-tip-pos="bottom" data-theme-toggle></button>
+      ${
+        devMode
+          ? ""
+          : `<button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-auth-btn>${signedIn ? "Sign out" : "Sign in"}</button>`
+      }
+      <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-new-deck>${icon("plus", 15)}New deck</button>
     `;
 
     const themeBtn = this.navActionsEl.querySelector("[data-theme-toggle]") as HTMLButtonElement | null;
@@ -185,13 +233,13 @@ export class DashboardView {
     }
 
     this.navActionsEl.querySelector("[data-auth-btn]")?.addEventListener("click", async () => {
-      if (this.authStatus.authenticated && this.authStatus.authConfigured) {
+      if (signedIn) {
         try {
           await logout();
           this.opts.onNotify("Signed out", "info");
           await this.refresh();
         } catch (err) {
-          this.opts.onNotify(err instanceof Error ? err.message : "Logout failed", "error");
+          this.opts.onNotify(err instanceof Error ? err.message : "Sign out failed", "error");
         }
       } else {
         const ok = await this.opts.onOpenLogin();
@@ -199,25 +247,43 @@ export class DashboardView {
       }
     });
 
-    this.navActionsEl.querySelector("[data-new-deck]")?.addEventListener("click", async () => {
-      const auth = await this.opts.getAuthStatus();
-      if (!auth.authenticated && auth.authConfigured && !auth.allowInsecureDev) {
-        const ok = await this.opts.onOpenLogin();
-        if (!ok) return;
-        await this.refresh();
-      }
-      this.openNewDeckModal();
+    this.navActionsEl.querySelector("[data-new-deck]")?.addEventListener("click", () => {
+      void this.startNewDeck();
     });
   }
 
-  private deckRoute(deck: DeckSummary, edit = false): string {
+  private async startNewDeck(): Promise<void> {
+    if (!(await this.ensureCanEdit())) return;
+    this.openNewDeckModal();
+  }
+
+  /** Prompts for sign-in when editing needs it. Resolves false if the user backs out. */
+  private async ensureCanEdit(): Promise<boolean> {
+    const auth = await this.opts.getAuthStatus();
+    if (auth.authenticated || !auth.authConfigured || auth.allowInsecureDev) return true;
+    const ok = await this.opts.onOpenLogin();
+    if (ok) await this.refresh();
+    return ok;
+  }
+
+  private deckRoute(deck: DeckSummary, mode: "present" | "edit" | "all" = "present"): string {
     const params = new URLSearchParams();
-    if (edit) params.set("edit", "1");
+    if (mode === "edit") params.set("edit", "1");
     if (deck.visibility === "unlisted" && deck.shareToken) {
       params.set("token", deck.shareToken);
     }
-    const qs = params.toString();
+    const qs = [mode === "all" ? "all" : "", params.toString()].filter(Boolean).join("&");
     return `/${encodeURIComponent(deck.slug)}${qs ? `?${qs}` : ""}`;
+  }
+
+  /** Real links (middle-click, copy address) that still route in-app on a plain click. */
+  private bindLink(link: HTMLAnchorElement, path: string): void {
+    link.href = path;
+    link.addEventListener("click", (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      this.opts.onNavigate(path);
+    });
   }
 
   private renderGrid(): void {
@@ -225,20 +291,23 @@ export class DashboardView {
     const countEl = this.mountEl.querySelector("[data-deck-count]") as HTMLElement;
 
     if (this.loading) {
-      countEl.textContent = "Loading decks...";
-      this.gridEl.innerHTML = `<div class="dm-ui-empty"><h3>Loading presentations...</h3></div>`;
+      countEl.textContent = "";
+      this.gridEl.innerHTML = `
+        <div class="dm-ui-deck-grid" aria-busy="true" aria-label="Loading decks">
+          ${`<div><div class="dm-ui-skel-box"></div><div class="dm-ui-skel-line"></div><div class="dm-ui-skel-line"></div></div>`.repeat(3)}
+        </div>
+      `;
       return;
     }
 
     if (this.loadError) {
-      countEl.textContent = "Unable to load decks";
-      this.gridEl.innerHTML = `
-        <div class="dm-ui-empty">
-          <h3>Could not load presentations</h3>
-          <p>${escapeHtml(this.loadError)}</p>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-retry>Retry</button>
-        </div>
-      `;
+      countEl.textContent = "";
+      this.gridEl.innerHTML = emptyState({
+        icon: "alert",
+        title: "Couldn’t load your decks",
+        text: escapeHtml(this.loadError),
+        actions: `<button type="button" class="dm-ui-btn" data-retry>Try again</button>`,
+      });
       this.gridEl.querySelector("[data-retry]")?.addEventListener("click", () => {
         void this.refresh();
       });
@@ -252,39 +321,61 @@ export class DashboardView {
     });
 
     countEl.textContent =
-      filtered.length === this.decks.length
-        ? `${this.decks.length} presentation${this.decks.length === 1 ? "" : "s"}`
-        : `Showing ${filtered.length} of ${this.decks.length} presentations`;
+      this.decks.length === 0
+        ? ""
+        : filtered.length === this.decks.length
+          ? plural(this.decks.length, "deck")
+          : `${filtered.length} of ${plural(this.decks.length, "deck")}`;
+
+    if (this.decks.length === 0) {
+      this.gridEl.innerHTML = emptyState({
+        icon: "stack",
+        title: "No decks yet",
+        text: "Start one here, or let an agent build it for you over MCP or the CLI. Every deck is a 1920×1080 HTML canvas.",
+        actions: `<button type="button" class="dm-ui-btn dm-ui-btn--primary" data-empty-new>${icon("plus", 15)}New deck</button>`,
+      });
+      this.gridEl.querySelector("[data-empty-new]")?.addEventListener("click", () => {
+        void this.startNewDeck();
+      });
+      return;
+    }
 
     if (filtered.length === 0) {
-      this.gridEl.innerHTML = `
-        <div class="dm-ui-empty">
-          <h3>${this.decks.length === 0 ? "No decks yet" : "No matching presentations"}</h3>
-          <p>${
-            this.decks.length === 0
-              ? "Create your first 1920×1080 presentation deck to start presenting or editing."
-              : "Try adjusting your search query."
-          }</p>
-          ${
-            this.decks.length === 0
-              ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-empty-new>+ Create First Deck</button>`
-              : ""
-          }
-        </div>
-      `;
-      this.gridEl.querySelector("[data-empty-new]")?.addEventListener("click", () => {
-        this.openNewDeckModal();
+      this.gridEl.innerHTML = emptyState({
+        icon: "search",
+        title: `Nothing matches “${escapeHtml(this.searchInputEl.value.trim())}”`,
+        text: "Search looks at titles, subtitles, slugs, themes and authors.",
+        actions: `<button type="button" class="dm-ui-btn" data-clear-search>Clear search</button>`,
+      });
+      this.gridEl.querySelector("[data-clear-search]")?.addEventListener("click", () => {
+        this.clearSearch();
+        this.searchInputEl.focus();
       });
       return;
     }
 
     const grid = document.createElement("div");
     grid.className = "dm-ui-deck-grid";
+    if (this.animateNextGrid) grid.classList.add("is-entering");
+    this.animateNextGrid = false;
 
     filtered.forEach((deck, idx) => {
       const card = this.createDeckCard(deck, idx);
+      card.style.setProperty("--dm-ui-i", String(Math.min(idx, 10)));
       grid.appendChild(card);
     });
+
+    if (!this.searchQuery) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "dm-ui-new-tile";
+      tile.style.setProperty("--dm-ui-i", String(Math.min(filtered.length, 11)));
+      tile.innerHTML = `<span class="dm-ui-new-tile-icon">${icon("plus", 16)}</span><span>New deck</span>`;
+      tile.addEventListener("click", () => {
+        void this.startNewDeck();
+      });
+      grid.appendChild(tile);
+    }
 
     this.gridEl.innerHTML = "";
     this.gridEl.appendChild(grid);
@@ -295,9 +386,11 @@ export class DashboardView {
     card.className = "dm-ui-deck-card";
 
     const scopeId = `dm-card-preview-${idx}`;
-    const preview = document.createElement("div");
+    const preview = document.createElement("a");
     preview.className = "dm-ui-card-preview";
     preview.id = scopeId;
+    preview.setAttribute("aria-label", `Present ${deck.title}`);
+    this.bindLink(preview, this.deckRoute(deck));
 
     if (deck.firstSlideHtml) {
       const styleEl = document.createElement("style");
@@ -347,79 +440,109 @@ export class DashboardView {
         }
       });
     } else {
-      preview.innerHTML = `<div class="dm-ui-card-preview-empty">No slides</div>`;
+      const empty = document.createElement("div");
+      empty.className = "dm-ui-card-preview-empty";
+      empty.textContent = "No slides yet";
+      preview.appendChild(empty);
     }
 
-    const role = deck.accessRole;
-    const isReviewer = role === "reviewer";
-    const canDelete = !role || role === "admin";
-    const rolePillHtml =
-      role === "editor" || role === "reviewer"
-        ? `<span class="dm-ui-pill dm-ui-pill--role">${role === "editor" ? "Editor" : "Reviewer"}</span>`
-        : "";
+    const play = document.createElement("span");
+    play.className = "dm-ui-card-play";
+    play.setAttribute("aria-hidden", "true");
+    play.innerHTML = `${icon("play", 13)}Present`;
+    preview.appendChild(play);
 
-    const overlayPills = document.createElement("div");
-    overlayPills.className = "dm-ui-card-overlay-pills";
-    overlayPills.innerHTML = `
-      <span class="dm-ui-pill dm-ui-pill--${escapeHtml(deck.visibility)}">${escapeHtml(deck.visibility)}</span>
-      ${rolePillHtml}
-      <span class="dm-ui-pill">${escapeHtml(deck.theme)}</span>
-    `;
-    preview.appendChild(overlayPills);
-    preview.addEventListener("click", () => {
-      this.opts.onNavigate(this.deckRoute(deck, false));
-    });
+    // Signed-in admins get every action. Invited collaborators see their role;
+    // reviewers cannot edit, and only admins may duplicate or delete.
+    const role = deck.accessRole;
+    const canEdit = role !== "reviewer";
+    const canManage = !role || role === "admin";
+    const roleLabel = role === "editor" ? "Editor access" : role === "reviewer" ? "Reviewer access" : "";
 
     const body = document.createElement("div");
     body.className = "dm-ui-card-body";
     body.innerHTML = `
-      <div class="dm-ui-card-title-row">
-        <div style="min-width:0;flex:1">
-          <h2 class="dm-ui-card-title" data-open>${escapeHtml(deck.title)}</h2>
-          <p class="dm-ui-card-subtitle">${escapeHtml(deck.subtitle || `/${deck.slug}`)}</p>
-        </div>
-      </div>
-      <div class="dm-ui-card-meta">
-        <span>${deck.slideCount} slide${deck.slideCount === 1 ? "" : "s"}</span>
-        <span>·</span>
-        <span class="dm-ui-comment-badge ${
-          deck.openCommentCount === 0 ? "dm-ui-comment-badge--zero" : ""
-        }">
-          ${deck.openCommentCount} open comment${deck.openCommentCount === 1 ? "" : "s"}
-        </span>
-        <span style="margin-left:auto">${escapeHtml(formatRelativeTime(deck.updatedAt))}</span>
+      <div class="dm-ui-card-main">
+        <h2 class="dm-ui-card-title"><a data-open title="${escapeHtml(deck.title)}">${escapeHtml(deck.title)}</a></h2>
+        ${deck.subtitle ? `<p class="dm-ui-card-subtitle">${escapeHtml(deck.subtitle)}</p>` : ""}
+        <p class="dm-ui-card-meta">
+          <span class="dm-ui-vis dm-ui-vis--${escapeHtml(deck.visibility)}"><i></i>${escapeHtml(VISIBILITY_LABELS[deck.visibility] ?? deck.visibility)}</span>
+          ${roleLabel ? `<span class="dm-ui-role">${roleLabel}</span>` : ""}
+          <span>${plural(deck.slideCount, "slide")}</span>
+          ${deck.openCommentCount > 0 ? `<span class="is-open">${plural(deck.openCommentCount, "comment")}</span>` : ""}
+          <span>${escapeHtml(formatRelativeTime(deck.updatedAt))}</span>
+        </p>
       </div>
       <div class="dm-ui-card-actions">
-        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-present>Present</button>
         ${
-          !isReviewer
-            ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm" data-edit>Edit</button>`
+          canEdit
+            ? `<a class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Edit ${escapeHtml(deck.title)}" data-tip="Edit" data-edit>${icon("pencil")}</a>`
             : ""
         }
-        ${
-          canDelete
-            ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--danger" data-delete title="Delete deck">Delete</button>`
-            : ""
-        }
+        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="More actions for ${escapeHtml(deck.title)}" data-more>${icon("dots")}</button>
       </div>
     `;
 
-    body.querySelector("[data-open]")?.addEventListener("click", () => {
-      this.opts.onNavigate(this.deckRoute(deck, false));
-    });
-    body.querySelector("[data-present]")?.addEventListener("click", () => {
-      this.opts.onNavigate(this.deckRoute(deck, false));
-    });
-    body.querySelector("[data-edit]")?.addEventListener("click", () => {
-      this.opts.onNavigate(this.deckRoute(deck, true));
-    });
-    body.querySelector("[data-delete]")?.addEventListener("click", () => {
-      this.openDeleteModal(deck);
+    this.bindLink(body.querySelector("[data-open]") as HTMLAnchorElement, this.deckRoute(deck));
+    const editLink = body.querySelector<HTMLAnchorElement>("[data-edit]");
+    if (editLink) this.bindLink(editLink, this.deckRoute(deck, "edit"));
+
+    const moreBtn = body.querySelector("[data-more]") as HTMLButtonElement;
+    moreBtn.addEventListener("click", () => {
+      const items: MenuItem[] = [
+        { label: "Present", icon: "play", onSelect: () => this.opts.onNavigate(this.deckRoute(deck)) },
+      ];
+      if (canEdit) {
+        items.push({
+          label: "Edit",
+          icon: "pencil",
+          onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "edit")),
+        });
+      }
+      items.push(
+        { label: "All slides", icon: "stack", onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "all")) },
+        { separator: true },
+        { label: "Copy link", icon: "link", onSelect: () => void this.copyDeckLink(deck) },
+      );
+      if (canManage) {
+        items.push(
+          { label: "Duplicate…", icon: "copy", onSelect: () => void this.startDuplicate(deck) },
+          { separator: true },
+          { label: "Delete…", icon: "trash", danger: true, onSelect: () => void this.startDelete(deck) },
+        );
+      }
+      toggleMenu(
+        moreBtn,
+        items,
+        { align: "end" },
+      );
     });
 
     card.appendChild(preview);
     card.appendChild(body);
     return card;
+  }
+
+  private async copyDeckLink(deck: DeckSummary): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(new URL(this.deckRoute(deck), window.location.origin).href);
+      this.opts.onNotify(
+        deck.visibility === "private" ? "Link copied. Viewers need to sign in." : "Link copied",
+        "success",
+      );
+    } catch {
+      this.opts.onNotify("Couldn’t copy the link", "error");
+    }
+  }
+
+  private async startDuplicate(deck: DeckSummary): Promise<void> {
+    if (!(await this.ensureCanEdit())) return;
+    this.openDuplicateModal(deck);
+  }
+
+  private async startDelete(deck: DeckSummary): Promise<void> {
+    if (!(await this.ensureCanEdit())) return;
+    this.openDeleteModal(deck);
   }
 
   private closeModal(): void {
@@ -429,71 +552,84 @@ export class DashboardView {
     }
   }
 
-  private openNewDeckModal(): void {
+  private mountModal(html: string): HTMLElement {
     this.closeModal();
     const backdrop = document.createElement("div");
     backdrop.className = "dm-ui-modal-backdrop";
+    backdrop.innerHTML = html;
+    document.body.appendChild(backdrop);
+    this.modalEl = backdrop;
+    enhanceModal(backdrop, () => this.closeModal());
+    return backdrop;
+  }
 
+  /** Keeps a slug field in step with a title field until the user edits the slug. */
+  private linkSlugToTitle(titleInput: HTMLInputElement, slugInput: HTMLInputElement): void {
+    let slugManual = false;
+    titleInput.addEventListener("input", () => {
+      if (!slugManual) slugInput.value = titleInput.value.trim() ? slugify(titleInput.value) : "";
+    });
+    slugInput.addEventListener("input", () => {
+      slugManual = slugInput.value.trim().length > 0;
+    });
+  }
+
+  private openNewDeckModal(): void {
     const themeOptions =
       this.themes.length > 0
         ? this.themes
             .map(
               (t) =>
-                `<option value="${escapeHtml(t.name)}">${escapeHtml(t.label)} (${t.colorScheme})</option>`,
+                `<option value="${escapeHtml(t.name)}">${escapeHtml(t.label)} · ${escapeHtml(t.colorScheme)}</option>`,
             )
             .join("")
-        : `<option value="midnight-navy">Midnight Navy (dark)</option>`;
+        : `<option value="midnight-navy">Midnight Navy · dark</option>`;
 
-    backdrop.innerHTML = `
+    const backdrop = this.mountModal(`
       <div class="dm-ui-modal">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Create New Deck</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">New deck</h3>
+          ${CLOSE_BUTTON}
         </div>
-        <form class="dm-ui-modal-body" data-form>
+        <form class="dm-ui-modal-body" data-form novalidate>
           <div class="dm-ui-field">
-            <label class="dm-ui-label">Title</label>
-            <input class="dm-ui-input" name="title" type="text" placeholder="Q4 Engineering Review" required />
+            <label class="dm-ui-label" for="dm-ui-new-title">Title</label>
+            <input class="dm-ui-input" id="dm-ui-new-title" name="title" type="text" placeholder="Q4 engineering review" maxlength="200" required />
           </div>
           <div class="dm-ui-field">
-            <label class="dm-ui-label">URL Slug</label>
-            <input class="dm-ui-input dm-ui-mono" name="slug" type="text" placeholder="q4-engineering-review" pattern="[a-z0-9][a-z0-9-]{0,62}" required />
+            <label class="dm-ui-label" for="dm-ui-new-slug">URL slug</label>
+            <input class="dm-ui-input dm-ui-mono" id="dm-ui-new-slug" name="slug" type="text" placeholder="q4-engineering-review" autocomplete="off" spellcheck="false" />
           </div>
           <div class="dm-ui-field">
-            <label class="dm-ui-label">Subtitle (Optional)</label>
-            <input class="dm-ui-input" name="subtitle" type="text" placeholder="Architecture, performance, and roadmap" />
+            <label class="dm-ui-label" for="dm-ui-new-subtitle">Subtitle <span class="dm-ui-label-opt">Optional</span></label>
+            <input class="dm-ui-input" id="dm-ui-new-subtitle" name="subtitle" type="text" placeholder="Architecture, performance and roadmap" maxlength="500" />
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="dm-ui-field-row">
             <div class="dm-ui-field">
-              <label class="dm-ui-label">Theme</label>
-              <select class="dm-ui-select" name="theme">${themeOptions}</select>
+              <label class="dm-ui-label" for="dm-ui-new-theme">Theme</label>
+              <select class="dm-ui-select" id="dm-ui-new-theme" name="theme">${themeOptions}</select>
             </div>
             <div class="dm-ui-field">
-              <label class="dm-ui-label">Visibility</label>
-              <select class="dm-ui-select" name="visibility">
+              <label class="dm-ui-label" for="dm-ui-new-visibility">Visibility</label>
+              <select class="dm-ui-select" id="dm-ui-new-visibility" name="visibility">
                 <option value="private">Private</option>
-                <option value="unlisted">Unlisted (Token link)</option>
+                <option value="unlisted">Unlisted · link with token</option>
                 <option value="public">Public</option>
               </select>
             </div>
           </div>
-          <div class="dm-ui-field" style="margin-bottom:0">
-            <label class="dm-ui-checkbox-row">
-              <input type="checkbox" name="starterSlides" checked />
-              <span>Populate with starter slides</span>
-            </label>
-          </div>
-          <div class="dm-ui-error-banner" style="display:none;margin-top:12px" data-err></div>
+          <label class="dm-ui-checkbox-row">
+            <input type="checkbox" name="starterSlides" checked />
+            <span>Add starter slides</span>
+          </label>
+          <div class="dm-ui-error-banner dm-ui-banner-gap" role="alert" hidden data-err></div>
         </form>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>Cancel</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-submit>Create Deck</button>
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-submit>Create deck</button>
         </div>
       </div>
-    `;
-
-    document.body.appendChild(backdrop);
-    this.modalEl = backdrop;
+    `);
 
     const form = backdrop.querySelector("[data-form]") as HTMLFormElement;
     const titleInput = form.elements.namedItem("title") as HTMLInputElement;
@@ -501,20 +637,8 @@ export class DashboardView {
     const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
     const submitBtn = backdrop.querySelector("[data-submit]") as HTMLButtonElement;
 
-    let slugManual = false;
-    titleInput.addEventListener("input", () => {
-      if (!slugManual) {
-        slugInput.value = slugify(titleInput.value);
-      }
-    });
-    slugInput.addEventListener("input", () => {
-      slugManual = slugInput.value.trim().length > 0;
-    });
+    this.linkSlugToTitle(titleInput, slugInput);
     titleInput.focus();
-
-    backdrop.querySelectorAll("[data-close]").forEach((btn) =>
-      btn.addEventListener("click", () => this.closeModal()),
-    );
 
     const submit = async () => {
       const title = titleInput.value.trim();
@@ -524,9 +648,9 @@ export class DashboardView {
         return;
       }
 
-      errEl.style.display = "none";
+      errEl.hidden = true;
       submitBtn.disabled = true;
-      submitBtn.textContent = "Creating...";
+      submitBtn.textContent = "Creating…";
 
       try {
         const manifest = await createDeck({
@@ -539,7 +663,7 @@ export class DashboardView {
           starterSlides: (form.elements.namedItem("starterSlides") as HTMLInputElement).checked,
         });
         this.closeModal();
-        this.opts.onNotify(`Created "${manifest.title}"`, "success");
+        this.opts.onNotify(`Created “${manifest.title}”`, "success");
         const tokenQ =
           manifest.visibility === "unlisted" && manifest.shareToken
             ? `&token=${encodeURIComponent(manifest.shareToken)}`
@@ -554,9 +678,94 @@ export class DashboardView {
           }
         }
         errEl.textContent = err instanceof Error ? err.message : "Failed to create deck";
-        errEl.style.display = "block";
+        errEl.hidden = false;
         submitBtn.disabled = false;
-        submitBtn.textContent = "Create Deck";
+        submitBtn.textContent = "Create deck";
+      }
+    };
+
+    submitBtn.addEventListener("click", () => void submit());
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void submit();
+    });
+  }
+
+  private openDuplicateModal(deck: DeckSummary): void {
+    const suggestedTitle = `${deck.title} copy`.slice(0, 200);
+    const taken = new Set(this.decks.map((d) => d.slug));
+    let suggestedSlug = slugify(`${deck.slug}-copy`);
+    for (let n = 2; taken.has(suggestedSlug) && n < 100; n++) {
+      suggestedSlug = slugify(`${deck.slug.slice(0, 54)}-copy-${n}`);
+    }
+
+    const backdrop = this.mountModal(`
+      <div class="dm-ui-modal dm-ui-modal--sm">
+        <div class="dm-ui-modal-header">
+          <h3 class="dm-ui-modal-title">Duplicate deck</h3>
+          ${CLOSE_BUTTON}
+        </div>
+        <form class="dm-ui-modal-body" data-form novalidate>
+          <p class="dm-ui-hint">Copies every slide, asset and theme setting of <b>${escapeHtml(deck.title)}</b>. The copy starts private and without review comments.</p>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-dup-title">Title</label>
+            <input class="dm-ui-input" id="dm-ui-dup-title" name="title" type="text" value="${escapeHtml(suggestedTitle)}" maxlength="200" required />
+          </div>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-dup-slug">URL slug</label>
+            <input class="dm-ui-input dm-ui-mono" id="dm-ui-dup-slug" name="slug" type="text" value="${escapeHtml(suggestedSlug)}" autocomplete="off" spellcheck="false" required />
+          </div>
+          <div class="dm-ui-error-banner dm-ui-banner-gap" role="alert" hidden data-err></div>
+        </form>
+        <div class="dm-ui-modal-footer">
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-submit>Duplicate</button>
+        </div>
+      </div>
+    `);
+
+    const form = backdrop.querySelector("[data-form]") as HTMLFormElement;
+    const titleInput = form.elements.namedItem("title") as HTMLInputElement;
+    const slugInput = form.elements.namedItem("slug") as HTMLInputElement;
+    const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
+    const submitBtn = backdrop.querySelector("[data-submit]") as HTMLButtonElement;
+
+    titleInput.focus();
+    titleInput.select();
+
+    const submit = async () => {
+      const title = titleInput.value.trim();
+      const slug = slugInput.value.trim();
+      if (!title) {
+        titleInput.focus();
+        return;
+      }
+      if (!slug) {
+        slugInput.focus();
+        return;
+      }
+
+      errEl.hidden = true;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Duplicating…";
+
+      try {
+        const copy = await duplicateDeck(deck.slug, { slug, title });
+        this.closeModal();
+        this.opts.onNotify(`Created “${copy.manifest.title}”`, "success");
+        await this.refresh();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          const ok = await this.opts.onOpenLogin();
+          if (ok) {
+            void submit();
+            return;
+          }
+        }
+        errEl.textContent = err instanceof Error ? err.message : "Failed to duplicate deck";
+        errEl.hidden = false;
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Duplicate";
       }
     };
 
@@ -568,46 +777,38 @@ export class DashboardView {
   }
 
   private openDeleteModal(deck: DeckSummary): void {
-    this.closeModal();
-    const backdrop = document.createElement("div");
-    backdrop.className = "dm-ui-modal-backdrop";
-    backdrop.innerHTML = `
-      <div class="dm-ui-modal" style="width:min(430px,100%)">
+    const backdrop = this.mountModal(`
+      <div class="dm-ui-modal dm-ui-modal--sm">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Delete Deck</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Delete this deck?</h3>
+          ${CLOSE_BUTTON}
         </div>
         <div class="dm-ui-modal-body">
-          <p class="dm-ui-hint" style="margin:0;color:var(--dm-ui-text-secondary);font-size:13.5px">
-            Permanently delete <b>${escapeHtml(deck.title)}</b> (<code class="dm-ui-mono">/${escapeHtml(deck.slug)}</code>) and all of its slides, assets, and review comments?
+          <p class="dm-ui-modal-text">
+            <b>${escapeHtml(deck.title)}</b> (<span class="dm-ui-mono">/${escapeHtml(deck.slug)}</span>) will be removed with all of its slides, assets and review comments. This can’t be undone.
           </p>
-          <div class="dm-ui-error-banner" style="display:none;margin-top:12px" data-err></div>
+          <div class="dm-ui-error-banner dm-ui-banner-gap" role="alert" hidden data-err></div>
         </div>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>Cancel</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--danger" data-confirm>Delete Deck</button>
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--danger" data-confirm>Delete deck</button>
         </div>
       </div>
-    `;
+    `);
 
-    document.body.appendChild(backdrop);
-    this.modalEl = backdrop;
     const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
     const confirmBtn = backdrop.querySelector("[data-confirm]") as HTMLButtonElement;
-
-    backdrop.querySelectorAll("[data-close]").forEach((btn) =>
-      btn.addEventListener("click", () => this.closeModal()),
-    );
+    (backdrop.querySelector(".dm-ui-modal-footer [data-close]") as HTMLButtonElement).focus();
 
     const runDelete = async () => {
       confirmBtn.disabled = true;
-      confirmBtn.textContent = "Deleting...";
-      errEl.style.display = "none";
+      confirmBtn.textContent = "Deleting…";
+      errEl.hidden = true;
 
       try {
         await deleteDeck(deck.slug);
         this.closeModal();
-        this.opts.onNotify(`Deleted "${deck.title}"`, "info");
+        this.opts.onNotify(`Deleted “${deck.title}”`, "info");
         await this.refresh();
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -618,9 +819,9 @@ export class DashboardView {
           }
         }
         errEl.textContent = err instanceof Error ? err.message : "Failed to delete deck";
-        errEl.style.display = "block";
+        errEl.hidden = false;
         confirmBtn.disabled = false;
-        confirmBtn.textContent = "Delete Deck";
+        confirmBtn.textContent = "Delete deck";
       }
     };
 

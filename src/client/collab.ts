@@ -22,6 +22,8 @@ import {
   setActiveCollabSessionId,
   updateCollaboratorRole,
 } from "./api.js";
+import { icon } from "./ui/icons.js";
+import { enhanceModal } from "./ui/modal.js";
 
 export interface CollabCallbacks {
   onPresence?: (users: PresenceUser[]) => void;
@@ -303,61 +305,56 @@ export function openCollaboratorsModal(params: {
   backdrop.className = "dm-ui-modal-backdrop";
 
   backdrop.innerHTML = `
-    <div class="dm-ui-modal dm-ui-modal--lg" style="width:min(760px,100%)">
+    <div class="dm-ui-modal dm-ui-modal--md">
       <div class="dm-ui-modal-header">
-        <div>
-          <h3 class="dm-ui-modal-title">Collaborators &amp; Email Invites</h3>
-          <div class="dm-ui-hint" style="font-size:11.5px;margin-top:2px">${escapeHtml(deckTitle)}</div>
-        </div>
-        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+        <h3 class="dm-ui-modal-title">Invite people<span>${escapeHtml(deckTitle)}</span></h3>
+        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>
       </div>
-      <div class="dm-ui-modal-body" style="display:flex;flex-direction:column;gap:16px">
-        <form data-invite-form class="dm-ui-section-card" style="margin:0">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-            <div class="dm-ui-section-title" style="margin:0">Invite Person to Collaborate</div>
-            <div style="display:inline-flex;align-items:center;gap:4px">
-              <span class="dm-ui-hint" style="font-size:11px;margin-right:4px">Email language:</span>
-              <button type="button" class="dm-ui-btn dm-ui-btn--xs is-active" data-locale="en">English</button>
-              <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-locale="de">Deutsch</button>
+      <div class="dm-ui-modal-body">
+        <form data-invite-form>
+          <div class="dm-ui-field-row dm-ui-field-row--wide">
+            <div class="dm-ui-field">
+              <label class="dm-ui-label" for="dm-ui-invite-email">Email</label>
+              <input class="dm-ui-input" id="dm-ui-invite-email" name="email" type="email" placeholder="name@company.com" autocomplete="off" required />
             </div>
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 180px;gap:10px;margin-bottom:10px">
-            <div>
-              <label class="dm-ui-label" style="margin-bottom:4px">Email Address</label>
-              <input class="dm-ui-input" name="email" type="email" placeholder="colleague@company.com" required />
-            </div>
-            <div>
-              <label class="dm-ui-label" style="margin-bottom:4px">Role</label>
-              <select class="dm-ui-select" name="role">
-                <option value="editor">Editor (Co-edit &amp; Pins)</option>
-                <option value="reviewer">Reviewer (View &amp; Pins)</option>
+            <div class="dm-ui-field">
+              <label class="dm-ui-label" for="dm-ui-invite-role">Role</label>
+              <select class="dm-ui-select" id="dm-ui-invite-role" name="role">
+                <option value="editor">Editor · edit and comment</option>
+                <option value="reviewer">Reviewer · view and comment</option>
               </select>
             </div>
           </div>
 
-          <div class="dm-ui-field" style="margin-bottom:12px">
-            <label class="dm-ui-label">Personal Note (optional)</label>
-            <input class="dm-ui-input" name="message" type="text" placeholder="Hey, let's polish the slides together before the talk!" />
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-invite-message">Personal note <span class="dm-ui-label-opt">Optional</span></label>
+            <input class="dm-ui-input" id="dm-ui-invite-message" name="message" type="text" placeholder="Could you look over slide 4 before Thursday?" />
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <span class="dm-ui-hint" style="font-size:11.5px" data-mail-status>Checking mail transport...</span>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-toggle-preview>Preview Email (EN / DE)</button>
-              <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-create-link>Create Magic Link Only</button>
-              <button type="submit" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-send-invite>Send Invite</button>
+          <div class="dm-ui-invite-bar">
+            <div class="dm-ui-invite-lang">
+              <span class="dm-ui-hint">Email language</span>
+              <div class="dm-ui-seg" role="group" aria-label="Email language">
+                <button type="button" class="dm-ui-seg-item is-active" data-locale="en">English</button>
+                <button type="button" class="dm-ui-seg-item" data-locale="de">Deutsch</button>
+              </div>
+            </div>
+            <div class="dm-ui-invite-buttons">
+              <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-toggle-preview>Preview email</button>
+              <button type="button" class="dm-ui-btn" data-create-link>Create link only</button>
+              <button type="submit" class="dm-ui-btn dm-ui-btn--primary" data-send-invite>Send invite</button>
             </div>
           </div>
+          <p class="dm-ui-hint dm-ui-invite-status" data-mail-status>Checking email setup…</p>
 
-          <div data-created-link style="display:none;margin-top:12px"></div>
-          <div data-preview-box style="display:none;margin-top:12px"></div>
+          <div class="dm-ui-banner-gap" data-created-link style="display:none"></div>
+          <div class="dm-ui-banner-gap" data-preview-box style="display:none"></div>
         </form>
 
-        <div>
-          <div class="dm-ui-section-title" style="margin-bottom:8px">Active Invites &amp; Collaborators</div>
+        <div class="dm-ui-section">
+          <h4 class="dm-ui-section-title">People with access</h4>
           <div data-collab-list class="dm-ui-comment-list">
-            <div class="dm-ui-hint">Loading collaborators...</div>
+            <p class="dm-ui-hint">Loading…</p>
           </div>
         </div>
       </div>
@@ -375,6 +372,7 @@ export function openCollaboratorsModal(params: {
   const previewBoxEl = form.querySelector("[data-preview-box]") as HTMLElement;
   const sendBtn = form.querySelector("[data-send-invite]") as HTMLButtonElement;
   const linkOnlyBtn = form.querySelector("[data-create-link]") as HTMLButtonElement;
+  const previewBtn = form.querySelector("[data-toggle-preview]") as HTMLButtonElement;
   const listEl = backdrop.querySelector("[data-collab-list]") as HTMLElement;
 
   let locale: InviteLocale = "en";
@@ -382,26 +380,20 @@ export function openCollaboratorsModal(params: {
   let mailStatus: MailStatus = { configured: false, provider: "none", from: "" };
   let collaborators: PublicCollaborator[] = [];
 
-  const close = () => {
-    window.removeEventListener("keydown", onEsc);
-    backdrop.remove();
-  };
-  const onEsc = (e: KeyboardEvent) => {
-    if (e.key === "Escape") close();
-  };
-  window.addEventListener("keydown", onEsc);
-  backdrop.querySelector("[data-close]")?.addEventListener("click", close);
-  backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop) close();
-  });
+  const close = () => backdrop.remove();
+  enhanceModal(backdrop, close);
 
   const renderMailStatusLabel = () => {
     if (mailStatus.configured) {
-      mailStatusEl.textContent = `Mail ready via ${mailStatus.provider.toUpperCase()} (${mailStatus.from})`;
-      sendBtn.textContent = locale === "de" ? "Einladung per Mail senden" : "Send Email Invite";
+      mailStatusEl.textContent = `Invites are emailed from ${mailStatus.from} via ${mailStatus.provider.toUpperCase()}.`;
+      sendBtn.textContent = "Send invite";
+      linkOnlyBtn.hidden = false;
     } else {
-      mailStatusEl.textContent = "SMTP/Resend not configured — invites generate a copyable Magic Link.";
-      sendBtn.textContent = "Create Magic Link";
+      // Without a mail transport both buttons would do the same thing.
+      mailStatusEl.textContent =
+        "Email isn’t set up on this server, so an invite gives you a personal link to share yourself.";
+      sendBtn.textContent = "Create invite link";
+      linkOnlyBtn.hidden = true;
     }
   };
 
@@ -416,9 +408,7 @@ export function openCollaboratorsModal(params: {
       });
       previewBoxEl.style.display = "block";
       previewBoxEl.innerHTML = `
-        <div class="dm-ui-info-banner" style="margin-bottom:8px;font-size:12px">
-          <b>Subject (${locale.toUpperCase()}):</b> ${escapeHtml(prev.subject)}
-        </div>
+        <div class="dm-ui-mail-subject"><span>Subject</span>${escapeHtml(prev.subject)}</div>
         <iframe class="dm-ui-mail-preview-frame" sandbox="" title="Invitation email preview"></iframe>
       `;
       const iframe = previewBoxEl.querySelector("iframe") as HTMLIFrameElement;
@@ -434,9 +424,10 @@ export function openCollaboratorsModal(params: {
   form.querySelectorAll<HTMLButtonElement>("[data-locale]").forEach((btn) => {
     btn.addEventListener("click", () => {
       locale = btn.dataset.locale as InviteLocale;
-      form.querySelectorAll<HTMLButtonElement>("[data-locale]").forEach((b) =>
-        b.classList.toggle("is-active", b.dataset.locale === locale),
-      );
+      form.querySelectorAll<HTMLButtonElement>("[data-locale]").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.locale === locale);
+        b.setAttribute("aria-pressed", String(b.dataset.locale === locale));
+      });
       renderMailStatusLabel();
       void refreshEmailPreview();
     });
@@ -447,8 +438,10 @@ export function openCollaboratorsModal(params: {
     if (previewOpen) void refreshEmailPreview();
   });
 
-  form.querySelector("[data-toggle-preview]")?.addEventListener("click", () => {
+  previewBtn.addEventListener("click", () => {
     previewOpen = !previewOpen;
+    previewBtn.textContent = previewOpen ? "Hide preview" : "Preview email";
+    previewBtn.setAttribute("aria-expanded", String(previewOpen));
     if (!previewOpen) {
       previewBoxEl.style.display = "none";
     } else {
@@ -458,7 +451,7 @@ export function openCollaboratorsModal(params: {
 
   const renderCollaborators = () => {
     if (collaborators.length === 0) {
-      listEl.innerHTML = `<div class="dm-ui-hint" style="padding:12px 0">No collaborators invited yet. Enter an email above to invite co-editors or reviewers.</div>`;
+      listEl.innerHTML = `<p class="dm-ui-hint">Nobody has been invited yet. Editors can change slides; reviewers can only view and comment.</p>`;
       return;
     }
 
@@ -469,32 +462,28 @@ export function openCollaboratorsModal(params: {
       const row = document.createElement("div");
       row.className = "dm-ui-collab-row";
       row.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
-          <span class="dm-ui-avatar" style="background:${escapeHtml(c.color)}">${escapeHtml(getInitials(c.name || c.email))}</span>
-          <div style="min-width:0">
-            <div style="font-size:13px;font-weight:700;color:var(--dm-ui-text-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-              ${escapeHtml(c.name || c.email)} <span class="dm-ui-hint" style="font-weight:400">(${escapeHtml(c.email)})</span>
-            </div>
-            <div class="dm-ui-hint" style="font-size:11.5px">
-              ${
-                online
-                  ? `<span style="color:var(--dm-ui-saved-text);font-weight:600">● Online${
-                      slideNum ? ` on Slide ${slideNum}` : ""
-                    }${online.mode === "editing" ? " (editing)" : ""}</span>`
-                  : c.acceptedAt
-                    ? `Joined · ${escapeHtml(formatRelativeTime(c.acceptedAt))}`
-                    : `Pending invite (${c.locale.toUpperCase()}) · ${escapeHtml(formatRelativeTime(c.createdAt))}`
-              }
-            </div>
+        <span class="dm-ui-avatar" style="background:${escapeHtml(c.color)}">${escapeHtml(getInitials(c.name || c.email))}</span>
+        <div class="dm-ui-collab-who">
+          <div class="dm-ui-collab-name">
+            ${escapeHtml(c.name || c.email)}${c.name ? `<span>${escapeHtml(c.email)}</span>` : ""}
+          </div>
+          <div class="dm-ui-collab-state${online ? " is-online" : ""}">
+            ${
+              online
+                ? `Online${slideNum ? ` on slide ${slideNum}` : ""}${online.mode === "editing" ? ", editing" : ""}`
+                : c.acceptedAt
+                  ? `Joined ${escapeHtml(formatRelativeTime(c.acceptedAt))}`
+                  : `Invite pending · sent ${escapeHtml(formatRelativeTime(c.createdAt))}`
+            }
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex:none">
-          <select class="dm-ui-select" style="width:110px;padding:4px 8px;font-size:12px" data-role-select="${escapeHtml(c.id)}">
+        <div class="dm-ui-collab-actions">
+          <select class="dm-ui-select" aria-label="Role for ${escapeHtml(c.email)}" data-role-select="${escapeHtml(c.id)}">
             <option value="editor" ${c.role === "editor" ? "selected" : ""}>Editor</option>
             <option value="reviewer" ${c.role === "reviewer" ? "selected" : ""}>Reviewer</option>
           </select>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-resend="${escapeHtml(c.id)}" title="New magic link / resend email">New Link</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--danger" data-revoke="${escapeHtml(c.id)}">Revoke</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-resend="${escapeHtml(c.id)}" title="Creates a fresh personal link and emails it if email is set up">New link</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost dm-ui-btn--danger" data-revoke="${escapeHtml(c.id)}">Remove</button>
         </div>
       `;
 
@@ -503,7 +492,7 @@ export function openCollaboratorsModal(params: {
         try {
           await updateCollaboratorRole(slug, c.id, rSel.value as CollaboratorRole);
           c.role = rSel.value as CollaboratorRole;
-          onNotify(`Updated role for ${c.email} to ${c.role}`, "success");
+          onNotify(`${c.email} is now ${c.role === "editor" ? "an editor" : "a reviewer"}`, "success");
         } catch (err) {
           rSel.value = c.role;
           onNotify(err instanceof Error ? err.message : "Failed to update role", "error");
@@ -528,9 +517,9 @@ export function openCollaboratorsModal(params: {
           await revokeCollaborator(slug, c.id);
           collaborators = collaborators.filter((x) => x.id !== c.id);
           renderCollaborators();
-          onNotify(`Revoked access for ${c.email}`, "info");
+          onNotify(`Removed access for ${c.email}`, "info");
         } catch (err) {
-          onNotify(err instanceof Error ? err.message : "Failed to revoke invite", "error");
+          onNotify(err instanceof Error ? err.message : "Failed to remove access", "error");
         }
       });
 
@@ -541,19 +530,19 @@ export function openCollaboratorsModal(params: {
   const showInviteResultBanner = (inviteUrl: string, emailSent: boolean, mailError?: string) => {
     createdLinkEl.style.display = "block";
     createdLinkEl.innerHTML = `
-      <div class="${mailError ? "dm-ui-warn-banner" : "dm-ui-info-banner"}" style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-weight:700">
+      <div class="${mailError ? "dm-ui-warn-banner" : "dm-ui-info-banner"}">
+        <div class="dm-ui-banner-title">
           ${
             emailSent
-              ? "Invitation email sent! Personal Magic Link:"
+              ? "Invite sent. This is their personal link:"
               : mailError
-                ? `Email dispatch failed (${escapeHtml(mailError)}) — copy Magic Link below:`
-                : "Personal Magic Link ready (copy & share directly):"
+                ? `The email couldn’t be sent (${escapeHtml(mailError)}). Share this link instead:`
+                : "Personal link created. Share it directly:"
           }
         </div>
-        <div style="display:flex;gap:6px">
-          <input class="dm-ui-input dm-ui-mono" style="font-size:11.5px" type="text" readonly value="${escapeHtml(inviteUrl)}" data-invite-url-out />
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-copy-invite-url>Copy</button>
+        <div class="dm-ui-inline-field">
+          <input class="dm-ui-input dm-ui-mono" type="text" aria-label="Invite link" readonly value="${escapeHtml(inviteUrl)}" data-invite-url-out />
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-copy-invite-url>${icon("copy", 14)}Copy</button>
         </div>
       </div>
     `;
@@ -561,12 +550,12 @@ export function openCollaboratorsModal(params: {
     copyBtn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(inviteUrl);
-        onNotify("Magic invite link copied", "success");
+        onNotify("Invite link copied", "success");
       } catch {
         const inp = createdLinkEl.querySelector("[data-invite-url-out]") as HTMLInputElement;
         inp.select();
         document.execCommand("copy");
-        onNotify("Magic invite link copied", "success");
+        onNotify("Invite link copied", "success");
       }
     });
   };
@@ -586,8 +575,8 @@ export function openCollaboratorsModal(params: {
       showInviteResultBanner(res.inviteUrl, res.emailSent, res.mailError);
       onNotify(
         res.emailSent
-          ? `Invitation email sent to ${res.collaborator.email}`
-          : `Magic invite created for ${res.collaborator.email}`,
+          ? `Invite sent to ${res.collaborator.email}`
+          : `Invite link created for ${res.collaborator.email}`,
         "success",
       );
       await load();
@@ -622,7 +611,7 @@ export function openCollaboratorsModal(params: {
   };
 
   void load();
-  requestAnimationFrame(() => emailInput.focus());
+  emailInput.focus();
   return close;
 }
 
@@ -636,57 +625,60 @@ export async function openInviteAcceptModal(params: {
   backdrop.className = "dm-ui-modal-backdrop";
 
   backdrop.innerHTML = `
-    <div class="dm-ui-modal" style="width:min(460px,100%)">
+    <div class="dm-ui-modal dm-ui-modal--sm">
       <div class="dm-ui-modal-header">
-        <h3 class="dm-ui-modal-title">DeckMaster Invitation</h3>
+        <h3 class="dm-ui-modal-title">Invitation</h3>
       </div>
       <div class="dm-ui-modal-body" data-body>
-        <div class="dm-ui-hint">Validating personal invitation...</div>
+        <p class="dm-ui-hint">Checking your invitation…</p>
       </div>
     </div>
   `;
   document.body.appendChild(backdrop);
+  // The invitation has to be answered, so nothing dismisses this dialog.
+  enhanceModal(backdrop, () => {}, { dismissOnBackdrop: false });
 
   try {
     const info = await previewInviteToken(slug, token);
+    // This dialog speaks the language the invitation was sent in.
     const isDe = info.locale === "de";
     const isEditor = info.role === "editor";
     const bodyEl = backdrop.querySelector("[data-body]") as HTMLElement;
+    const titleEl = backdrop.querySelector(".dm-ui-modal-title") as HTMLElement;
+    titleEl.textContent = isDe ? "Einladung" : "Invitation";
 
     bodyEl.innerHTML = `
-      <p class="dm-ui-hint" style="margin-top:0;font-size:13.5px;color:var(--dm-ui-text)">
+      <p class="dm-ui-modal-text">
         ${
           isDe
-            ? `<b>${escapeHtml(info.invitedBy)}</b> hat dich eingeladen (${
-                isEditor ? "<b>Editor</b> — live bearbeiten" : "<b>Reviewer</b> — ansehen &amp; Pins setzen"
-              }):`
+            ? `<b>${escapeHtml(info.invitedBy)}</b> hat dich als ${
+                isEditor ? "<b>Editor</b> eingeladen. Du kannst Folien bearbeiten und kommentieren." : "<b>Reviewer</b> eingeladen. Du kannst Folien ansehen und kommentieren."
+              }`
             : `<b>${escapeHtml(info.invitedBy)}</b> invited you as ${
-                isEditor ? "<b>Editor</b> (live co-editing)" : "<b>Reviewer</b> (view &amp; comment pins)"
-              }:`
+                isEditor ? "an <b>editor</b>. You can edit slides and comment." : "a <b>reviewer</b>. You can view slides and comment."
+              }`
         }
       </p>
-      <div class="dm-ui-section-card" style="margin-bottom:14px">
-        <div style="font-size:15px;font-weight:700;color:var(--dm-ui-text-strong)">${escapeHtml(info.deckTitle)}</div>
-        <div class="dm-ui-hint" style="margin-top:3px">${info.slideCount} slides · ${escapeHtml(info.email)}</div>
+      <div class="dm-ui-invite-deck">
+        <div class="dm-ui-invite-deck-title">${escapeHtml(info.deckTitle)}</div>
+        <div class="dm-ui-hint">${info.slideCount} ${isDe ? "Folien" : "slides"} · ${escapeHtml(info.email)}</div>
       </div>
       <form data-accept-form>
-        <div class="dm-ui-field" style="margin-bottom:14px">
-          <label class="dm-ui-label">${isDe ? "Dein Anzeigename im Studio" : "Your Display Name"}</label>
-          <input class="dm-ui-input" name="name" type="text" value="${escapeHtml(info.name)}" required maxlength="120" />
+        <div class="dm-ui-field">
+          <label class="dm-ui-label" for="dm-ui-accept-name">${isDe ? "Dein Anzeigename" : "Your display name"}</label>
+          <input class="dm-ui-input" id="dm-ui-accept-name" name="name" type="text" value="${escapeHtml(info.name)}" required maxlength="120" />
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px">
-          <button type="submit" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-accept-btn>
-            ${
-              isDe
-                ? isEditor
-                  ? "Annehmen &amp; Studio öffnen →"
-                  : "Annehmen &amp; Präsentation öffnen →"
-                : isEditor
-                  ? "Accept &amp; Open Studio →"
-                  : "Accept &amp; View Presentation →"
-            }
-          </button>
-        </div>
+        <button type="submit" class="dm-ui-btn dm-ui-btn--primary dm-ui-btn--block dm-ui-banner-gap" data-accept-btn>
+          ${
+            isDe
+              ? isEditor
+                ? "Annehmen und Editor öffnen"
+                : "Annehmen und Präsentation öffnen"
+              : isEditor
+                ? "Accept and open the editor"
+                : "Accept and open the deck"
+          }
+        </button>
       </form>
     `;
 
@@ -713,15 +705,15 @@ export async function openInviteAcceptModal(params: {
   } catch (err) {
     const bodyEl = backdrop.querySelector("[data-body]") as HTMLElement;
     bodyEl.innerHTML = `
-      <div class="dm-ui-error-banner" style="margin-bottom:14px">${escapeHtml(
+      <div class="dm-ui-error-banner">${escapeHtml(
         err instanceof Error ? err.message : "Invite link is invalid or expired.",
       )}</div>
-      <div style="display:flex;justify-content:flex-end">
-        <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-dismiss>Continue</button>
-      </div>
+      <button type="button" class="dm-ui-btn dm-ui-btn--block dm-ui-banner-gap" data-dismiss>Continue without the invite</button>
     `;
+    const dismissBtn = bodyEl.querySelector("[data-dismiss]") as HTMLButtonElement;
+    dismissBtn.focus();
     return await new Promise<{ accepted: boolean }>((resolve) => {
-      bodyEl.querySelector("[data-dismiss]")?.addEventListener("click", () => {
+      dismissBtn.addEventListener("click", () => {
         backdrop.remove();
         resolve({ accepted: false });
       });

@@ -1,7 +1,8 @@
-import { escapeHtml } from "../shared/utils.js";
 import { AuthStatus, getAuthStatus, login } from "./api.js";
 import { openInviteAcceptModal } from "./collab.js";
 import { initUiTheme } from "./ui-theme.js";
+import { icon, type IconName } from "./ui/icons.js";
+import { enhanceModal } from "./ui/modal.js";
 import { DashboardView } from "./views/dashboard.js";
 import { PlayerView } from "./views/player.js";
 
@@ -11,20 +12,32 @@ const appRoot = document.getElementById("app") as HTMLElement;
 
 const toastStack = document.createElement("div");
 toastStack.className = "dm-ui-toast-stack";
+toastStack.setAttribute("role", "status");
+toastStack.setAttribute("aria-live", "polite");
 document.body.appendChild(toastStack);
+
+const TOAST_ICONS: Record<"info" | "success" | "error", IconName> = {
+  info: "info",
+  success: "check",
+  error: "alert",
+};
 
 function showToast(msg: string, kind: "info" | "success" | "error" = "info"): void {
   const toast = document.createElement("div");
   toast.className = `dm-ui-toast dm-ui-toast--${kind}`;
-  toast.textContent = msg;
+  toast.innerHTML = icon(TOAST_ICONS[kind]);
+  const text = document.createElement("span");
+  text.textContent = msg;
+  toast.appendChild(text);
   toastStack.appendChild(toast);
 
-  window.setTimeout(() => {
-    toast.style.transition = "opacity 0.2s ease, transform 0.2s ease";
-    toast.style.opacity = "0";
-    toast.style.transform = "translateY(4px)";
-    window.setTimeout(() => toast.remove(), 220);
-  }, 3200);
+  window.setTimeout(
+    () => {
+      toast.classList.add("is-leaving");
+      window.setTimeout(() => toast.remove(), 220);
+    },
+    kind === "error" ? 5200 : 3200,
+  );
 }
 
 let cachedAuth: AuthStatus | null = null;
@@ -57,37 +70,39 @@ function openLoginModal(): Promise<boolean> {
 
     const feedbackBanner = !auth.authConfigured
       ? auth.allowInsecureDev
-        ? `<div class="dm-ui-info-banner" style="margin-bottom:14px">
-             <b>Authentication is not configured</b> (<code class="dm-ui-mono">DECKMASTER_PASSWORD</code> is unset). Local insecure dev mode is active, so editing is enabled without signing in.
+        ? `<div class="dm-ui-info-banner">
+             No admin password is set (<code class="dm-ui-mono">DECKMASTER_ADMIN_PASSWORD</code>). Local dev mode is on, so you can edit without signing in.
            </div>`
-        : `<div class="dm-ui-warn-banner" style="margin-bottom:14px">
-             <b>Authentication is not configured on the server.</b> Set the <code class="dm-ui-mono">DECKMASTER_PASSWORD</code> environment variable (or enable dev mode) before signing in.
+        : `<div class="dm-ui-warn-banner">
+             The server has no admin password. Set <code class="dm-ui-mono">DECKMASTER_ADMIN_PASSWORD</code> (or enable dev mode) before signing in.
            </div>`
       : "";
 
     backdrop.innerHTML = `
-      <div class="dm-ui-modal" style="width:min(420px,100%)">
+      <div class="dm-ui-modal dm-ui-modal--sm">
         <div class="dm-ui-modal-header">
-          <h3 class="dm-ui-modal-title">Sign In to DeckMaster</h3>
-          <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
+          <h3 class="dm-ui-modal-title">Sign in</h3>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>
         </div>
         <form class="dm-ui-modal-body" data-form>
           ${feedbackBanner}
-          <div class="dm-ui-field" style="margin-bottom:0">
-            <label class="dm-ui-label">Studio Password</label>
-            <input class="dm-ui-input" name="password" type="password" autocomplete="current-password" placeholder="Enter password" ${
-              !auth.authConfigured ? "disabled" : "required"
-            } />
-          </div>
-          <div class="dm-ui-error-banner" style="display:none;margin-top:12px" data-err></div>
+          ${
+            auth.authConfigured
+              ? `<div class="dm-ui-field">
+                   <label class="dm-ui-label" for="dm-ui-login-password">Admin password</label>
+                   <input class="dm-ui-input" id="dm-ui-login-password" name="password" type="password" autocomplete="current-password" required />
+                 </div>`
+              : ""
+          }
+          <div class="dm-ui-error-banner dm-ui-banner-gap" role="alert" hidden data-err></div>
         </form>
         <div class="dm-ui-modal-footer">
-          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-close>${
+          <button type="button" class="dm-ui-btn" data-dismiss>${
             auth.authConfigured ? "Cancel" : "Close"
           }</button>
           ${
             auth.authConfigured
-              ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-submit>Sign In</button>`
+              ? `<button type="button" class="dm-ui-btn dm-ui-btn--primary" data-submit>Sign in</button>`
               : ""
           }
         </div>
@@ -96,7 +111,7 @@ function openLoginModal(): Promise<boolean> {
 
     document.body.appendChild(backdrop);
 
-    const passwordInput = backdrop.querySelector("input[name='password']") as HTMLInputElement;
+    const passwordInput = backdrop.querySelector<HTMLInputElement>("input[name='password']");
     const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
     const submitBtn = backdrop.querySelector("[data-submit]") as HTMLButtonElement | null;
     const form = backdrop.querySelector("[data-form]") as HTMLFormElement;
@@ -106,29 +121,28 @@ function openLoginModal(): Promise<boolean> {
       resolve(result);
     };
 
-    backdrop.querySelectorAll("[data-close]").forEach((btn) =>
-      btn.addEventListener("click", () => close(auth.allowInsecureDev && !auth.authConfigured)),
-    );
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) close(false);
-    });
+    // With no password configured there is nothing to sign in to: dev mode
+    // already grants edit access, so dismissing counts as success there.
+    const dismissResult = auth.allowInsecureDev && !auth.authConfigured;
+    backdrop
+      .querySelectorAll("[data-dismiss]")
+      .forEach((btn) => btn.addEventListener("click", () => close(dismissResult)));
+    enhanceModal(backdrop, () => close(dismissResult));
 
-    if (auth.authConfigured) {
-      requestAnimationFrame(() => passwordInput.focus());
-    }
+    passwordInput?.focus();
 
     const submit = async () => {
-      if (!auth.authConfigured) return;
+      if (!auth.authConfigured || !passwordInput) return;
       const password = passwordInput.value;
       if (!password) {
         passwordInput.focus();
         return;
       }
 
-      errEl.style.display = "none";
+      errEl.hidden = true;
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = "Signing in...";
+        submitBtn.textContent = "Signing in…";
       }
 
       try {
@@ -137,13 +151,11 @@ function openLoginModal(): Promise<boolean> {
         showToast("Signed in", "success");
         close(true);
       } catch (err) {
-        errEl.innerHTML = escapeHtml(
-          err instanceof Error ? err.message : "Authentication failed",
-        );
-        errEl.style.display = "block";
+        errEl.textContent = err instanceof Error ? err.message : "Authentication failed";
+        errEl.hidden = false;
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = "Sign In";
+          submitBtn.textContent = "Sign in";
         }
         passwordInput.select();
       }

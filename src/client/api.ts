@@ -236,6 +236,16 @@ export function updateDeck(
   );
 }
 
+export function duplicateDeck(
+  slug: string,
+  input: { slug: string; title?: string; subtitle?: string },
+): Promise<FullDeckPayload> {
+  return requestJson<FullDeckPayload>(`/api/decks/${encodeURIComponent(slug)}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function deleteDeck(slug: string): Promise<{ ok: true }> {
   return requestJson<{ ok: true }>(`/api/decks/${encodeURIComponent(slug)}`, {
     method: "DELETE",

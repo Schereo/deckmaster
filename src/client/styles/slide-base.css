@@ -51,6 +51,15 @@ body.dm-stacked {
   font-family: var(--dm-font);
 }
 
+/* The app mounts into #app. Without a real width there, the stage's
+   percentage width resolves to zero and every frame collapses. */
+body.dm-stacked > #app {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 body.dm-stacked .dm-stage,
 body.dm-stacked .stage {
   position: static;
@@ -908,6 +917,11 @@ body.dm-deck .dm-slide.active [data-motion="shimmer"]::after {
   [class*="dm-ui-"],
   .dm-notes {
     display: none !important;
+  }
+
+  body.dm-stacked > #app {
+    display: block !important;
+    width: auto !important;
   }
 
   body.dm-stacked .dm-stage,
