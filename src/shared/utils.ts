@@ -218,7 +218,7 @@ body.deck .slide[data-transition="none"].active { transform: none !important; tr
 @keyframes dmMotionFloat { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -10px, 0); } }
 @keyframes dmMotionFloatSlow { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -6px, 0); } }
 @keyframes dmMotionTiltFloat { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); } 50% { transform: translate3d(0, -8px, 0) rotate(-0.7deg); } }
-@keyframes dmMotionPulseGlow { 0%, 100% { opacity: 0.86; filter: brightness(1); } 50% { opacity: 1; filter: brightness(1.18) drop-shadow(0 0 22px color-mix(in srgb, var(--dm-accent) 45%, transparent)); } }
+@keyframes dmMotionPulseGlow { 0%, 100% { opacity: 0.78; transform: scale(1); } 50% { opacity: 1; transform: scale(1.045); } }
 @keyframes dmMotionBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
 @keyframes dmMotionShimmer { 0%, 60% { transform: translateX(-140%) skewX(-18deg); opacity: 0; } 72% { opacity: 0.55; } 100% { transform: translateX(260%) skewX(-18deg); opacity: 0; } }
 @keyframes dmMotionFlow { from { stroke-dashoffset: 44; } to { stroke-dashoffset: 0; } }

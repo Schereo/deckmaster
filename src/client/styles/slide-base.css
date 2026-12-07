@@ -729,8 +729,8 @@ body.dm-deck .dm-slide[data-transition="none"].active {
   50% { transform: translate3d(0, -8px, 0) rotate(-0.7deg); }
 }
 @keyframes dmMotionPulseGlow {
-  0%, 100% { opacity: 0.86; filter: brightness(1); }
-  50% { opacity: 1; filter: brightness(1.18) drop-shadow(0 0 22px color-mix(in srgb, var(--dm-accent) 45%, transparent)); }
+  0%, 100% { opacity: 0.78; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.045); }
 }
 @keyframes dmMotionBreathe {
   0%, 100% { transform: scale(1); }
