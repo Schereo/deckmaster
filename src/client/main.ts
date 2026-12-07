@@ -230,6 +230,7 @@ async function renderRoute(): Promise<void> {
   const token = searchParams.get("token") || undefined;
   const stacked = searchParams.has("all");
   const print = searchParams.has("print");
+  const shareVariant = searchParams.get("variant") === "share";
   const startInEdit = searchParams.get("edit") === "1" || searchParams.has("edit");
 
   activeView = new PlayerView(appRoot, {
@@ -237,6 +238,7 @@ async function renderRoute(): Promise<void> {
     token,
     stacked,
     print,
+    shareVariant,
     startInEdit,
     getAuthStatus: fetchAuthStatus,
     onRequireAuth: openLoginModal,

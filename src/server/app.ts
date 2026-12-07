@@ -10,6 +10,7 @@ import {
   type DeckAccessRole,
   type DeckManifest,
   type InlineComment,
+  AssetFilenameSchema,
   CollaboratorRoleSchema,
   CommentStylesSchema,
   DeckBrandSchema,
@@ -18,6 +19,13 @@ import {
   SlideIdSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
+import {
+  hasShareMarkers,
+  isBlankSlideHtml,
+  redactSlideHtml,
+  shareVariantAssets,
+  toShareVariant,
+} from "../shared/share-variant.js";
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, type DeckAccessResult, createAuthService } from "./auth.js";
 import { CollabHub } from "./collab.js";
@@ -435,6 +443,14 @@ export function manifestForRole<T extends DeckManifest | null | undefined>(
 }
 
 /**
+ * Anonymous viewers (share link, public deck) always get the share version.
+ * Signed-in users and collaborators ask for it with `?variant=share`.
+ */
+function wantsShareVariant(c: Context, role: DeckAccessResult["role"]): boolean {
+  return role === "viewer" || c.req.query("variant") === "share";
+}
+
+/**
  * Builds the configured Hono application for Decktron's REST API, MCP
  * endpoint, collaboration SSE/invites, binary assets, and SPA client delivery.
  */
@@ -691,13 +707,20 @@ export function createApp(options: CreateAppOptions): Hono {
     const visible = await store.listDecks({
       filter: (manifest) => manifest.visibility === "public" || grantRoleBySlug.has(manifest.slug),
     });
-    const visibleDecks = visible.map((deck) => ({
-      ...deck,
-      shareToken: undefined,
-      // Tags are the admin's own filing system, not part of the deck.
-      tags: [],
-      accessRole: grantRoleBySlug.get(deck.slug) ?? ("viewer" as const),
-    }));
+    const visibleDecks = visible.map((deck) => {
+      const role = grantRoleBySlug.get(deck.slug);
+      return {
+        ...deck,
+        shareToken: undefined,
+        // Tags are the admin's own filing system, not part of the deck.
+        tags: [],
+        // Anonymous viewers only ever see the share version, previews included.
+        author: role ? deck.author : "",
+        firstSlideHtml:
+          role || deck.firstSlideHtml === undefined ? deck.firstSlideHtml : redactSlideHtml(deck.firstSlideHtml),
+        accessRole: role ?? ("viewer" as const),
+      };
+    });
     return c.json({ decks: visibleDecks });
   });
 
@@ -731,6 +754,11 @@ export function createApp(options: CreateAppOptions): Hono {
     const access = await auth.resolveDeckAccess(deck.manifest.slug, deck.manifest, c, store);
     if (!access.allowed || access.role === "none") {
       return c.json({ error: "Unauthorized" }, 401);
+    }
+    if (wantsShareVariant(c, access.role)) {
+      // Read-only: the share version must never be loaded into the editor and saved back.
+      const shared = toShareVariant(deck);
+      return c.json({ ...shared, manifest: manifestForRole(shared.manifest, "viewer"), accessRole: "viewer" as const });
     }
     if (access.role !== "admin") {
       return c.json({
@@ -1185,6 +1213,13 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!slide) {
       return c.json({ error: "Slide not found" }, 404);
     }
+    if (wantsShareVariant(c, access.role)) {
+      const html = redactSlideHtml(slide.html);
+      if (isBlankSlideHtml(html)) {
+        return c.json({ error: "Slide not found" }, 404);
+      }
+      return c.json({ ...slide, html, notes: "" });
+    }
     return c.json(slide);
   });
 
@@ -1242,7 +1277,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
-    const comments = (await store.listComments(slug)) ?? [];
+    const comments = wantsShareVariant(c, access.role) ? [] : ((await store.listComments(slug)) ?? []);
     if (c.req.query("format") === "markdown") {
       return c.text(formatCommentsAsMarkdown(slug, comments, manifest.slides), 200, {
         "Content-Type": "text/markdown; charset=utf-8",
@@ -1429,6 +1464,16 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
+    // In a deck that marks private content, viewers get only what the share
+    // version shows: an original screenshot behind a blurred copy, or an asset
+    // no slide uses, could otherwise be fetched by anyone who guesses its
+    // name. Invalid names fall through to openAsset, which rejects them.
+    if (access.role === "viewer" && AssetFilenameSchema.safeParse(filename).success) {
+      const deck = await store.getFullDeck(slug);
+      if (deck && deck.slides.some((slide) => hasShareMarkers(slide.html)) && !shareVariantAssets(deck).has(filename)) {
+        return c.json({ error: "Asset not found" }, 404);
+      }
+    }
     // Streamed from disk: memory per request stays at one read buffer, also
     // for a one-byte range of a large video.
     const asset = await store.openAsset(slug, filename);
@@ -1499,9 +1544,12 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
+    const variant = wantsShareVariant(c, access.role) ? "share" : "full";
+    // Anonymous viewers always get the share version; the file name only says so when it was asked for.
+    const filename = c.req.query("variant") === "share" ? `${slug}-share.html` : `${slug}.html`;
     const headers = {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${slug}.html"`,
+      "Content-Disposition": `attachment; filename="${filename}"`,
       // The file carries authored slide HTML and its own player script. It is
       // a download, but should a browser ever render it from this origin, it
       // runs without access to it.
@@ -1525,7 +1573,7 @@ export function createApp(options: CreateAppOptions): Hono {
     }
     let chunks: Array<string | Uint8Array> | null;
     try {
-      chunks = await buildStandaloneHtmlChunks(store, slug);
+      chunks = await buildStandaloneHtmlChunks(store, slug, variant);
     } catch (err) {
       release();
       throw err;

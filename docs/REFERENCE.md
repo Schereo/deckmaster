@@ -20,7 +20,7 @@ Decktron serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `A
 | Generate images *(optional)* | `POST …/assets/generate`, `GET /api/image-generation/status` | `generate_image` |
 | Improve wording *(optional)* | `POST …/wording`, `POST /api/wording`, `GET /api/codex/status` | `improve_wording` |
 | Validate deck *(incl. design lint)* | `GET …/check` | `check_deck` |
-| Export single-file HTML | `GET …/export/html` | `export_html` |
+| Export single-file HTML | `GET …/export/html` (`?variant=share` for the share version) | `export_html` (`variant: "share"`) |
 | Sync bundle | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
 *PDF (`?print`) and PowerPoint (`.pptx`) export render inside the browser studio and are not run headlessly. `generate_image` and `improve_wording` optionally use the bundled Codex CLI under a server ChatGPT login; see [DEPLOYMENT.md, step 5d](../DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).*
@@ -38,7 +38,7 @@ Run with `npm run cli -- <command>` during development, or `decktron <command>` 
 | `check` | Validate manifest, slide HTML fragments, script bans, design lint, word density, and asset references |
 | `import-pptx` | Extract OOXML theme tokens, fonts, slides, and media assets from a `.pptx` file |
 | `import-html` | Convert a standalone single-file HTML deck into Decktron's file-per-slide layout |
-| `export-html` | Bundle a self-contained single-file HTML presentation with base64-embedded assets |
+| `export-html` | Bundle a self-contained single-file HTML presentation with base64-embedded assets (`--share` for the share version) |
 | `comments` | Print open inline review comments as structured Markdown for AI agents |
 | `push` | Push a local deck bundle to `DECKTRON_REMOTE_URL` using `DECKTRON_API_TOKEN` |
 | `pull` | Pull a remote deck bundle (slides, assets, edits, comments) into local `DATA_DIR` |
@@ -70,6 +70,7 @@ npm run cli -- push my-deck
 | `C` | Toggle inline review comment pinning *(admin, Editor, or Reviewer)* |
 | `?all` | Render all slides stacked vertically in a scrollable document |
 | `?print` | Render print layout (`1920×1080` `@page`) and open browser Print / Save as PDF |
+| `?variant=share` | Read-only share version without private content and speaker notes (combine with `?print` / `?all`) |
 | `/?tag=<Tag>` | Open dashboard pre-filtered to a tag *(signed-in admins only)* |
 
 ---
@@ -124,3 +125,17 @@ decktron/
 - **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKTRON_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKTRON_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`). Legacy `DECKMASTER_*` variable names are also accepted as fallbacks.
 
 See **[SECURITY.md](../SECURITY.md)** for full details and vulnerability reporting.
+
+### Share Version (no personal data)
+
+Live presentations can show names, faces and chats; a deck that leaves the room should not. Mark slide HTML once and Decktron serves two versions:
+
+| Attribute | Live deck | Share version |
+| --- | --- | --- |
+| `data-private` | shown | element removed with everything inside; a slide that ends up empty is left out |
+| `data-share-only` | hidden | shown, e.g. a neutral caption instead of a name |
+| `data-share-src="assets/x-blurred.png"` | original `src` | replaces `src`, e.g. a screenshot with faces blurred |
+
+The share version also drops the author, speaker notes, review comments and HTML comments. Anonymous viewers (public decks and `unlisted` share links) always get it; in a deck that uses these attributes they can fetch only the assets the share version shows. Admins and collaborators see the full deck and open the share version with **Export → Share version** (`?variant=share`, read-only), `GET /api/decks/:slug/export/html?variant=share`, `decktron export-html <slug> --share`, or MCP `export_html` with `variant: "share"`.
+
+Slides are parsed with [parse5](https://github.com/inikulin/parse5), which follows the HTML standard, exactly as the browser builds them; private elements are removed from that tree and the tree is serialized, so nothing the browser would have put inside them survives. A slide is cut off at `<noscript>`, whose content parses differently with and without scripts.

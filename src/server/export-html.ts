@@ -1,3 +1,4 @@
+import { shareVariantSlides, type DeckVariant } from "../shared/share-variant.js";
 import { buildStandaloneHtmlParts, isAssetReference, mimeTypeForFilename } from "../shared/utils.js";
 import type { DeckStore } from "./store.js";
 
@@ -9,10 +10,13 @@ import type { DeckStore } from "./store.js";
  *
  * Only assets that the exported (visible) slides reference are read; slide
  * HTML is scanned in one pass, so inserted data is never scanned again.
+ * The "share" variant leaves out private content and speaker notes, so the
+ * assets only private content uses are never read either.
  */
 export async function buildStandaloneHtmlChunks(
   store: DeckStore,
   slug: string,
+  variant: DeckVariant = "full",
 ): Promise<Array<string | Buffer> | null> {
   const deck = await store.getFullDeck(slug);
   if (!deck) {
@@ -24,7 +28,7 @@ export async function buildStandaloneHtmlChunks(
     manifest: deck.manifest,
     themeCss: deck.themeCss,
     deckCss: deck.deckCss,
-    slides: deck.slides,
+    slides: variant === "share" ? shareVariantSlides(deck.slides) : deck.slides,
     isAsset: (name) => available.has(name),
   });
 
@@ -55,8 +59,12 @@ async function readAsDataUri(store: DeckStore, slug: string, filename: string): 
  * Builds a single self-contained HTML presentation document for `slug`,
  * embedding the assets its slides use as inline `data:` URIs.
  */
-export async function buildStandaloneHtml(store: DeckStore, slug: string): Promise<string | null> {
-  const chunks = await buildStandaloneHtmlChunks(store, slug);
+export async function buildStandaloneHtml(
+  store: DeckStore,
+  slug: string,
+  variant: DeckVariant = "full",
+): Promise<string | null> {
+  const chunks = await buildStandaloneHtmlChunks(store, slug, variant);
   if (!chunks) return null;
   return chunks.map((chunk) => (typeof chunk === "string" ? chunk : chunk.toString("latin1"))).join("");
 }

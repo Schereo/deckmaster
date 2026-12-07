@@ -169,6 +169,7 @@ decktron import-pptx deck.pptx --name corp     # Extract OOXML theme + media
 decktron import-html old.html --slug migrated  # Split standalone HTML deck
 decktron comments q4-roadmap                   # Print open feedback as Markdown
 decktron export-html q4-roadmap -o dist.html   # Build single-file HTML with embedded assets
+decktron export-html q4-roadmap --share        # Share version: no private content, no notes
 decktron push q4-roadmap --remote https://slides.example.com --token "$DECKTRON_TOKEN"
 decktron pull q4-roadmap --remote https://slides.example.com --token "$DECKTRON_TOKEN"
 ```
@@ -198,7 +199,7 @@ MCP tools (the REST API offers the same operations):
 - **Images:** `generate_image` (prompt → new deck asset via the server's ChatGPT subscription; see below)
 - **Wording:** `improve_wording` (Codex rewrites slide copy or a single text; preferred for every wording pass; see below)
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
-- **Quality & export:** `check_deck` (run after edits), `export_html`, `export_deck_bundle` / `import_deck_bundle`
+- **Quality & export:** `check_deck` (run after edits), `export_html` (`variant: "share"` for the share version), `export_deck_bundle` / `import_deck_bundle`
 
 ### Generating Images (`generate_image`)
 `generate_image` draws a picture with OpenAI's image model and saves it into the deck's `assets/`. It returns `src` for the slide HTML. One image per call, roughly 30–90 seconds, calls queue one at a time; images count against the server's ChatGPT/Codex usage, so generate what the deck needs instead of many variants.
@@ -281,3 +282,15 @@ Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`,
 - **Roles:** Admins can invite per-deck **Editors** (live Studio editing, slide edits, pins) and **Reviewers** (live view & comment pins only) via **Share → Invite Collaborators** or `+ Invite` in Edit Studio.
 - **Bilingual Email Invites & Magic Links:** Invites render HTML + plain-text emails in **English** or **Deutsch** (via `RESEND_API_KEY` or `SMTP_*`), with an always-available copyable Magic Link fallback (`?invite=<token>`).
 - **Live Presence & Conflict Protection:** Connected viewers/editors stream updates in real time over SSE (`/collab/stream`)—including `decktron push` and MCP edits—while slide saves send `baseRevision` and open a 3-way conflict resolver on `409 SLIDE_CONFLICT`.
+
+---
+
+## 9. Share Version Without Personal Data
+
+When a slide shows people (names, faces, chats, profiles), mark it so the deck can be shared safely while the live talk stays complete:
+- `data-private` on an element removes it, with everything inside, from the share version. Put it on the slide's outer wrapper to leave the whole slide out.
+- `data-share-only` shows an element only in the share version (e.g. „Beispielprofil“ instead of a name). It is hidden in the live deck.
+- `data-share-src="assets/<file>-blurred.png"` on an `<img>` swaps the screenshot in the share version. Upload the blurred copy as its own asset.
+
+The share version also drops speaker notes and comments. Share links (`unlisted`) and public decks always serve it; check it with `?variant=share` or `export_html` with `variant: "share"` before sending a link.
+

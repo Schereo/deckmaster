@@ -1,4 +1,5 @@
 import type { FullDeckPayload } from "../../shared/schema.js";
+import { deckQuery } from "../api.js";
 import {
   createSlideFrame,
   type DeckStyles,
@@ -93,8 +94,8 @@ export async function exportDeckToPptx(
 /**
  * Open print-optimized 1920x1080 stacked mode for PDF export via browser print.
  */
-export function exportDeckToPdf(slug: string, token?: string): void {
-  const query = token ? `?print&token=${encodeURIComponent(token)}` : "?print";
+export function exportDeckToPdf(slug: string, token?: string, shareVariant = false): void {
+  const query = deckQuery(token, shareVariant, ["print"]);
   const url = `/${encodeURIComponent(slug)}${query}`;
   const win = window.open(url, "_blank");
   if (!win) {
@@ -105,12 +106,12 @@ export function exportDeckToPdf(slug: string, token?: string): void {
 /**
  * Trigger standalone single-file HTML download from the server export endpoint.
  */
-export function exportDeckToHtml(slug: string, token?: string): void {
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
+export function exportDeckToHtml(slug: string, token?: string, shareVariant = false): void {
+  const query = deckQuery(token, shareVariant);
   const url = `/api/decks/${encodeURIComponent(slug)}/export/html${query}`;
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${slug}.html`;
+  anchor.download = shareVariant ? `${slug}-share.html` : `${slug}.html`;
   anchor.style.display = "none";
   document.body.appendChild(anchor);
   anchor.click();

@@ -17,6 +17,7 @@ import {
   addComment,
   ApiError,
   AuthStatus,
+  deckQuery,
   deleteComment,
   getDeck,
   isTextInputTarget,
@@ -64,6 +65,8 @@ export interface PlayerViewOptions {
   token?: string;
   stacked: boolean;
   print: boolean;
+  /** `?variant=share`: read-only share version without private content and notes. */
+  shareVariant: boolean;
   startInEdit: boolean;
   getAuthStatus: () => Promise<AuthStatus>;
   onRequireAuth: () => Promise<boolean>;
@@ -237,7 +240,7 @@ export class PlayerView {
     `;
 
     try {
-      const payload = await getDeck(this.opts.slug, this.opts.token);
+      const payload = await getDeck(this.opts.slug, this.opts.token, this.opts.shareVariant);
       if (this.destroyed) return;
       this.deck = payload;
       document.title = `${payload.manifest.title} · Decktron`;
@@ -247,7 +250,9 @@ export class PlayerView {
         this.renderStackedMode();
       } else {
         this.renderPlayerMode();
-        if (this.opts.startInEdit && this.deck.accessRole !== "reviewer") {
+        if (this.opts.startInEdit && this.opts.shareVariant) {
+          this.opts.onNotify("The share version is read-only. Open the normal view to edit.", "info");
+        } else if (this.opts.startInEdit && this.deck.accessRole !== "reviewer") {
           await this.enterEditMode();
         } else if (this.opts.startInEdit && this.deck.accessRole === "reviewer") {
           this.opts.onNotify(
@@ -386,8 +391,9 @@ export class PlayerView {
         this.opts.onNavigate("/");
       });
       bar.querySelector("[data-act='present']")?.addEventListener("click", () => {
-        const tokenQ = this.opts.token ? `?token=${encodeURIComponent(this.opts.token)}` : "";
-        this.opts.onNavigate(`/${encodeURIComponent(this.opts.slug)}${tokenQ}`);
+        this.opts.onNavigate(
+          `/${encodeURIComponent(this.opts.slug)}${deckQuery(this.opts.token, this.opts.shareVariant)}`,
+        );
       });
       bar.querySelector("[data-act='print']")?.addEventListener("click", () => {
         window.print();
@@ -757,7 +763,12 @@ export class PlayerView {
       <span class="dm-ui-hud-sep"></span>
       ${hudButton("notes", icon("notes"), "Speaker notes · N")}
       ${hudButton("comments", icon("comment"), "Comment · C", `<span class="dm-ui-hud-badge" data-hud="comment-count" hidden>0</span>`)}
-      ${isReviewer ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
+      ${isReviewer || this.opts.shareVariant ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
+      ${
+        this.opts.shareVariant
+          ? hudButton("full-version", icon("eye-off"), "Share version: private content and notes left out · open normal view")
+          : ""
+      }
       <span class="dm-ui-hud-sep"></span>
       ${hudButton("share", icon("share"), "Share")}
       ${hudButton("export", icon("download"), "Export")}
@@ -793,6 +804,9 @@ export class PlayerView {
     });
     hud.querySelector("[data-hud='edit']")?.addEventListener("click", () => {
       void this.enterEditMode();
+    });
+    hud.querySelector("[data-hud='full-version']")?.addEventListener("click", () => {
+      this.opts.onNavigate(`/${encodeURIComponent(this.opts.slug)}${deckQuery(this.opts.token)}`);
     });
     hud.querySelector("[data-hud='fullscreen']")?.addEventListener("click", () => {
       this.toggleFullscreen();
@@ -1181,7 +1195,7 @@ export class PlayerView {
   private async reloadDeckFromRemote(): Promise<FullDeckPayload | null> {
     if (!this.deck || this.destroyed) return null;
     try {
-      const fresh = await getDeck(this.opts.slug, this.opts.token);
+      const fresh = await getDeck(this.opts.slug, this.opts.token, this.opts.shareVariant);
       if (this.destroyed) return null;
       this.deck = fresh;
       document.title = `${fresh.manifest.title} · Decktron`;
@@ -1225,6 +1239,22 @@ export class PlayerView {
     this.closeExportMenu = openMenu(
       anchorEl,
       [
+        ...(this.opts.shareVariant
+          ? []
+          : [
+              {
+                label: "Share version",
+                description: "Without private content and speaker notes; export from there",
+                icon: "eye-off" as const,
+                onSelect: () => {
+                  if (!this.deck) return;
+                  this.opts.onNavigate(
+                    `/${encodeURIComponent(this.deck.manifest.slug)}${deckQuery(this.opts.token, true)}`,
+                  );
+                },
+              },
+              { separator: true as const },
+            ]),
         {
           label: "PDF",
           description: "Opens the 16:9 print layout",
@@ -1250,8 +1280,7 @@ export class PlayerView {
           icon: "stack",
           onSelect: () => {
             if (!this.deck) return;
-            const token = this.opts.token;
-            const q = token ? `?all&token=${encodeURIComponent(token)}` : "?all";
+            const q = deckQuery(this.opts.token, this.opts.shareVariant, ["all"]);
             this.opts.onNavigate(`/${encodeURIComponent(this.deck.manifest.slug)}${q}`);
           },
         },
@@ -1421,6 +1450,11 @@ export class PlayerView {
 
   private async enterEditMode(): Promise<void> {
     if (!this.deck || this.editMode) return;
+    if (this.opts.shareVariant) {
+      // Saving from here would overwrite slides with their redacted copies.
+      this.opts.onNotify("The share version is read-only. Open the normal view to edit.", "info");
+      return;
+    }
     const role = this.deck.accessRole;
     if (role === "reviewer") {
       this.opts.onNotify(
@@ -1572,12 +1606,12 @@ export class PlayerView {
 
   private handleExportPdf(): void {
     if (!this.deck) return;
-    exportDeckToPdf(this.deck.manifest.slug, this.effectiveToken());
+    exportDeckToPdf(this.deck.manifest.slug, this.effectiveToken(), this.opts.shareVariant);
   }
 
   private handleExportHtml(): void {
     if (!this.deck) return;
-    exportDeckToHtml(this.deck.manifest.slug, this.effectiveToken());
+    exportDeckToHtml(this.deck.manifest.slug, this.effectiveToken(), this.opts.shareVariant);
   }
 
   private async handleExportPptx(): Promise<void> {

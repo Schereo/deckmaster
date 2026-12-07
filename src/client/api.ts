@@ -219,9 +219,17 @@ export async function createDeck(input: CreateDeckInput): Promise<DeckManifest> 
   return res.manifest;
 }
 
-export function getDeck(slug: string, token?: string): Promise<FullDeckPayload> {
+/** Query string with an optional share token and the optional share version. */
+export function deckQuery(token?: string, shareVariant = false, extra: string[] = []): string {
+  const parts = [...extra];
+  if (token) parts.push(`token=${encodeURIComponent(token)}`);
+  if (shareVariant) parts.push("variant=share");
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+export function getDeck(slug: string, token?: string, shareVariant = false): Promise<FullDeckPayload> {
   return requestJson<FullDeckPayload>(
-    `/api/decks/${encodeURIComponent(slug)}${tokenQuery(token)}`,
+    `/api/decks/${encodeURIComponent(slug)}${deckQuery(token, shareVariant)}`,
   );
 }
 
