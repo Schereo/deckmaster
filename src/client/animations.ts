@@ -90,6 +90,7 @@ export function prepareSlideAnimations(slideEl: HTMLElement): void {
 
       if (!child.hasAttribute("data-anim")) {
         child.setAttribute("data-anim", childAnim);
+        child.setAttribute("data-dm-auto-anim", "1");
       }
       if (!child.hasAttribute("data-delay") && !child.style.getPropertyValue("--dm-anim-delay")) {
         child.style.setProperty("--dm-anim-delay", `${baseDelay + idx * stepMs}ms`);
@@ -253,6 +254,40 @@ export function applySlideStep(slideEl: HTMLElement, revealedStep: number): void
 
     if (shouldBeVisible && !wasVisible) {
       animateCounters(el, slideEl, false);
+    }
+  });
+}
+
+export function finishSlideCounters(slideEl: HTMLElement): void {
+  clearRafs(slideEl);
+  slideEl.querySelectorAll<HTMLElement>("[data-count-orig]").forEach((el) => {
+    el.textContent = el.getAttribute("data-count-orig") ?? el.textContent;
+  });
+}
+
+export function stripRuntimeAnimationArtifacts(rootEl: HTMLElement): void {
+  rootEl.classList.remove("dm-anim-play", "dm-step-visible");
+  rootEl.querySelectorAll<HTMLElement>("[data-count-orig]").forEach((el) => {
+    const orig = el.getAttribute("data-count-orig");
+    if (orig !== null) el.textContent = orig;
+    el.removeAttribute("data-count-orig");
+  });
+  rootEl.querySelectorAll<Element>("[data-dm-auto-anim]").forEach((el) => {
+    el.removeAttribute("data-anim");
+    el.removeAttribute("data-dm-auto-anim");
+  });
+  rootEl.querySelectorAll<Element>(".dm-anim-play, .dm-step-visible").forEach((el) => {
+    el.classList.remove("dm-anim-play", "dm-step-visible");
+    if (el.getAttribute("class") === "") el.removeAttribute("class");
+  });
+  rootEl.querySelectorAll<Element>("[style]").forEach((el) => {
+    const style = (el as HTMLElement).style;
+    style.removeProperty("--dm-anim-delay");
+    style.removeProperty("--dm-anim-duration");
+    style.removeProperty("--dm-anim-ease");
+    style.removeProperty("--dm-path-len");
+    if ((el.getAttribute("style") || "").trim() === "") {
+      el.removeAttribute("style");
     }
   });
 }

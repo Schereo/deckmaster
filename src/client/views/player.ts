@@ -90,6 +90,7 @@ export class PlayerView {
 
   private commentsOverlay: CommentsOverlayController;
   private editorStudio: EditorStudio | null = null;
+  private stackedObserver: IntersectionObserver | null = null;
   private collabClient: DeckCollabClient | null = null;
   private presenceUsers: PresenceUser[] = [];
   private collabConnected = false;
@@ -172,6 +173,8 @@ export class PlayerView {
     window.removeEventListener("click", this.handleDocumentClick);
 
     this.clearThemeUnsubs();
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
     this.slideElements.forEach(resetSlideAnimations);
     this.closeInviteModalFn?.();
     this.closeInviteModalFn = null;
@@ -187,7 +190,7 @@ export class PlayerView {
     this.closeModal();
     this.closePopover();
     clearDeckStylesFromDocument();
-    document.body.classList.remove("dm-deck", "dm-stacked");
+    document.body.classList.remove("dm-deck", "dm-stacked", "dm-printing");
     this.mountEl.innerHTML = "";
   }
 
@@ -284,8 +287,13 @@ export class PlayerView {
 
   private renderStackedMode(): void {
     if (!this.deck) return;
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
+    this.slideElements.forEach(resetSlideAnimations);
+    this.slideElements = [];
     document.body.classList.remove("dm-deck");
     document.body.classList.add("dm-stacked");
+    document.body.classList.toggle("dm-printing", this.opts.print);
     this.mountEl.innerHTML = "";
 
     const slides = this.visibleSlides;
@@ -293,6 +301,7 @@ export class PlayerView {
     stage.className = "dm-stage stage";
     this.stageEl = stage;
 
+    const stackedSlideEls: HTMLElement[] = [];
     slides.forEach((slide, idx) => {
       const frame = document.createElement("div");
       frame.className = "dm-frame";
@@ -304,11 +313,39 @@ export class PlayerView {
         this.effectiveToken(),
         { active: true, interactiveLive: true },
       );
+      if (!this.opts.print) {
+        prepareSlideAnimations(slideEl);
+      }
       frame.appendChild(slideEl);
       stage.appendChild(frame);
+      stackedSlideEls.push(slideEl);
+      this.slideElements.push(slideEl);
     });
 
     this.mountEl.appendChild(stage);
+
+    if (!this.opts.print) {
+      if (typeof IntersectionObserver !== "undefined") {
+        this.stackedObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const slideEl = entry.target.firstElementChild as HTMLElement | null;
+              if (slideEl && !slideEl.classList.contains("dm-anim-play")) {
+                playSlideAnimations(slideEl, { revealAllSteps: true });
+              }
+              this.stackedObserver?.unobserve(entry.target);
+            }
+          },
+          { threshold: 0.18 },
+        );
+        Array.from(stage.children).forEach((frame) => {
+          this.stackedObserver?.observe(frame);
+        });
+      } else {
+        stackedSlideEls.forEach((el) => playSlideAnimations(el, { revealAllSteps: true }));
+      }
+    }
 
     if (!this.opts.print) {
       this.clearThemeUnsubs();
@@ -393,8 +430,10 @@ export class PlayerView {
 
   private renderPlayerMode(): void {
     if (!this.deck) return;
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
     this.slideElements.forEach(resetSlideAnimations);
-    document.body.classList.remove("dm-stacked");
+    document.body.classList.remove("dm-stacked", "dm-printing");
     document.body.classList.add("dm-deck");
     this.mountEl.innerHTML = "";
 
