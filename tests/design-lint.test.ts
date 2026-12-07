@@ -33,6 +33,13 @@ describe("design lint", () => {
     expect(has(w, "filler words (seamless)")).toBe(true);
   });
 
+  it("catches card rows built on a custom grid", () => {
+    const html = `<div class="content"><div class="prob-stage">${'<div class="card prob-card"><h4>Point</h4></div>'.repeat(3)}</div></div>`;
+    expect(has(lintDeckDesign([{ id: "custom", html }]), "row of 3 equal cards")).toBe(true);
+    const mixed = `<div class="card featured">Lead</div><div class="card">A</div><div class="card small">B</div>`;
+    expect(has(lintDeckDesign([{ id: "mixed", html: mixed }]), "equal cards")).toBe(false);
+  });
+
   it("leaves intentional slides alone", () => {
     expect(
       lintDeckDesign([
