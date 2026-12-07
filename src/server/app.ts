@@ -4,20 +4,25 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
 import {
-  AssetFilenameSchema,
   DeckBrandSchema,
   DeckVisibilitySchema,
   SlideIdSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
-import { mimeTypeForFilename, slugify } from "../shared/utils.js";
+import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, createAuthService } from "./auth.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import { handleMcpRequest } from "./mcp.js";
+import {
+  MAX_ASSET_BYTES,
+  MAX_IMPORT_BYTES,
+  checkDeckOnServer,
+  importHtmlDeckFromString,
+  importPptxThemeFromBytes,
+  uploadAsset,
+} from "./operations.js";
 import { DeckStore, StoreError, safeResolve } from "./store.js";
-
-const MAX_ASSET_BYTES = 25 * 1024 * 1024; // 25 MiB
 
 export interface CreateAppOptions {
   dataDir: string;
@@ -100,6 +105,45 @@ const UpdateCommentBodySchema = z.object({
   body: z.string().min(1).max(4000).optional(),
 });
 
+const ImportHtmlBodySchema = z.object({
+  slug: z.string().min(1),
+  html: z.string().min(1),
+  title: z.string().max(200).optional(),
+  theme: ThemeNameSchema.optional(),
+  visibility: DeckVisibilitySchema.optional(),
+});
+
+async function readMultipartFile(
+  c: Context,
+  maxBytes: number,
+): Promise<{ name: string; bytes: Uint8Array; fields: Record<string, unknown> }> {
+  let parsedBody: Record<string, unknown>;
+  try {
+    parsedBody = (await c.req.parseBody()) as Record<string, unknown>;
+  } catch {
+    throw new StoreError(400, "Invalid multipart form data");
+  }
+  const uploaded = parsedBody.file;
+  const candidate = Array.isArray(uploaded) ? uploaded[0] : uploaded;
+  if (
+    !candidate ||
+    typeof candidate !== "object" ||
+    typeof (candidate as { arrayBuffer?: unknown }).arrayBuffer !== "function"
+  ) {
+    throw new StoreError(400, "Missing multipart 'file' field");
+  }
+  const fileObj = candidate as { name?: string; size?: number; arrayBuffer: () => Promise<ArrayBuffer> };
+  const limitMb = Math.round(maxBytes / 1024 / 1024);
+  if (typeof fileObj.size === "number" && fileObj.size > maxBytes) {
+    throw new StoreError(413, `File exceeds ${limitMb}MB size limit`);
+  }
+  const bytes = new Uint8Array(await fileObj.arrayBuffer());
+  if (bytes.byteLength > maxBytes) {
+    throw new StoreError(413, `File exceeds ${limitMb}MB size limit`);
+  }
+  return { name: fileObj.name ?? "", bytes, fields: parsedBody };
+}
+
 async function readJsonBody(c: Context): Promise<unknown> {
   try {
     return await c.req.json();
@@ -115,29 +159,6 @@ function parseBody<T>(schema: z.ZodType<T>, raw: unknown): T {
     throw new StoreError(400, msg || "Validation error");
   }
   return result.data;
-}
-
-function sanitizeAssetFilename(rawName: string): string {
-  if (
-    !rawName ||
-    rawName.includes("..") ||
-    rawName.includes("/") ||
-    rawName.includes("\\") ||
-    rawName.includes("\0")
-  ) {
-    throw new StoreError(400, "Invalid asset filename");
-  }
-  if (AssetFilenameSchema.safeParse(rawName).success) {
-    return rawName;
-  }
-  const extMatch = rawName.match(/\.([a-zA-Z0-9]{1,16})$/);
-  const ext = extMatch ? `.${extMatch[1].toLowerCase()}` : "";
-  const stem = extMatch ? rawName.slice(0, -ext.length) : rawName;
-  const candidate = `${slugify(stem)}${ext}`;
-  if (!AssetFilenameSchema.safeParse(candidate).success) {
-    throw new StoreError(400, "Invalid asset filename");
-  }
-  return candidate;
 }
 
 function clientMimeType(filePath: string): string {
@@ -178,7 +199,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
   app.onError((err, c) => {
     if (err instanceof StoreError) {
-      return c.json({ error: err.message }, err.statusCode as 400 | 404 | 409 | 500);
+      return c.json({ error: err.message }, err.statusCode as 400 | 404 | 409 | 413 | 500);
     }
     if (err instanceof z.ZodError) {
       const msg = err.issues.map((i) => i.message).join("; ");
@@ -392,6 +413,11 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Unauthorized" }, 401);
     }
     const comments = (await store.listComments(slug)) ?? [];
+    if (c.req.query("format") === "markdown") {
+      return c.text(formatCommentsAsMarkdown(slug, comments, manifest.slides), 200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+      });
+    }
     const statusFilter = c.req.query("status");
     const filtered =
       statusFilter === "open" || statusFilter === "resolved"
@@ -438,57 +464,45 @@ export function createApp(options: CreateAppOptions): Hono {
 
   // --- Assets ---
 
+  app.get("/api/decks/:slug/assets", async (c) => {
+    const slug = c.req.param("slug");
+    const manifest = await store.getDeckManifest(slug);
+    if (!manifest) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    if (!auth.canViewDeck(manifest, c)) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    const details = (await store.listAssetDetails(slug)) ?? [];
+    return c.json({
+      assets: details.map((asset) => ({ ...asset, url: `/decks/${slug}/assets/${asset.filename}` })),
+    });
+  });
+
   app.post("/api/decks/:slug/assets", auth.requireAuth, async (c) => {
     const slug = c.req.param("slug");
     const manifest = await store.getDeckManifest(slug);
     if (!manifest) {
       return c.json({ error: "Deck not found" }, 404);
     }
-
-    let parsedBody: Record<string, unknown>;
-    try {
-      parsedBody = (await c.req.parseBody()) as Record<string, unknown>;
-    } catch {
-      return c.json({ error: "Invalid multipart form data" }, 400);
-    }
-
-    const uploaded = parsedBody.file;
-    const candidate = Array.isArray(uploaded) ? uploaded[0] : uploaded;
-    if (
-      !candidate ||
-      typeof candidate !== "object" ||
-      typeof (candidate as { arrayBuffer?: unknown }).arrayBuffer !== "function"
-    ) {
-      return c.json({ error: "Missing multipart 'file' field" }, 400);
-    }
-
-    const fileObj = candidate as { name?: string; size?: number; arrayBuffer: () => Promise<ArrayBuffer> };
-    if (typeof fileObj.size === "number" && fileObj.size > MAX_ASSET_BYTES) {
-      return c.json({ error: "Asset exceeds 25MB size limit" }, 413);
-    }
-
-    const filename = sanitizeAssetFilename(fileObj.name ?? "");
-    const bytes = new Uint8Array(await fileObj.arrayBuffer());
-    if (bytes.byteLength > MAX_ASSET_BYTES) {
-      return c.json({ error: "Asset exceeds 25MB size limit" }, 413);
-    }
-
-    const saved = await store.saveAsset(slug, filename, bytes);
+    const file = await readMultipartFile(c, MAX_ASSET_BYTES);
+    const saved = await uploadAsset(store, slug, file.name, file.bytes);
     if (!saved) {
       return c.json({ error: "Deck not found" }, 404);
     }
-
     scheduleGitCommit(store.dataDir, `Upload asset ${saved.filename} to ${slug}`);
-    return c.json(
-      {
-        ok: true,
-        filename: saved.filename,
-        url: `/decks/${slug}/assets/${saved.filename}`,
-        size: saved.size,
-        mimeType: saved.mimeType,
-      },
-      201,
-    );
+    return c.json({ ok: true, ...saved }, 201);
+  });
+
+  app.delete("/api/decks/:slug/assets/:filename", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const filename = c.req.param("filename");
+    const deleted = await store.deleteAsset(slug, filename);
+    if (!deleted) {
+      return c.json({ error: "Deck or asset not found" }, 404);
+    }
+    scheduleGitCommit(store.dataDir, `Delete asset ${filename} from ${slug}`);
+    return c.json({ ok: true, slug, filename });
   });
 
   app.get("/decks/:slug/assets/:filename", async (c) => {
@@ -553,6 +567,32 @@ export function createApp(options: CreateAppOptions): Hono {
     const imported = await store.importSyncBundle(slug, body);
     scheduleGitCommit(store.dataDir, `Import sync bundle for ${slug}`);
     return c.json(imported);
+  });
+
+  // --- Validation & Import ---
+
+  app.get("/api/decks/:slug/check", auth.requireAuth, async (c) => {
+    const result = await checkDeckOnServer(store, c.req.param("slug"));
+    if (!result) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    return c.json(result);
+  });
+
+  app.post("/api/import/html", auth.requireAuth, async (c) => {
+    const body = parseBody(ImportHtmlBodySchema, await readJsonBody(c));
+    const imported = await importHtmlDeckFromString(store, body);
+    scheduleGitCommit(store.dataDir, `Import HTML deck ${imported.manifest.slug}`);
+    return c.json(imported, 201);
+  });
+
+  app.post("/api/import/pptx-theme", auth.requireAuth, async (c) => {
+    const file = await readMultipartFile(c, MAX_IMPORT_BYTES);
+    const name = typeof file.fields.name === "string" ? file.fields.name : "";
+    const label = typeof file.fields.label === "string" && file.fields.label ? file.fields.label : undefined;
+    const imported = await importPptxThemeFromBytes(store, { name, label, bytes: file.bytes });
+    scheduleGitCommit(store.dataDir, `Import PPTX theme ${imported.manifest.name}`);
+    return c.json(imported, 201);
   });
 
   // --- MCP Streamable HTTP ---

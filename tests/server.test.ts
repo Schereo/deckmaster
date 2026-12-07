@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import JSZip from "jszip";
 import { createApp } from "../src/server/app.js";
 import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
 import { DeckStore, safeResolve } from "../src/server/store.js";
@@ -12,6 +13,38 @@ const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   "base64",
 );
+
+const STANDALONE_HTML = `<!doctype html>
+<html><head><title>Imported Talk</title><style>.x { color: red; }</style></head>
+<body>
+  <section class="slide" data-sec="intro" data-notes="Say hello"><div class="content"><h1 class="h1">Hello</h1></div></section>
+  <section class="slide" data-sec="end"><div class="content"><h2 class="h2">Bye</h2></div></section>
+</body></html>`;
+
+async function buildPptx(): Promise<Buffer> {
+  const zip = new JSZip();
+  zip.file(
+    "ppt/theme/theme1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Acme">
+  <a:themeElements>
+    <a:clrScheme name="Acme">
+      <a:dk1><a:srgbClr val="141820"/></a:dk1><a:lt1><a:srgbClr val="FAF8F4"/></a:lt1>
+      <a:dk2><a:srgbClr val="1E293B"/></a:dk2><a:lt2><a:srgbClr val="E2E8F0"/></a:lt2>
+      <a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="EA580C"/></a:accent2>
+      <a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="0D9488"/></a:accent4>
+      <a:accent5><a:srgbClr val="7C3AED"/></a:accent5><a:accent6><a:srgbClr val="DB2777"/></a:accent6>
+    </a:clrScheme>
+    <a:fontScheme name="Acme">
+      <a:majorFont><a:latin typeface="Newsreader"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Inter"/></a:minorFont>
+    </a:fontScheme>
+  </a:themeElements>
+</a:theme>`,
+  );
+  zip.file("ppt/media/brand-mark.png", TINY_PNG);
+  return zip.generateAsync({ type: "nodebuffer" });
+}
 
 function seedFixtureWorkspace(seedDir: string): void {
   const themeDir = path.join(seedDir, "themes", "midnight-navy");
@@ -939,5 +972,222 @@ describe("DeckMaster Backend Server", () => {
       encoding: "utf8",
     }).trim();
     expect(logOut).toBe("feat: add git-deck");
+  });
+
+  async function mcpCall(
+    app: ReturnType<typeof createApp>,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ isError?: boolean; content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> }> {
+    const res = await mcpPost(
+      app,
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      { Authorization: `Bearer ${API_TOKEN}` },
+    );
+    expect(res.status).toBe(200);
+    return (await res.json()).result;
+  }
+
+  function mcpJson<T = any>(result: { content: Array<{ text?: string }> }): T {
+    return JSON.parse(result.content[0].text ?? "null") as T;
+  }
+
+  it("covers assets, deck checks, markdown comments and imports over REST", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}` };
+
+    const form = new FormData();
+    form.append("file", new File([TINY_PNG], "Logo Mark.PNG", { type: "image/png" }));
+    const upload = await app.request("/api/decks/public-demo/assets", { method: "POST", headers: auth, body: form });
+    expect(upload.status).toBe(201);
+    expect((await upload.json()).filename).toBe("logo-mark.png");
+
+    const list = await app.request("/api/decks/public-demo/assets");
+    expect(list.status).toBe(200);
+    const listed = (await list.json()).assets as Array<{ filename: string; size: number; mimeType: string; url: string }>;
+    expect(listed).toContainEqual({
+      filename: "logo-mark.png",
+      size: TINY_PNG.length,
+      mimeType: "image/png",
+      url: "/decks/public-demo/assets/logo-mark.png",
+    });
+    expect((await app.request("/api/decks/private-roadmap/assets")).status).toBe(401);
+
+    expect((await app.request("/api/decks/public-demo/assets/logo-mark.png", { method: "DELETE" })).status).toBe(401);
+    expect((await app.request("/api/decks/public-demo/assets/logo-mark.png", { method: "DELETE", headers: auth })).status).toBe(200);
+    expect((await app.request("/api/decks/public-demo/assets/logo-mark.png", { method: "DELETE", headers: auth })).status).toBe(404);
+
+    expect((await app.request("/api/decks/public-demo/check")).status).toBe(401);
+    const check = await app.request("/api/decks/public-demo/check", { headers: auth });
+    expect(check.status).toBe(200);
+    const checkJson = await check.json();
+    expect(checkJson.slug).toBe("public-demo");
+    expect(typeof checkJson.ok).toBe("boolean");
+    expect(JSON.stringify(checkJson)).not.toContain(dataDir);
+
+    const md = await app.request("/api/decks/public-demo/comments?format=markdown");
+    expect(md.status).toBe(200);
+    expect(md.headers.get("content-type")).toContain("text/markdown");
+
+    const jsonHeaders = { ...auth, "Content-Type": "application/json" };
+    const imported = await app.request("/api/import/html", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ slug: "imported-talk", html: STANDALONE_HTML }),
+    });
+    expect(imported.status).toBe(201);
+    const importedJson = await imported.json();
+    expect(importedJson.manifest.title).toBe("Imported Talk");
+    expect(importedJson.slides).toHaveLength(2);
+    expect(
+      (await app.request("/api/import/html", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ slug: "imported-talk", html: STANDALONE_HTML }),
+      })).status,
+    ).toBe(409);
+    const broken = await app.request("/api/import/html", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ slug: "broken-import", html: "<html><body>no slides</body></html>" }),
+    });
+    expect(broken.status).toBe(400);
+    expect((await broken.json()).error).not.toContain(os.tmpdir());
+    expect((await app.request("/api/decks/broken-import", { headers: auth })).status).toBe(404);
+
+    const pptxForm = new FormData();
+    pptxForm.append("file", new File([new Uint8Array(await buildPptx())], "acme.pptx"));
+    pptxForm.append("name", "acme-brand");
+    pptxForm.append("label", "Acme Brand");
+    const theme = await app.request("/api/import/pptx-theme", { method: "POST", headers: auth, body: pptxForm });
+    expect(theme.status).toBe(201);
+    const themeJson = await theme.json();
+    expect(themeJson.manifest.name).toBe("acme-brand");
+    expect(themeJson.extractedMedia).toHaveLength(1);
+    expect((await app.request("/api/themes/acme-brand")).status).toBe(200);
+
+    const dupForm = new FormData();
+    dupForm.append("file", new File([new Uint8Array(await buildPptx())], "acme.pptx"));
+    dupForm.append("name", "acme-brand");
+    expect((await app.request("/api/import/pptx-theme", { method: "POST", headers: auth, body: dupForm })).status).toBe(409);
+  });
+
+  it("exposes every authoring capability over MCP", async () => {
+    const app = createTestApp();
+
+    const listRes = await mcpPost(
+      app,
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      { Authorization: `Bearer ${API_TOKEN}` },
+    );
+    const toolNames = (await listRes.json()).result.tools.map((t: { name: string }) => t.name);
+    expect(toolNames).toEqual(
+      expect.arrayContaining([
+        "get_theme",
+        "delete_deck",
+        "create_slide",
+        "add_comment",
+        "update_comment",
+        "delete_comment",
+        "list_assets",
+        "upload_asset",
+        "get_asset",
+        "delete_asset",
+        "check_deck",
+        "export_html",
+        "export_deck_bundle",
+        "import_deck_bundle",
+        "import_html_deck",
+        "import_pptx_theme",
+      ]),
+    );
+
+    expect(mcpJson(await mcpCall(app, "get_theme", { name: "midnight-navy" })).manifest.name).toBe("midnight-navy");
+
+    const created = mcpJson(
+      await mcpCall(app, "create_deck", {
+        slug: "mcp-full",
+        title: "MCP Full",
+        author: "Agent",
+        brand: { name: "Acme" },
+        starterSlides: false,
+      }),
+    );
+    expect(created.manifest.author).toBe("Agent");
+    expect(created.manifest.brand.name).toBe("Acme");
+    expect(created.slides).toHaveLength(0);
+
+    const second = mcpJson(await mcpCall(app, "create_slide", { slug: "mcp-full", title: "Second" }));
+    const first = mcpJson(
+      await mcpCall(app, "create_slide", { slug: "mcp-full", title: "First", insertAt: 0, html: "<div>1</div>" }),
+    );
+    const deck = mcpJson(await mcpCall(app, "get_deck", { slug: "mcp-full" }));
+    expect(deck.manifest.slides.map((sl: { id: string }) => sl.id)).toEqual([first.id, second.id]);
+
+    const meta = mcpJson(
+      await mcpCall(app, "update_deck_meta", {
+        slug: "mcp-full",
+        visibility: "unlisted",
+        regenerateShareToken: true,
+        sections: { intro: "Intro" },
+        author: "Someone",
+      }),
+    );
+    expect(meta.manifest.shareToken).toBeTruthy();
+    expect(meta.manifest.sections).toEqual({ intro: "Intro" });
+    expect(meta.manifest.author).toBe("Someone");
+
+    const comment = mcpJson(await mcpCall(app, "add_comment", { slug: "mcp-full", slideId: first.id, body: "Too long" }));
+    const edited = mcpJson(
+      await mcpCall(app, "update_comment", { slug: "mcp-full", commentId: comment.id, body: "Shorten", status: "resolved" }),
+    );
+    expect(edited.body).toBe("Shorten");
+    expect(edited.status).toBe("resolved");
+    expect((await mcpCall(app, "delete_comment", { slug: "mcp-full", commentId: comment.id })).isError).toBeFalsy();
+    expect(mcpJson(await mcpCall(app, "list_comments", { slug: "mcp-full" })).count).toBe(0);
+
+    const uploaded = mcpJson(
+      await mcpCall(app, "upload_asset", {
+        slug: "mcp-full",
+        filename: "chart.png",
+        dataBase64: `data:image/png;base64,${TINY_PNG.toString("base64")}`,
+      }),
+    );
+    expect(uploaded.src).toBe("assets/chart.png");
+    expect(mcpJson(await mcpCall(app, "list_assets", { slug: "mcp-full" })).assets[0].filename).toBe("chart.png");
+    const image = await mcpCall(app, "get_asset", { slug: "mcp-full", filename: "chart.png" });
+    expect(image.content[0]).toMatchObject({ type: "image", mimeType: "image/png", data: TINY_PNG.toString("base64") });
+    expect((await mcpCall(app, "upload_asset", { slug: "mcp-full", filename: "x.png", dataBase64: "not base64!" })).isError).toBe(true);
+
+    await mcpCall(app, "upsert_slide", {
+      slug: "mcp-full",
+      slideId: first.id,
+      html: '<div class="content"><img src="assets/chart.png" alt=""></div>',
+    });
+    const exportedHtml = (await mcpCall(app, "export_html", { slug: "mcp-full" })).content[0].text ?? "";
+    expect(exportedHtml).toContain("MCP Full");
+    expect(exportedHtml).toContain(`data:image/png;base64,`);
+
+    expect(mcpJson(await mcpCall(app, "check_deck", { slug: "mcp-full" })).slug).toBe("mcp-full");
+
+    const bundle = mcpJson(await mcpCall(app, "export_deck_bundle", { slug: "mcp-full" }));
+    expect(Object.keys(bundle.assets)).toEqual(["chart.png"]);
+    bundle.manifest.title = "Restored";
+    expect(mcpJson(await mcpCall(app, "import_deck_bundle", { slug: "mcp-full", bundle })).manifest.title).toBe("Restored");
+
+    expect(mcpJson(await mcpCall(app, "delete_asset", { slug: "mcp-full", filename: "chart.png" })).ok).toBe(true);
+
+    const importedDeck = mcpJson(
+      await mcpCall(app, "import_html_deck", { slug: "mcp-imported", html: STANDALONE_HTML, visibility: "private" }),
+    );
+    expect(importedDeck.slides).toHaveLength(2);
+
+    const importedTheme = mcpJson(
+      await mcpCall(app, "import_pptx_theme", { name: "mcp-brand", dataBase64: (await buildPptx()).toString("base64") }),
+    );
+    expect(importedTheme.manifest.name).toBe("mcp-brand");
+
+    expect(mcpJson(await mcpCall(app, "delete_deck", { slug: "mcp-full" })).ok).toBe(true);
+    expect((await mcpCall(app, "get_deck", { slug: "mcp-full" })).isError).toBe(true);
   });
 });

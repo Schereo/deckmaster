@@ -131,11 +131,13 @@ When authoring or revising decks remotely without a local checkout, connect to t
 }
 ```
 
-Core MCP workflow tools:
-- `list_decks` / `get_deck` — inspect existing decks, manifests, slide HTML, and CSS
-- `create_deck` / `update_deck_manifest` — create decks or update theme, sections, and slide order
-- `upsert_slide` / `delete_slide` — write or update individual slide HTML fragments and speaker notes
-- `list_comments` / `resolve_comment` — read pinned browser feedback and close items once fixed
+MCP tools (the REST API offers the same operations):
+- **Themes:** `list_themes`, `get_theme`, `import_pptx_theme` (base64 `.pptx` → new theme)
+- **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, brand, sections, tokens, deck CSS), `delete_deck`, `import_html_deck`
+- **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
+- **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
+- **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
+- **Quality & export:** `check_deck` (run after edits), `export_html`, `export_deck_bundle` / `import_deck_bundle`
 
 ---
 
@@ -151,5 +153,5 @@ In the DeckMaster browser studio, reviewers enter Comment Mode (`C`) and click a
 1. Run `deckmaster comments <slug>` (locally) or call `list_comments` (via MCP).
 2. Open the referenced `slides/<file>` and inspect the target `selector` and `computedStyles`.
 3. Apply minimal, targeted HTML or `theme.css` edits—respecting the 1920×1080 box and word budget.
-4. Validate locally with `deckmaster check <slug>` (exit code `0`, zero errors).
+4. Validate with `deckmaster check <slug>` locally or `check_deck` via MCP (zero errors).
 5. Push updates (`deckmaster push <slug>`) or mark comments resolved (`resolve_comment`).

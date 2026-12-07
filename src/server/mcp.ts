@@ -3,14 +3,28 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
+  DeckBrandSchema,
   DeckVisibilitySchema,
   SlideIdSchema,
   SlugSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
+import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
+import {
+  MAX_ASSET_BYTES,
+  MAX_IMPORT_BYTES,
+  checkDeckOnServer,
+  decodeBase64Payload,
+  importHtmlDeckFromString,
+  importPptxThemeFromBytes,
+  uploadAsset,
+} from "./operations.js";
 import { type DeckStore, StoreError } from "./store.js";
+
+const MCP_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const AssetNameInput = z.string().min(1).max(200).describe("Asset filename, e.g. diagram.png");
 
 function jsonResult(data: unknown): CallToolResult {
   return {
@@ -59,6 +73,22 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
   );
 
   server.registerTool(
+    "get_theme",
+    {
+      description: "Read one theme's manifest (tokens, fonts, color scheme) and its full CSS.",
+      inputSchema: z.object({
+        name: ThemeNameSchema.describe("Theme name"),
+      }),
+    },
+    async ({ name }) =>
+      runTool(async () => {
+        const theme = await store.getTheme(name);
+        if (!theme) return errorResult(`Theme "${name}" not found`);
+        return jsonResult(theme);
+      }),
+  );
+
+  server.registerTool(
     "list_decks",
     {
       description: "List all decks in the DeckMaster workspace.",
@@ -101,25 +131,35 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
   server.registerTool(
     "create_deck",
     {
-      description: "Create a new presentation deck with starter slides.",
+      description: "Create a new presentation deck (with two starter slides unless starterSlides is false).",
       inputSchema: z.object({
         slug: SlugSchema.describe("Lowercase hyphenated deck slug"),
         title: z.string().min(1).max(200).describe("Deck title"),
         subtitle: z.string().max(500).optional().describe("Optional deck subtitle"),
+        author: z.string().max(120).optional(),
         theme: ThemeNameSchema.optional().describe("Theme name (defaults to midnight-navy)"),
         visibility: DeckVisibilitySchema.optional().describe(
           "Visibility: public, unlisted, or private",
         ),
+        brand: DeckBrandSchema.partial().optional().describe("Brand chrome: name, sublabel, logoSvg"),
+        demoBaseUrl: z.string().max(500).optional(),
+        tokens: z.record(z.string(), z.string()).optional().describe("--dm-* CSS token overrides"),
+        starterSlides: z.boolean().optional().describe("Create starter slides (default true)"),
       }),
     },
-    async ({ slug, title, subtitle, theme, visibility }) =>
+    async ({ slug, title, subtitle, author, theme, visibility, brand, demoBaseUrl, tokens, starterSlides }) =>
       runTool(async () => {
         const created = await store.createDeck({
           slug,
           title,
           subtitle,
+          author,
           theme,
           visibility,
+          brand,
+          demoBaseUrl,
+          tokens,
+          starterSlides,
         });
         scheduleGitCommit(store.dataDir, `mcp: create deck ${slug}`);
         return jsonResult(created);
@@ -129,28 +169,105 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
   server.registerTool(
     "update_deck_meta",
     {
-      description: "Update deck metadata, theme, visibility, tokens, demoBaseUrl, or deck CSS.",
+      description:
+        "Update deck metadata: title, subtitle, author, theme, visibility, share token, brand, section labels, tokens, demoBaseUrl, or deck CSS.",
       inputSchema: z.object({
         slug: SlugSchema.describe("Deck slug"),
         title: z.string().min(1).max(200).optional(),
         subtitle: z.string().max(500).optional(),
+        author: z.string().max(120).optional(),
         theme: ThemeNameSchema.optional(),
         visibility: DeckVisibilitySchema.optional(),
+        shareToken: z.string().max(128).optional().describe("Set the unlisted share token ('' clears it)"),
+        regenerateShareToken: z.boolean().optional().describe("Generate a new random share token"),
+        brand: DeckBrandSchema.partial().optional().describe("Brand chrome: name, sublabel, logoSvg"),
+        sections: z.record(z.string(), z.string()).optional().describe("Section key → label"),
         demoBaseUrl: z.string().max(500).optional(),
         tokens: z.record(z.string(), z.string()).optional(),
         deckCss: z.string().optional().describe("Custom deck-level CSS written to theme.css"),
       }),
     },
-    async ({ slug, title, subtitle, theme, visibility, demoBaseUrl, tokens, deckCss }) =>
+    async ({
+      slug,
+      title,
+      subtitle,
+      author,
+      theme,
+      visibility,
+      shareToken,
+      regenerateShareToken,
+      brand,
+      sections,
+      demoBaseUrl,
+      tokens,
+      deckCss,
+    }) =>
       runTool(async () => {
         const updated = await store.updateDeckManifest(
           slug,
-          { title, subtitle, theme, visibility, demoBaseUrl, tokens },
+          {
+            title,
+            subtitle,
+            author,
+            theme,
+            visibility,
+            shareToken,
+            regenerateShareToken,
+            brand,
+            sections,
+            demoBaseUrl,
+            tokens,
+          },
           deckCss,
         );
         if (!updated) return errorResult(`Deck "${slug}" not found`);
         scheduleGitCommit(store.dataDir, `mcp: update deck ${slug}`);
         return jsonResult(updated);
+      }),
+  );
+
+  server.registerTool(
+    "delete_deck",
+    {
+      description: "Permanently delete a deck with all slides, comments and assets.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+      }),
+    },
+    async ({ slug }) =>
+      runTool(async () => {
+        const deleted = await store.deleteDeck(slug);
+        if (!deleted) return errorResult(`Deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: delete deck ${slug}`);
+        return jsonResult({ ok: true, slug });
+      }),
+  );
+
+  server.registerTool(
+    "create_slide",
+    {
+      description:
+        "Add a new slide at a chosen position (insertAt index or after insertAfterId; default: end). The ID is derived from the title unless given.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        title: z.string().min(1).max(200),
+        id: z.string().max(80).optional().describe("Optional slide ID"),
+        html: z.string().optional().describe("Slide HTML fragment"),
+        section: z.string().max(100).optional(),
+        notes: z.string().max(10000).optional(),
+        demoUrl: z.string().max(1000).optional(),
+        demoLabel: z.string().max(200).optional(),
+        hidden: z.boolean().optional(),
+        insertAt: z.number().int().nonnegative().optional(),
+        insertAfterId: SlideIdSchema.optional(),
+      }),
+    },
+    async ({ slug, ...input }) =>
+      runTool(async () => {
+        const slide = await store.createSlide(slug, input);
+        if (!slide) return errorResult(`Deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: create slide ${slug}/${slide.id}`);
+        return jsonResult(slide);
       }),
   );
 
@@ -286,6 +403,261 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
         if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
         scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
         return jsonResult(updated);
+      }),
+  );
+
+  server.registerTool(
+    "add_comment",
+    {
+      description:
+        "Pin a review comment to a slide, optionally anchored to a CSS selector and x/y position (percent).",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        slideId: SlideIdSchema.describe("Slide ID"),
+        body: z.string().min(1).max(4000).describe("Comment text"),
+        selector: z.string().max(500).optional(),
+        textSnippet: z.string().max(500).optional(),
+        xPct: z.number().min(0).max(100).optional(),
+        yPct: z.number().min(0).max(100).optional(),
+        author: z.string().max(120).optional(),
+      }),
+    },
+    async ({ slug, ...input }) =>
+      runTool(async () => {
+        const comment = await store.addComment(slug, input);
+        if (!comment) return errorResult(`Deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: add comment on ${slug}/${comment.slideId}`);
+        return jsonResult(comment);
+      }),
+  );
+
+  server.registerTool(
+    "update_comment",
+    {
+      description: "Edit a review comment's text and/or set its status (open or resolved).",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        commentId: z.string().min(1).max(80).describe("Comment ID"),
+        body: z.string().min(1).max(4000).optional(),
+        status: z.enum(["open", "resolved"]).optional(),
+      }),
+    },
+    async ({ slug, commentId, body, status }) =>
+      runTool(async () => {
+        const updated = await store.updateComment(slug, commentId, { body, status });
+        if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
+        return jsonResult(updated);
+      }),
+  );
+
+  server.registerTool(
+    "delete_comment",
+    {
+      description: "Delete a review comment.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        commentId: z.string().min(1).max(80).describe("Comment ID"),
+      }),
+    },
+    async ({ slug, commentId }) =>
+      runTool(async () => {
+        const deleted = await store.deleteComment(slug, commentId);
+        if (!deleted) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: delete comment ${slug}/${commentId}`);
+        return jsonResult({ ok: true, slug, commentId });
+      }),
+  );
+
+  server.registerTool(
+    "list_assets",
+    {
+      description: "List a deck's assets (images etc.) with size, MIME type and URL.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+      }),
+    },
+    async ({ slug }) =>
+      runTool(async () => {
+        const assets = await store.listAssetDetails(slug);
+        if (!assets) return errorResult(`Deck "${slug}" not found`);
+        return jsonResult({
+          slug,
+          assets: assets.map((a) => ({ ...a, url: `/decks/${slug}/assets/${a.filename}`, src: `assets/${a.filename}` })),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "upload_asset",
+    {
+      description: `Upload an image or other file to a deck (base64, max ${MAX_ASSET_BYTES / 1024 / 1024}MB). Reference it in slide HTML as src="assets/<filename>". An existing file with the same name is replaced.`,
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        filename: AssetNameInput,
+        dataBase64: z.string().min(1).describe("File content as base64 (a data: URL prefix is allowed)"),
+      }),
+    },
+    async ({ slug, filename, dataBase64 }) =>
+      runTool(async () => {
+        const bytes = decodeBase64Payload(dataBase64, MAX_ASSET_BYTES, "Asset");
+        const saved = await uploadAsset(store, slug, filename, bytes);
+        if (!saved) return errorResult(`Deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: upload asset ${saved.filename} to ${slug}`);
+        return jsonResult({ ok: true, ...saved, src: `assets/${saved.filename}` });
+      }),
+  );
+
+  server.registerTool(
+    "get_asset",
+    {
+      description: "Read a deck asset. PNG/JPEG/GIF/WebP come back as images, other files as base64.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        filename: AssetNameInput,
+      }),
+    },
+    async ({ slug, filename }) =>
+      runTool(async () => {
+        const asset = await store.readAsset(slug, filename);
+        if (!asset) return errorResult(`Asset "${filename}" in deck "${slug}" not found`);
+        const base64 = Buffer.from(asset.data).toString("base64");
+        const info = { filename, size: asset.data.byteLength, mimeType: asset.mimeType };
+        if (MCP_IMAGE_TYPES.has(asset.mimeType)) {
+          return {
+            content: [
+              { type: "image", data: base64, mimeType: asset.mimeType },
+              { type: "text", text: JSON.stringify(info, null, 2) },
+            ],
+          };
+        }
+        return jsonResult({ ...info, dataBase64: base64 });
+      }),
+  );
+
+  server.registerTool(
+    "delete_asset",
+    {
+      description: "Delete a deck asset.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+        filename: AssetNameInput,
+      }),
+    },
+    async ({ slug, filename }) =>
+      runTool(async () => {
+        const deleted = await store.deleteAsset(slug, filename);
+        if (!deleted) return errorResult(`Asset "${filename}" in deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: delete asset ${filename} from ${slug}`);
+        return jsonResult({ ok: true, slug, filename });
+      }),
+  );
+
+  server.registerTool(
+    "check_deck",
+    {
+      description:
+        "Validate a deck: manifest, slide files, asset references, forbidden scripts and word density per slide.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+      }),
+    },
+    async ({ slug }) =>
+      runTool(async () => {
+        const result = await checkDeckOnServer(store, slug);
+        if (!result) return errorResult(`Deck "${slug}" not found`);
+        return jsonResult(result);
+      }),
+  );
+
+  server.registerTool(
+    "export_html",
+    {
+      description: "Export a deck as one self-contained HTML file (assets embedded as data URIs).",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+      }),
+    },
+    async ({ slug }) =>
+      runTool(async () => {
+        const html = await buildStandaloneHtml(store, slug);
+        if (!html) return errorResult(`Deck "${slug}" not found`);
+        return { content: [{ type: "text", text: html }] };
+      }),
+  );
+
+  server.registerTool(
+    "export_deck_bundle",
+    {
+      description:
+        "Export a complete deck (manifest, CSS, slide HTML, comments, base64 assets) as a sync bundle, e.g. for backup or copying.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Deck slug"),
+      }),
+    },
+    async ({ slug }) =>
+      runTool(async () => {
+        const bundle = await store.exportSyncBundle(slug);
+        if (!bundle) return errorResult(`Deck "${slug}" not found`);
+        return jsonResult(bundle);
+      }),
+  );
+
+  server.registerTool(
+    "import_deck_bundle",
+    {
+      description:
+        "Replace (or create) a deck from a sync bundle as returned by export_deck_bundle. Slides and assets missing from the bundle are removed.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Target deck slug (must match bundle.manifest.slug)"),
+        bundle: z.record(z.string(), z.unknown()).describe("Sync bundle object"),
+      }),
+    },
+    async ({ slug, bundle }) =>
+      runTool(async () => {
+        const imported = await store.importSyncBundle(slug, bundle);
+        scheduleGitCommit(store.dataDir, `mcp: import sync bundle for ${slug}`);
+        return jsonResult(imported);
+      }),
+  );
+
+  server.registerTool(
+    "import_html_deck",
+    {
+      description:
+        "Create a new deck from a standalone HTML presentation (<section class=\"slide\" data-sec data-notes …>), splitting it into slides.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Slug for the new deck"),
+        html: z.string().min(1).describe("Full HTML document"),
+        title: z.string().max(200).optional(),
+        theme: ThemeNameSchema.optional(),
+        visibility: DeckVisibilitySchema.optional(),
+      }),
+    },
+    async (input) =>
+      runTool(async () => {
+        const imported = await importHtmlDeckFromString(store, input);
+        scheduleGitCommit(store.dataDir, `mcp: import HTML deck ${input.slug}`);
+        return jsonResult(imported);
+      }),
+  );
+
+  server.registerTool(
+    "import_pptx_theme",
+    {
+      description: `Create a new theme from a PowerPoint file (base64, max ${MAX_IMPORT_BYTES / 1024 / 1024}MB): colors, fonts and media are extracted.`,
+      inputSchema: z.object({
+        name: ThemeNameSchema.describe("Name for the new theme"),
+        label: z.string().max(120).optional(),
+        dataBase64: z.string().min(1).describe(".pptx content as base64"),
+      }),
+    },
+    async ({ name, label, dataBase64 }) =>
+      runTool(async () => {
+        const bytes = decodeBase64Payload(dataBase64, MAX_IMPORT_BYTES, "PPTX");
+        const imported = await importPptxThemeFromBytes(store, { name, label, bytes });
+        scheduleGitCommit(store.dataDir, `mcp: import PPTX theme ${name}`);
+        return jsonResult(imported);
       }),
   );
 

@@ -1079,6 +1079,36 @@ export class DeckStore {
     }
   }
 
+  /** Lists a deck's assets with size and MIME type, or `null` if the deck does not exist. */
+  async listAssetDetails(slug: string): Promise<SavedAssetInfo[] | null> {
+    const manifest = await this.getDeckManifest(slug);
+    if (!manifest) return null;
+
+    const assetsDir = safeResolve(this.decksDir, manifest.slug, "assets");
+    const details: SavedAssetInfo[] = [];
+    for (const filename of await this.listAssets(manifest.slug)) {
+      try {
+        const stat = await fs.stat(safeResolve(assetsDir, filename));
+        details.push({ filename, size: stat.size, mimeType: mimeTypeForFilename(filename) });
+      } catch (err) {
+        if (!isEnoent(err)) throw err;
+      }
+    }
+    return details;
+  }
+
+  async deleteAsset(slug: string, filename: string): Promise<boolean> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const validFilename = parseOrThrow(AssetFilenameSchema, filename, "asset filename");
+
+    return this.withDeckLock(validSlug, async () => {
+      const assetPath = safeResolve(this.decksDir, validSlug, "assets", validFilename);
+      if (!(await pathExists(assetPath))) return false;
+      await fs.rm(assetPath, { force: true });
+      return true;
+    });
+  }
+
   async exportSyncBundle(slug: string): Promise<SyncBundle | null> {
     const full = await this.getFullDeck(slug);
     if (!full) return null;

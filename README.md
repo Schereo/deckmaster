@@ -145,12 +145,22 @@ npm run cli -- push my-deck
 
 ## MCP Server & AI Agent Workflow
 
-DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via `Authorization: Bearer <DECKMASTER_API_TOKEN>`:
+DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via `Authorization: Bearer <DECKMASTER_API_TOKEN>`. The REST API and MCP expose the same capabilities (both share `src/server/operations.ts`):
 
-- **Deck & Theme Discovery**: List decks, inspect manifests, read themes, CSS tokens, and full slide HTML.
-- **Slide Authoring & Editing**: Create, update, reorder, show/hide, and delete slides and speaker notes.
-- **Asset & Sync Operations**: Manage deck assets, adjust deck visibility (`public`, `unlisted`, `private`), and import/export sync bundles.
-- **Review Comment Resolution**: Fetch open inline comments (including CSS selector, text snippet, computed styles, and coordinates) and mark comments resolved once addressed.
+| Capability | REST API | MCP tool |
+|---|---|---|
+| Themes | `GET /api/themes`, `GET /api/themes/:name` | `list_themes`, `get_theme` |
+| Import theme from `.pptx` | `POST /api/import/pptx-theme` (multipart `file`, `name`, `label`) | `import_pptx_theme` (base64) |
+| Decks | `GET/POST /api/decks`, `GET/PATCH/DELETE /api/decks/:slug` | `list_decks`, `create_deck`, `get_deck`, `update_deck_meta`, `delete_deck` |
+| Import standalone HTML deck | `POST /api/import/html` (JSON `slug`, `html`) | `import_html_deck` |
+| Slides | `POST /api/decks/:slug/slides`, `GET/PUT/DELETE …/slides/:id`, `PUT …/slides/reorder` | `create_slide`, `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides` |
+| Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
+| Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset` (base64), `get_asset`, `delete_asset` |
+| Validate deck | `GET …/check` | `check_deck` |
+| Export single-file HTML | `GET …/export/html` | `export_html` |
+| Sync bundle (backup/copy) | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
+
+PDF and PPTX export render in the browser studio and are not available headlessly.
 
 See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)** for the agent presentation authoring skill.
 
