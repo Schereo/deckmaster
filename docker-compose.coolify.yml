@@ -23,6 +23,9 @@ services:
       GIT_AUTOPUSH: ${GIT_AUTOPUSH:-false}
       DECKMASTER_INVITER_NAME: ${DECKMASTER_INVITER_NAME:-Tim}
       DECKMASTER_CODEX_TEXT_MODEL: ${DECKMASTER_CODEX_TEXT_MODEL:-}
+      # Coolify's Traefik is one proxy hop; set to 1 to throttle sign-ins per visitor (see DEPLOYMENT.md).
+      DECKMASTER_TRUST_PROXY: ${DECKMASTER_TRUST_PROXY:-}
+      DECKMASTER_MIN_FREE_DISK_MB: ${DECKMASTER_MIN_FREE_DISK_MB:-}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}

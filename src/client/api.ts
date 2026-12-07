@@ -551,6 +551,12 @@ export function normalizeSlideAssetUrls(html: string, slug: string): string {
  * an ordinary web address. Demo URLs are slide metadata that editors can set,
  * and they end up in window.open, where a `javascript:` URL would run with
  * this page's origin. Every caller goes through here, so the check lives here.
+ *
+ * The result is the parsed, absolute URL, so window.open receives exactly the
+ * address that was checked and does not parse the raw text a second time.
+ * Callers keep opening it in the named "deckmaster-demo" window without
+ * `noopener`: with it, browsers put each demo in a new browsing context group
+ * where the name is not found, and every press of D would open another tab.
  */
 export function resolveDemoUrl(
   rawUrl: string | undefined,
@@ -567,13 +573,19 @@ export function resolveDemoUrl(
   try {
     const here = typeof window !== "undefined" ? window.location.href : "http://localhost/";
     const parsed = new URL(candidate, here);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? candidate : null;
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
   } catch {
     return null;
   }
 }
 
-export function appendSlideChrome(
+/**
+ * Not exported on purpose: the brand logo is editor-supplied SVG markup and is
+ * assigned with innerHTML below. That is safe only because the one caller,
+ * buildSlideMarkup, passes an element of an inert DOMParser document whose
+ * markup then goes into a sandboxed slide frame.
+ */
+function appendSlideChrome(
   slideEl: HTMLElement,
   slide: Pick<SlideWithHtml, "id" | "title" | "section" | "demoUrl" | "demoLabel" | "notes">,
   index: number,

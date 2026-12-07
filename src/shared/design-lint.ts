@@ -114,10 +114,33 @@ function decodeEntities(text: string): string {
     .replace(/&#39;|&apos;/gi, "'");
 }
 
+/**
+ * Splits on `<…>` tags like `.split(/<[^>]+>/)`, but with indexOf scans, so a
+ * slide full of unclosed `<` stays linear instead of backtracking from every `<`.
+ */
+export function splitOnTags(html: string): string[] {
+  const parts: string[] = [];
+  let textStart = 0;
+  let pos = 0;
+  for (;;) {
+    const open = html.indexOf("<", pos);
+    if (open === -1) break;
+    const close = html.indexOf(">", open + 1);
+    if (close === -1) break; // no later `<` can close either
+    if (close === open + 1) {
+      pos = open + 1; // `<>` is not a tag
+      continue;
+    }
+    parts.push(html.slice(textStart, open));
+    textStart = pos = close + 1;
+  }
+  parts.push(html.slice(textStart));
+  return parts;
+}
+
 /** Text runs between tags, in document order. */
 function textRuns(html: string): string[] {
-  return stripNonVisible(html)
-    .split(/<[^>]+>/)
+  return splitOnTags(stripNonVisible(html))
     .map((t) => decodeEntities(t).replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }

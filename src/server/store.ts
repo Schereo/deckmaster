@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
+import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -188,6 +188,8 @@ export interface AddCommentInput {
   xPct?: number;
   yPct?: number;
   author?: string;
+  /** Server-set identity of the author ("admin" or a collaborator id). */
+  authorId?: string;
 }
 
 export interface UpdateCommentPatch {
@@ -297,6 +299,99 @@ function buildStarterSlideHtml(kind: "title" | "content", title: string, subtitl
 }
 
 const MAX_THEME_CSS_BYTES = 2 * 1024 * 1024;
+const MiB = 1024 * 1024;
+
+/**
+ * Storage limits. Each is far above what DeckMaster's editor, MCP agents, the
+ * CLI and imports produce; they exist so that one invited collaborator cannot
+ * fill the disk or make every visitor's request load hundreds of megabytes.
+ */
+export interface DeckStoreLimits {
+  /**
+   * Largest slide HTML file. Slides are typically 1–50 KB (inline SVG: a few
+   * hundred KB). The largest a slide can legitimately get is one from an HTML
+   * import, whose whole document is capped at 25 MiB (inline base64 images).
+   */
+  maxSlideHtmlBytes: number;
+  /**
+   * Largest deck CSS a deck update may write; the same 2 MiB cap themes have.
+   * A deck whose CSS is already larger (from an HTML import or a CLI push) may
+   * keep saving it at up to its current size.
+   */
+  maxDeckCssBytes: number;
+  /** Asset files per deck. Real decks hold tens. */
+  maxAssetsPerDeck: number;
+  /**
+   * Total asset bytes per deck. A sync bundle or HTML export of a deck above
+   * ~380 MB of assets already exceeds what V8 can hold in one string.
+   */
+  maxAssetBytesPerDeck: number;
+  /** Comments per deck. A heavily reviewed deck collects a few hundred. */
+  maxCommentsPerDeck: number;
+  /** Size of a deck's comments.json (~700 bytes per real comment). */
+  maxCommentsFileBytes: number;
+  /** Uploads and other growing writes are refused below this much free disk. */
+  minFreeDiskBytes: number;
+}
+
+function minFreeDiskBytesFromEnv(): number {
+  const raw = process.env.DECKMASTER_MIN_FREE_DISK_MB?.trim();
+  const mb = raw ? Number(raw) : NaN;
+  return (Number.isFinite(mb) && mb >= 0 ? mb : 256) * MiB;
+}
+
+export function defaultStoreLimits(): DeckStoreLimits {
+  return {
+    maxSlideHtmlBytes: 32 * MiB,
+    maxDeckCssBytes: MAX_THEME_CSS_BYTES,
+    maxAssetsPerDeck: 2000,
+    maxAssetBytesPerDeck: 1024 * MiB,
+    maxCommentsPerDeck: 5000,
+    maxCommentsFileBytes: 16 * MiB,
+    minFreeDiskBytes: minFreeDiskBytesFromEnv(),
+  };
+}
+
+function formatMb(bytes: number): string {
+  return `${Math.round(bytes / MiB)}MB`;
+}
+
+async function fileSize(target: string): Promise<number> {
+  try {
+    const stat = await fs.stat(target);
+    return stat.isFile() ? stat.size : 0;
+  } catch (err) {
+    if (isEnoent(err)) return 0;
+    throw err;
+  }
+}
+
+/** Total size of the files directly inside `dir` (0 if it does not exist). */
+async function filesSize(dir: string): Promise<number> {
+  let total = 0;
+  try {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      if (entry.isFile()) total += await fileSize(path.join(dir, entry.name));
+    }
+  } catch (err) {
+    if (!isEnoent(err)) throw err;
+  }
+  return total;
+}
+
+/** Files a duplicate must not inherit: the source's invitations and half-written temp files. */
+function isDeckPrivateFile(sourceDeckDir: string, candidate: string): boolean {
+  const name = path.basename(candidate);
+  if (name.startsWith(".tmp-")) return true;
+  return path.dirname(candidate) === sourceDeckDir && name === "collaborators.json";
+}
+
+export interface ListDecksOptions {
+  /** Decks to include; their slide, CSS and comment files are only read when it passes. */
+  filter?: (manifest: DeckManifest) => boolean;
+  /** Include the thumbnail data (first slide HTML, theme and deck CSS). Default true. */
+  previews?: boolean;
+}
 
 /**
  * File-backed storage engine for DeckMaster themes, decks, slides, comments,
@@ -305,16 +400,43 @@ const MAX_THEME_CSS_BYTES = 2 * 1024 * 1024;
 export class DeckStore {
   readonly dataDir: string;
   readonly seedDir?: string;
+  readonly limits: DeckStoreLimits;
   private readonly themesDir: string;
   private readonly decksDir: string;
   private readonly deckLocks = new Map<string, Promise<void>>();
   private seedPromise: Promise<void> | null = null;
 
-  constructor(dataDir: string, seedDir?: string) {
+  constructor(dataDir: string, seedDir?: string, limits: Partial<DeckStoreLimits> = {}) {
     this.dataDir = path.resolve(dataDir);
     this.seedDir = seedDir ? path.resolve(seedDir) : undefined;
+    this.limits = { ...defaultStoreLimits(), ...limits };
     this.themesDir = safeResolve(this.dataDir, "themes");
     this.decksDir = safeResolve(this.dataDir, "decks");
+  }
+
+  /**
+   * Refuses a write that would grow the data volume by `bytes` and leave less
+   * than `minFreeDiskBytes` free. Writes that do not grow it always pass, so
+   * deleting and tidying up keep working on a full disk.
+   */
+  private async assertDiskSpace(bytes: number): Promise<void> {
+    if (bytes <= 0) return;
+    let free: number;
+    try {
+      const stats = await fs.statfs(this.dataDir);
+      free = Number(stats.bavail) * Number(stats.bsize);
+    } catch {
+      return; // No statfs on this platform: nothing to check against.
+    }
+    if (free - bytes < this.limits.minFreeDiskBytes) {
+      throw new StoreError(507, "Not enough free disk space on the server to save this");
+    }
+  }
+
+  private assertSlideHtmlSize(html: string): void {
+    if (Buffer.byteLength(html, "utf8") > this.limits.maxSlideHtmlBytes) {
+      throw new StoreError(413, `Slide HTML exceeds ${formatMb(this.limits.maxSlideHtmlBytes)} size limit`);
+    }
   }
 
   private async withDeckLock<T>(slug: string, fn: () => Promise<T>): Promise<T> {
@@ -451,7 +573,7 @@ export class DeckStore {
   /** Deletes a theme; refuses while any deck still uses it. */
   async deleteTheme(name: string): Promise<boolean> {
     const validName = parseOrThrow(ThemeNameSchema, name, "theme name");
-    const users = (await this.listDecks()).filter((d) => d.theme === validName).map((d) => d.slug);
+    const users = (await this.listDeckManifests()).filter((d) => d.theme === validName).map((d) => d.slug);
     if (users.length > 0) {
       throw new StoreError(409, `Theme "${validName}" is still used by: ${users.join(", ")}`);
     }
@@ -527,27 +649,56 @@ export class DeckStore {
     }
   }
 
-  async listDecks(): Promise<DeckSummary[]> {
+  /** Every deck's manifest, most recently updated first. Reads nothing but deck.json files. */
+  async listDeckManifests(): Promise<DeckManifest[]> {
     if (!(await pathExists(this.decksDir))) {
       return [];
     }
     const entries = await fs.readdir(this.decksDir, { withFileTypes: true });
-    const summaries: DeckSummary[] = [];
-
+    const manifests: DeckManifest[] = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       if (!SlugSchema.safeParse(entry.name).success) continue;
-
       const manifest = await this.getDeckManifest(entry.name);
-      if (!manifest) continue;
+      if (manifest) manifests.push(manifest);
+    }
+    manifests.sort((a, b) => {
+      const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      return Number.isFinite(diff) && diff !== 0
+        ? diff
+        : b.updatedAt.localeCompare(a.updatedAt);
+    });
+    return manifests;
+  }
+
+  /**
+   * Deck summaries for the deck list, most recently updated first. Decks that
+   * `filter` rejects are skipped before any of their slide, CSS or comment
+   * files is read, so a caller only pays for the decks it may see.
+   */
+  async listDecks(options: ListDecksOptions = {}): Promise<DeckSummary[]> {
+    const previews = options.previews !== false;
+    const themes = new Map<string, Promise<{ manifest: ThemeManifest; css: string } | null>>();
+    const themeFor = (name: string) => {
+      let pending = themes.get(name);
+      if (!pending) {
+        pending = this.getTheme(name);
+        themes.set(name, pending);
+      }
+      return pending;
+    };
+
+    const summaries: DeckSummary[] = [];
+    for (const manifest of await this.listDeckManifests()) {
+      if (options.filter && !options.filter(manifest)) continue;
 
       const [comments, theme, deckCss] = await Promise.all([
         this.readCommentsUnsafe(manifest.slug),
-        this.getTheme(manifest.theme),
-        this.readDeckCssUnsafe(manifest.slug),
+        previews ? themeFor(manifest.theme) : Promise.resolve(null),
+        previews ? this.readDeckCssUnsafe(manifest.slug) : Promise.resolve(undefined),
       ]);
 
-      const firstVisibleSlide = manifest.slides.find((s) => !s.hidden);
+      const firstVisibleSlide = previews ? manifest.slides.find((s) => !s.hidden) : undefined;
       const firstSlideHtml = firstVisibleSlide
         ? await this.readSlideHtmlUnsafe(manifest.slug, firstVisibleSlide.file)
         : undefined;
@@ -565,20 +716,13 @@ export class DeckStore {
         slideCount: manifest.slides.length,
         openCommentCount: comments.filter((c) => c.status === "open").length,
         firstSlideHtml,
-        themeCss: theme?.css ?? "",
+        themeCss: previews ? (theme?.css ?? "") : undefined,
         deckCss,
         tokens: manifest.tokens,
         createdAt: manifest.createdAt,
         updatedAt: manifest.updatedAt,
       });
     }
-
-    summaries.sort((a, b) => {
-      const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-      return Number.isFinite(diff) && diff !== 0
-        ? diff
-        : b.updatedAt.localeCompare(a.updatedAt);
-    });
     return summaries;
   }
 
@@ -746,13 +890,24 @@ export class DeckStore {
 
       const validated = parseOrThrow(DeckManifestSchema, candidate, "deck manifest");
       const deckDir = safeResolve(this.decksDir, validSlug);
+      const deckCssPath = safeResolve(deckDir, "theme.css");
+      if (deckCss !== undefined) {
+        // Checked before anything is written, so a refused update changes nothing.
+        const bytes = Buffer.byteLength(deckCss, "utf8");
+        const currentBytes = await fileSize(deckCssPath);
+        const allowed = Math.max(this.limits.maxDeckCssBytes, currentBytes);
+        if (bytes > allowed) {
+          throw new StoreError(413, `Deck CSS exceeds ${formatMb(allowed)} size limit`);
+        }
+        await this.assertDiskSpace(bytes - currentBytes);
+      }
       await writeAtomicFile(
         safeResolve(deckDir, "deck.json"),
         JSON.stringify(validated, null, 2) + "\n",
       );
 
       if (deckCss !== undefined) {
-        await writeAtomicFile(safeResolve(deckDir, "theme.css"), deckCss);
+        await writeAtomicFile(deckCssPath, deckCss);
       }
 
       return this.getFullDeck(validSlug);
@@ -773,7 +928,8 @@ export class DeckStore {
 
   /**
    * Copies a deck (slides, CSS, assets) to a new slug, e.g. to start from a
-   * template. The copy starts private, without share token and comments.
+   * template. The copy starts private, without share token, comments and
+   * collaborators: invitations to the source deck do not open the copy.
    */
   async duplicateDeck(
     sourceSlug: string,
@@ -794,10 +950,12 @@ export class DeckStore {
         throw new StoreError(409, `Deck "${target}" already exists`);
       }
 
-      await fs.cp(safeResolve(this.decksDir, source), targetDir, {
+      const sourceDir = safeResolve(this.decksDir, source);
+      await fs.cp(sourceDir, targetDir, {
         recursive: true,
         errorOnExist: true,
         force: false,
+        filter: (src) => !isDeckPrivateFile(sourceDir, path.resolve(src)),
       });
       try {
         const now = new Date().toISOString();
@@ -889,6 +1047,8 @@ export class DeckStore {
       const html =
         input.html ??
         `<div class="content">\n  <h2 class="h2">${escapeHtml(entry.title)}</h2>\n</div>\n`;
+      this.assertSlideHtmlSize(html);
+      await this.assertDiskSpace(Buffer.byteLength(html, "utf8"));
 
       const slidesDir = safeResolve(this.decksDir, validSlug, "slides");
       await writeAtomicFile(safeResolve(slidesDir, entry.file), html);
@@ -975,6 +1135,8 @@ export class DeckStore {
         const html =
           patch.html ??
           `<div class="content">\n  <h2 class="h2">${escapeHtml(entry.title)}</h2>\n</div>\n`;
+        this.assertSlideHtmlSize(html);
+        await this.assertDiskSpace(Buffer.byteLength(html, "utf8"));
         await writeAtomicFile(safeResolve(slidesDir, entry.file), html);
 
         const nextManifest = parseOrThrow(
@@ -1022,6 +1184,10 @@ export class DeckStore {
       let html: string;
       if (patch.html !== undefined) {
         html = patch.html;
+        // A slide that is already larger (put on disk by hand) stays editable at its size.
+        const existingBytes = Buffer.byteLength(existingHtml, "utf8");
+        if (Buffer.byteLength(html, "utf8") > existingBytes) this.assertSlideHtmlSize(html);
+        await this.assertDiskSpace(Buffer.byteLength(html, "utf8") - existingBytes);
         await writeAtomicFile(safeResolve(slidesDir, nextEntry.file), html);
       } else {
         html = existingHtml;
@@ -1141,6 +1307,21 @@ export class DeckStore {
     return this.readCommentsUnsafe(validSlug);
   }
 
+  /**
+   * Writes comments.json. A write that would make the file larger than
+   * `maxCommentsFileBytes` is refused unless it shrinks the file, so resolving
+   * and deleting always work.
+   */
+  private async writeCommentsUnsafe(slug: string, comments: InlineComment[]): Promise<void> {
+    const commentsPath = safeResolve(this.decksDir, slug, "comments.json");
+    const json = JSON.stringify(comments, null, 2) + "\n";
+    const bytes = Buffer.byteLength(json, "utf8");
+    if (bytes > this.limits.maxCommentsFileBytes && bytes > (await fileSize(commentsPath))) {
+      throw new StoreError(413, "This deck has too much comment text; delete resolved comments first");
+    }
+    await writeAtomicFile(commentsPath, json);
+  }
+
   async addComment(slug: string, input: AddCommentInput): Promise<InlineComment | null> {
     const validSlug = parseOrThrow(SlugSchema, slug, "slug");
 
@@ -1159,6 +1340,7 @@ export class DeckStore {
           xPct: input.xPct ?? 50,
           yPct: input.yPct ?? 50,
           author: input.author ?? "Tim",
+          authorId: input.authorId,
           body: input.body,
           status: "open",
           createdAt: new Date().toISOString(),
@@ -1167,20 +1349,28 @@ export class DeckStore {
       );
 
       const comments = await this.readCommentsUnsafe(validSlug);
+      if (comments.length >= this.limits.maxCommentsPerDeck) {
+        throw new StoreError(
+          413,
+          `A deck can hold at most ${this.limits.maxCommentsPerDeck} comments; delete resolved comments first`,
+        );
+      }
       comments.push(comment);
-      await writeAtomicFile(
-        safeResolve(this.decksDir, validSlug, "comments.json"),
-        JSON.stringify(comments, null, 2) + "\n",
-      );
+      await this.writeCommentsUnsafe(validSlug, comments);
 
       return comment;
     });
   }
 
+  /**
+   * Updates a comment. `authorize` runs under the deck lock with the stored
+   * comment and may throw (e.g. a 403) to refuse the change.
+   */
   async updateComment(
     slug: string,
     id: string,
     patch: UpdateCommentPatch,
+    authorize?: (existing: InlineComment) => void,
   ): Promise<InlineComment | null> {
     const validSlug = parseOrThrow(SlugSchema, slug, "slug");
 
@@ -1193,6 +1383,7 @@ export class DeckStore {
       if (idx === -1) return null;
 
       const existing = comments[idx];
+      authorize?.(existing);
       const nextStatus = patch.status ?? existing.status;
       const nextResolvedAt =
         nextStatus === "resolved"
@@ -1213,16 +1404,18 @@ export class DeckStore {
       );
 
       comments[idx] = updated;
-      await writeAtomicFile(
-        safeResolve(this.decksDir, validSlug, "comments.json"),
-        JSON.stringify(comments, null, 2) + "\n",
-      );
+      await this.writeCommentsUnsafe(validSlug, comments);
 
       return updated;
     });
   }
 
-  async deleteComment(slug: string, id: string): Promise<boolean> {
+  /** Deletes a comment; `authorize` works as in {@link updateComment}. */
+  async deleteComment(
+    slug: string,
+    id: string,
+    authorize?: (existing: InlineComment) => void,
+  ): Promise<boolean> {
     const validSlug = parseOrThrow(SlugSchema, slug, "slug");
 
     return this.withDeckLock(validSlug, async () => {
@@ -1230,15 +1423,14 @@ export class DeckStore {
       if (!manifest) return false;
 
       const comments = await this.readCommentsUnsafe(validSlug);
-      const remaining = comments.filter((c) => c.id !== id);
-      if (remaining.length === comments.length) {
+      const existing = comments.find((c) => c.id === id);
+      if (!existing) {
         return false;
       }
+      authorize?.(existing);
+      const remaining = comments.filter((c) => c.id !== id);
 
-      await writeAtomicFile(
-        safeResolve(this.decksDir, validSlug, "comments.json"),
-        JSON.stringify(remaining, null, 2) + "\n",
-      );
+      await this.writeCommentsUnsafe(validSlug, remaining);
       return true;
     });
   }
@@ -1257,6 +1449,36 @@ export class DeckStore {
 
       const assetsDir = safeResolve(this.decksDir, validSlug, "assets");
       const assetPath = safeResolve(assetsDir, validFilename);
+
+      // Quota over the other files; a file being replaced does not count twice.
+      let otherCount = 0;
+      let otherBytes = 0;
+      let replacedBytes = 0;
+      try {
+        for (const entry of await fs.readdir(assetsDir, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const size = await fileSize(safeResolve(assetsDir, entry.name));
+          if (entry.name === validFilename) {
+            replacedBytes = size;
+          } else {
+            otherCount += 1;
+            otherBytes += size;
+          }
+        }
+      } catch (err) {
+        if (!isEnoent(err)) throw err;
+      }
+      if (otherCount + 1 > this.limits.maxAssetsPerDeck) {
+        throw new StoreError(507, `A deck can hold at most ${this.limits.maxAssetsPerDeck} assets`);
+      }
+      if (otherBytes + data.byteLength > this.limits.maxAssetBytesPerDeck) {
+        throw new StoreError(
+          507,
+          `The deck's assets would exceed ${formatMb(this.limits.maxAssetBytesPerDeck)} in total; delete unused assets first`,
+        );
+      }
+      await this.assertDiskSpace(data.byteLength - replacedBytes);
+
       await writeAtomicFile(assetPath, data);
 
       return {
@@ -1283,6 +1505,38 @@ export class DeckStore {
       };
     } catch (err) {
       if (isEnoent(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Opens an asset for streaming: the caller reads ranges from `handle` and
+   * must close it (a read stream created from it closes it when done).
+   */
+  async openAsset(
+    slug: string,
+    filename: string,
+  ): Promise<{ handle: FileHandle; size: number; mimeType: string } | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const validFilename = parseOrThrow(AssetFilenameSchema, filename, "asset filename");
+
+    const assetPath = safeResolve(this.decksDir, validSlug, "assets", validFilename);
+    let handle: FileHandle;
+    try {
+      handle = await fs.open(assetPath, "r");
+    } catch (err) {
+      if (isEnoent(err) || (err as { code?: string }).code === "EISDIR") return null;
+      throw err;
+    }
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        await handle.close();
+        return null;
+      }
+      return { handle, size: stat.size, mimeType: mimeTypeForFilename(validFilename) };
+    } catch (err) {
+      await handle.close().catch(() => undefined);
       throw err;
     }
   }
@@ -1395,14 +1649,33 @@ export class DeckStore {
       }
     }
 
+    let bytesToWrite = 0;
+    for (const html of slideFilesToWrite.values()) {
+      this.assertSlideHtmlSize(html);
+      bytesToWrite += Buffer.byteLength(html, "utf8");
+    }
+    // A pushed deck may carry the <style> of an imported HTML file, so its CSS
+    // gets the slide HTML bound rather than the 2 MB one for edits.
+    const deckCssBytes = Buffer.byteLength(bundle.deckCss, "utf8");
+    if (deckCssBytes > this.limits.maxSlideHtmlBytes) {
+      throw new StoreError(413, `Deck CSS exceeds ${formatMb(this.limits.maxSlideHtmlBytes)} size limit`);
+    }
+    bytesToWrite += deckCssBytes;
+
     const assetFilesToWrite = new Map<string, Uint8Array>();
     for (const [filename, b64] of Object.entries(bundle.assets)) {
       const validFilename = parseOrThrow(AssetFilenameSchema, filename, "asset filename");
       safeResolve(assetsDir, validFilename);
-      assetFilesToWrite.set(validFilename, Buffer.from(b64, "base64"));
+      const data = Buffer.from(b64, "base64");
+      bytesToWrite += data.byteLength;
+      assetFilesToWrite.set(validFilename, data);
     }
 
     return this.withDeckLock(validSlug, async () => {
+      // The bundle replaces the deck's files, so only growth counts.
+      const currentBytes =
+        (await filesSize(slidesDir)) + (await filesSize(assetsDir)) + (await fileSize(safeResolve(deckDir, "theme.css")));
+      await this.assertDiskSpace(bytesToWrite - currentBytes);
       await fs.mkdir(slidesDir, { recursive: true });
       await fs.mkdir(assetsDir, { recursive: true });
 

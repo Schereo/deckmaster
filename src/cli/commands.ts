@@ -23,6 +23,7 @@ import {
   mimeTypeForFilename,
   normalizeTags,
 } from "../shared/utils.js";
+import { cssUrlValues, removeElements, removeHtmlComments, replaceTags } from "./text-scan.js";
 
 export interface DeckListEntry {
   slug: string;
@@ -117,13 +118,18 @@ function isSafeRelativeAssetPath(relPath: string): boolean {
   return segments.every((seg) => /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(seg) && seg !== "." && seg !== "..");
 }
 
-function countSlideWords(html: string): number {
-  const withoutCommentsAndStyle = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, " ");
-  const textOnly = withoutCommentsAndStyle
-    .replace(/<[^>]+>/g, " ")
+/**
+ * Visible words in a slide. Slide HTML can come from an invited editor and the
+ * server counts it during deck checks, so every step is a linear scan (see
+ * text-scan.ts) instead of a regular expression that backtracks on unclosed
+ * comments, `<style>`/`<script>` blocks or tags.
+ */
+export function countSlideWords(html: string): number {
+  const withoutCommentsAndStyle = removeElements(
+    removeElements(removeHtmlComments(html), "style"),
+    "script",
+  );
+  const textOnly = replaceTags(withoutCommentsAndStyle, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -134,18 +140,21 @@ function countSlideWords(html: string): number {
   return words.length;
 }
 
-function extractLocalAssetRefs(text: string): string[] {
+/** Local `assets/…` references in slide HTML or CSS: `src` attributes, then CSS `url()`. */
+export function extractLocalAssetRefs(text: string): string[] {
   const refs: string[] = [];
 
+  // Linear as it stands: each attempt scans at most to the next quote or space.
   const srcRegex = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
   for (const match of text.matchAll(srcRegex)) {
     const val = (match[1] ?? match[2] ?? match[3] ?? "").trim();
     if (val) refs.push(val);
   }
 
-  const urlRegex = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)/gi;
-  for (const match of text.matchAll(urlRegex)) {
-    const val = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+  // A scanner, not a regular expression: `url(` repeated without ")" made the
+  // expression rescan the rest of the input from every occurrence.
+  for (const raw of cssUrlValues(text)) {
+    const val = raw.trim();
     if (val) refs.push(val);
   }
 

@@ -22,6 +22,12 @@ export interface CommentsOverlayCallbacks {
   onJumpToSlide?: (slideId: string) => void;
   onNotify?: (msg: string, kind?: "info" | "success" | "error") => void;
   defaultAuthor?: string;
+  /**
+   * Name the server will record for the current user's comments, when it is not
+   * theirs to choose (invited collaborators). The composer then shows it instead
+   * of a name field.
+   */
+  lockedAuthor?: () => string | null | undefined;
 }
 
 const TRANSIENT_CLASS_PREFIX = "dm-ui-";
@@ -406,10 +412,14 @@ export class CommentsOverlayController {
     pop.className = "dm-ui-comment-popover";
     pop.dataset.kind = "composer";
 
+    const lockedAuthor = this.callbacks.lockedAuthor?.() || null;
     const storedAuthor =
       (typeof localStorage !== "undefined" ? localStorage.getItem("dm-comment-author") : "") ||
       this.callbacks.defaultAuthor ||
       "Tim";
+    const authorField = lockedAuthor
+      ? `<span class="dm-ui-hint">Commenting as ${escapeHtml(lockedAuthor)}</span>`
+      : `<input class="dm-ui-input" name="author" type="text" aria-label="Your name" placeholder="Your name" value="${escapeHtml(storedAuthor)}" maxlength="120" />`;
 
     pop.innerHTML = `
       <div class="dm-ui-comment-target-chip" title="${escapeHtml(draft.selector)}">${escapeHtml(draft.selector)}</div>
@@ -423,7 +433,7 @@ export class CommentsOverlayController {
           <textarea class="dm-ui-textarea" name="body" aria-label="Comment" placeholder="What should change here?" required></textarea>
         </div>
         <div class="dm-ui-field">
-          <input class="dm-ui-input" name="author" type="text" aria-label="Your name" placeholder="Your name" value="${escapeHtml(storedAuthor)}" maxlength="120" />
+          ${authorField}
         </div>
         <div class="dm-ui-form-foot">
           <span class="dm-ui-hint">⌘/Ctrl + Enter</span>
@@ -440,7 +450,7 @@ export class CommentsOverlayController {
     this.popoverEl = pop;
 
     const form = pop.querySelector("form") as HTMLFormElement;
-    const authorInput = form.elements.namedItem("author") as HTMLInputElement;
+    const authorInput = form.elements.namedItem("author") as HTMLInputElement | null;
     const bodyInput = form.elements.namedItem("body") as HTMLTextAreaElement;
     const submitBtn = form.querySelector("button[type='submit']") as HTMLButtonElement;
 
@@ -454,11 +464,13 @@ export class CommentsOverlayController {
         bodyInput.focus();
         return;
       }
-      const author = authorInput.value.trim() || "Reviewer";
-      try {
-        localStorage.setItem("dm-comment-author", author);
-      } catch {
-        // Ignore storage restrictions
+      const author = lockedAuthor || authorInput?.value.trim() || "Reviewer";
+      if (!lockedAuthor) {
+        try {
+          localStorage.setItem("dm-comment-author", author);
+        } catch {
+          // Ignore storage restrictions
+        }
       }
       submitBtn.disabled = true;
       submitBtn.textContent = "Posting…";

@@ -16,6 +16,24 @@ import {
 } from "../shared/schema.js";
 import { slugify } from "../shared/utils.js";
 import { titleFromSlug } from "./commands.js";
+import {
+  asciiLower,
+  elementBodies,
+  findClassWordElements,
+  firstElementBody,
+  isSpaceCode,
+  isWordCode,
+  removeRanges,
+  replaceTags,
+  skipSpaces,
+  xmlElementBody,
+  xmlTagAttributes,
+} from "./text-scan.js";
+
+// Imported decks and templates come from third parties, and the server imports
+// them on its only thread. Everything that searches a whole document here is a
+// linear scan from text-scan.ts; the regular expressions left in this file only
+// run on short, bounded strings or cannot backtrack.
 
 export interface ImportPptxThemeOptions {
   filePath: string;
@@ -88,7 +106,7 @@ function decodeHtmlEntities(input: string): string {
 }
 
 function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]+>/g, " "))
+  return decodeHtmlEntities(replaceTags(html, " "))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -127,17 +145,16 @@ function relativeLuminance(hex: string): number {
 }
 
 function extractColorFromXmlBlock(block: string): string | undefined {
-  const srgbMatch = block.match(/<(?:[a-z0-9]+:)?srgbClr\b([^>]*)\/?>/i);
-  if (srgbMatch) {
-    const valMatch = srgbMatch[1].match(/\bval\s*=\s*"([0-9a-fA-F]{6})"/i);
+  const srgbAttrs = xmlTagAttributes(block, "srgbClr");
+  if (srgbAttrs !== undefined) {
+    const valMatch = srgbAttrs.match(/\bval\s*=\s*"([0-9a-fA-F]{6})"/i);
     if (valMatch) {
       return `#${valMatch[1].toUpperCase()}`;
     }
   }
 
-  const sysMatch = block.match(/<(?:[a-z0-9]+:)?sysClr\b([^>]*)\/?>/i);
-  if (sysMatch) {
-    const attrs = sysMatch[1];
+  const attrs = xmlTagAttributes(block, "sysClr");
+  if (attrs !== undefined) {
     const lastClrMatch = attrs.match(/\blastClr\s*=\s*"([0-9a-fA-F]{6})"/i);
     if (lastClrMatch) {
       return `#${lastClrMatch[1].toUpperCase()}`;
@@ -150,21 +167,36 @@ function extractColorFromXmlBlock(block: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A font family name as PowerPoint themes write it: letters (any script),
+ * digits, spaces, dots, underscores and hyphens. Nothing that can end a CSS
+ * string or declaration (quotes, backslashes, newlines, `;`, `}`, `<`).
+ */
+const SAFE_FONT_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{0,79}$/u;
+
+/**
+ * The template's font name, or undefined when it is missing, a theme reference
+ * such as "+mj-lt", or not a plain font name. Callers then use their default.
+ */
 function extractFontTypeface(themeXml: string, groupTag: "majorFont" | "minorFont"): string | undefined {
-  const groupRegex = new RegExp(
-    `<(?:[a-z0-9]+:)?${groupTag}\\b[^>]*>([\\s\\S]*?)<\\/(?:[a-z0-9]+:)?${groupTag}>`,
-    "i",
-  );
-  const groupMatch = themeXml.match(groupRegex);
-  if (!groupMatch) return undefined;
+  const group = xmlElementBody(themeXml, groupTag);
+  if (group === undefined) return undefined;
 
-  const latinMatch = groupMatch[1].match(/<(?:[a-z0-9]+:)?latin\b([^>]*)\/?>/i);
-  if (!latinMatch) return undefined;
+  const latinAttrs = xmlTagAttributes(group, "latin");
+  if (latinAttrs === undefined) return undefined;
 
-  const typefaceMatch = latinMatch[1].match(/\btypeface\s*=\s*"([^"]+)"/i);
+  const typefaceMatch = latinAttrs.match(/\btypeface\s*=\s*"([^"]+)"/i);
   const typeface = typefaceMatch?.[1]?.trim();
   if (!typeface || typeface.startsWith("+")) return undefined;
-  return typeface;
+  return SAFE_FONT_NAME.test(typeface) ? typeface : undefined;
+}
+
+/** A CSS string literal. Font names are validated already; this is the second lock. */
+function cssString(value: string): string {
+  const escaped = value
+    .replace(/[\\"]/g, "\\$&")
+    .replace(/[\u0000-\u001f\u007f]/g, (ch) => `\\${ch.charCodeAt(0).toString(16)} `);
+  return `"${escaped}"`;
 }
 
 export async function importPptxTheme(
@@ -203,13 +235,9 @@ export async function importPptxTheme(
 
   const extractedColors: Record<string, string> = {};
   for (const slot of slots) {
-    const slotRegex = new RegExp(
-      `<(?:[a-z0-9]+:)?${slot}\\b[^>]*>([\\s\\S]*?)<\\/(?:[a-z0-9]+:)?${slot}>`,
-      "i",
-    );
-    const slotMatch = themeXml.match(slotRegex);
-    if (slotMatch) {
-      const hex = extractColorFromXmlBlock(slotMatch[1]);
+    const slotBody = xmlElementBody(themeXml, slot);
+    if (slotBody !== undefined) {
+      const hex = extractColorFromXmlBlock(slotBody);
       if (hex) {
         extractedColors[slot] = hex;
       }
@@ -221,8 +249,8 @@ export async function importPptxTheme(
   const masterFile = zip.file("ppt/slideMasters/slideMaster1.xml");
   if (masterFile) {
     const masterXml = await masterFile.async("string");
-    const clrMapMatch = masterXml.match(/<(?:[a-z0-9]+:)?clrMap\b([^>]*)\/?>/i);
-    if (clrMapMatch && /\bbg1\s*=\s*"dk1"/i.test(clrMapMatch[1])) {
+    const clrMapAttrs = xmlTagAttributes(masterXml, "clrMap");
+    if (clrMapAttrs !== undefined && /\bbg1\s*=\s*"dk1"/i.test(clrMapAttrs)) {
       bgUsesDk1 = true;
     }
   }
@@ -249,8 +277,8 @@ export async function importPptxTheme(
   const minorFont = extractFontTypeface(themeXml, "minorFont") ?? majorFont;
   const fonts = Array.from(new Set([majorFont, minorFont, "JetBrains Mono"]));
 
-  const displayFontStack = `"${majorFont}", system-ui, -apple-system, sans-serif`;
-  const bodyFontStack = `"${minorFont}", system-ui, -apple-system, sans-serif`;
+  const displayFontStack = `${cssString(majorFont)}, system-ui, -apple-system, sans-serif`;
+  const bodyFontStack = `${cssString(minorFont)}, system-ui, -apple-system, sans-serif`;
   const monoFontStack = `"JetBrains Mono", ui-monospace, SFMono-Regular, monospace`;
 
   const tokens: Record<string, string> = {
@@ -419,11 +447,33 @@ function hasAnyClass(classAttr: string | undefined, targets: Set<string>): boole
   return classAttr.split(/\s+/).some((cls) => targets.has(cls));
 }
 
-function findMatchingCloseTagEnd(html: string, tagName: string, bodyStartIndex: number): number {
+/** `<name` at `index`, followed by whitespace, `>`, `/>` or the end: `^<name(?:\s|\/?>|$)`, case-insensitive. */
+function isOpenTagAt(html: string, lower: string, index: number, name: string): boolean {
+  if (!lower.startsWith(`<${name}`, index)) return false;
+  const after = index + 1 + name.length;
+  if (after >= html.length) return true;
+  const code = html.charCodeAt(after);
+  return isSpaceCode(code) || code === 62 || (code === 47 && html.charCodeAt(after + 1) === 62);
+}
+
+/** `</name` at `index`, then optional whitespace and `>`: `^<\/name\s*>`, case-insensitive. */
+function isCloseTagAt(html: string, lower: string, index: number, name: string): boolean {
+  if (!lower.startsWith(`</${name}`, index)) return false;
+  let i = index + 2 + name.length;
+  while (i < html.length && isSpaceCode(html.charCodeAt(i))) i++;
+  return html.charCodeAt(i) === 62;
+}
+
+/**
+ * `lower` is `asciiLower(html)`, computed once per document by the caller.
+ * The tag name comes from the imported file, so it is compared as text: it
+ * used to be put into a regular expression, where a name such as `(a+)+b`
+ * backtracked exponentially.
+ */
+function findMatchingCloseTagEnd(html: string, lower: string, tagName: string, bodyStartIndex: number): number {
   let depth = 1;
   let pos = bodyStartIndex;
-  const openRe = new RegExp(`^<${tagName}(?:\\s|\\/?>|$)`, "i");
-  const closeRe = new RegExp(`^<\\/${tagName}\\s*>`, "i");
+  const name = asciiLower(tagName);
 
   while (pos < html.length) {
     const nextLt = html.indexOf("<", pos);
@@ -435,8 +485,7 @@ function findMatchingCloseTagEnd(html: string, tagName: string, bodyStartIndex: 
       continue;
     }
 
-    const slice = html.slice(nextLt);
-    if (closeRe.test(slice)) {
+    if (isCloseTagAt(html, lower, nextLt, name)) {
       const endGt = html.indexOf(">", nextLt);
       if (endGt === -1) return html.length;
       depth -= 1;
@@ -447,7 +496,7 @@ function findMatchingCloseTagEnd(html: string, tagName: string, bodyStartIndex: 
       continue;
     }
 
-    if (openRe.test(slice)) {
+    if (isOpenTagAt(html, lower, nextLt, name)) {
       const endGt = findTagEnd(html, nextLt + 1);
       if (endGt === -1) return html.length;
       const selfClosing = html[endGt - 1] === "/" || VOID_HTML_TAGS.has(tagName.toLowerCase());
@@ -474,9 +523,11 @@ function extractSlideElements(html: string, tagName: "section" | "div"): Extract
   let pos = 0;
   const slideClassSet = new Set(["slide"]);
   const tagPrefix = `<${tagName}`;
+  // Lowercased once: doing it per tag made the import quadratic in tag count.
+  const lower = asciiLower(html);
 
   while (pos < html.length) {
-    const idx = html.toLowerCase().indexOf(tagPrefix, pos);
+    const idx = lower.indexOf(tagPrefix, pos);
     if (idx === -1) break;
 
     const afterName = html[idx + tagPrefix.length] ?? "";
@@ -503,7 +554,7 @@ function extractSlideElements(html: string, tagName: "section" | "div"): Extract
       continue;
     }
 
-    const closeEnd = findMatchingCloseTagEnd(html, tagName, openEnd + 1);
+    const closeEnd = findMatchingCloseTagEnd(html, lower, tagName, openEnd + 1);
     const closingTagLength = `</${tagName}>`.length;
     const innerEnd = Math.max(openEnd + 1, closeEnd - closingTagLength);
     const innerHtml = html.slice(openEnd + 1, innerEnd);
@@ -525,6 +576,7 @@ function stripChromeElements(html: string): {
   let brandName: string | undefined;
   let brandSub: string | undefined;
   let secChipText: string | undefined;
+  const lower = asciiLower(html);
 
   while (pos < html.length) {
     const nextLt = html.indexOf("<", pos);
@@ -567,19 +619,23 @@ function stripChromeElements(html: string): {
       const selfClosing = html[openEnd - 1] === "/" || VOID_HTML_TAGS.has(tagName.toLowerCase());
       const closeEnd = selfClosing
         ? openEnd + 1
-        : findMatchingCloseTagEnd(html, tagName, openEnd + 1);
+        : findMatchingCloseTagEnd(html, lower, tagName, openEnd + 1);
       const elementHtml = html.slice(nextLt, closeEnd);
 
       const classes = new Set((attrs.class ?? "").split(/\s+/));
       if ((classes.has("brand") || classes.has("dm-brand")) && !brandName) {
-        const subMatch = elementHtml.match(/<span[^>]*class\s*=\s*["'][^"']*\bsub\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
-        if (subMatch) {
-          brandSub = stripTags(subMatch[1]);
+        // <span …class="… sub …"…>…</span>, found the way
+        // /<span[^>]*class\s*=\s*["'][^"']*\bsub\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi would.
+        const subSpans = findClassWordElements(elementHtml, {
+          tag: "span",
+          words: ["sub"],
+          close: "</span>",
+          global: true,
+        });
+        if (subSpans.length > 0) {
+          brandSub = stripTags(elementHtml.slice(subSpans[0].bodyStart, subSpans[0].bodyEnd));
         }
-        const withoutSub = elementHtml.replace(
-          /<span[^>]*class\s*=\s*["'][^"']*\bsub\b[^"']*["'][^>]*>[\s\S]*?<\/span>/gi,
-          "",
-        );
+        const withoutSub = removeRanges(elementHtml, subSpans);
         const extractedBrand = stripTags(withoutSub);
         if (extractedBrand) brandName = extractedBrand;
       }
@@ -605,28 +661,108 @@ function stripChromeElements(html: string): {
   };
 }
 
-function inferSlideTitle(innerHtml: string, fallback: string): string {
-  const headingMatch =
-    innerHtml.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i) ??
-    innerHtml.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/i) ??
-    innerHtml.match(/<[a-z0-9]+\b[^>]*class\s*=\s*["'][^"']*\bh[12]\b[^"']*["'][^>]*>([\s\S]*?)<\/[a-z0-9]+>/i);
+/**
+ * The first `<h1>`, else the first `<h2>`, else the first element with class
+ * h1 or h2 (the body up to the next closing tag of any name), as the
+ * expressions
+ *   /<h1\b[^>]*>([\s\S]*?)<\/h1>/i, /<h2\b[^>]*>([\s\S]*?)<\/h2>/i and
+ *   /<[a-z0-9]+\b[^>]*class\s*=\s*["'][^"']*\bh[12]\b[^"']*["'][^>]*>([\s\S]*?)<\/[a-z0-9]+>/i
+ * found it.
+ */
+function findHeadingHtml(innerHtml: string): string | null {
+  const byTag = firstElementBody(innerHtml, "h1") ?? firstElementBody(innerHtml, "h2");
+  if (byTag !== null) return byTag;
+  const [byClass] = findClassWordElements(innerHtml, {
+    tag: null,
+    words: ["h1", "h2"],
+    close: null,
+    global: false,
+  });
+  return byClass ? innerHtml.slice(byClass.bodyStart, byClass.bodyEnd) : null;
+}
 
-  if (headingMatch) {
-    const clean = stripTags(headingMatch[1]);
+function inferSlideTitle(innerHtml: string, fallback: string): string {
+  const headingHtml = findHeadingHtml(innerHtml);
+  if (headingHtml !== null) {
+    const clean = stripTags(headingHtml);
     if (clean) return clean.slice(0, 200);
   }
   return fallback;
 }
 
-function parseJsSectionsObject(html: string): Record<string, string> {
-  const sections: Record<string, string> = {};
-  const match = html.match(/(?:const|let|var)\s+SECTIONS\s*=\s*(\{[\s\S]*?\})\s*;/);
-  if (!match) return sections;
+function isSectionKeyCode(code: number): boolean {
+  return isWordCode(code) || code === 45;
+}
 
-  const pairRegex = /(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9_-]+))\s*:\s*(?:"([^"]*)"|'([^']*)')/g;
-  for (const pair of match[1].matchAll(pairRegex)) {
-    const key = pair[1] ?? pair[2] ?? pair[3];
-    const val = pair[4] ?? pair[5] ?? "";
+/**
+ * Key and value of each match of
+ * /(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9_-]+))\s*:\s*(?:"([^"]*)"|'([^']*)')/g
+ * in order. As an expression it rescanned a long unquoted word from each of
+ * its letters; here a word that fails is not tried again from inside.
+ */
+export function sectionPairs(body: string): Array<[string, string]> {
+  const n = body.length;
+  const pairs: Array<[string, string]> = [];
+  let failedWordEnd = -1;
+  let i = 0;
+  while (i < n) {
+    const c = body.charCodeAt(i);
+    let key: string | null = null;
+    let keyEnd = -1;
+    let bareWord = false;
+    if (c === 34 || c === 39) {
+      const q = body.indexOf(c === 34 ? '"' : "'", i + 1);
+      if (q > i + 1) {
+        key = body.slice(i + 1, q);
+        keyEnd = q + 1;
+      }
+    } else if (isSectionKeyCode(c) && i >= failedWordEnd) {
+      let k = i;
+      while (k < n && isSectionKeyCode(body.charCodeAt(k))) k++;
+      key = body.slice(i, k);
+      keyEnd = k;
+      bareWord = true;
+    }
+    if (key !== null) {
+      const colon = skipSpaces(body, keyEnd);
+      if (body.charCodeAt(colon) === 58) {
+        const v = skipSpaces(body, colon + 1);
+        const quote = body.charCodeAt(v);
+        if (quote === 34 || quote === 39) {
+          const end = body.indexOf(quote === 34 ? '"' : "'", v + 1);
+          if (end !== -1) {
+            pairs.push([key, body.slice(v + 1, end)]);
+            i = end + 1;
+            continue;
+          }
+        }
+      }
+      if (bareWord) failedWordEnd = keyEnd;
+    }
+    i++;
+  }
+  return pairs;
+}
+
+/**
+ * Section labels from a `const SECTIONS = { … };` object in the deck's
+ * script, as /(?:const|let|var)\s+SECTIONS\s*=\s*(\{[\s\S]*?\})\s*;/ found it:
+ * the first declaration, up to the first "}" followed by ";".
+ */
+export function parseJsSectionsObject(html: string): Record<string, string> {
+  const sections: Record<string, string> = {};
+  // Linear: the only repetition is the whitespace right after one keyword.
+  const declaration = /(?:const|let|var)\s+SECTIONS\s*=\s*\{/.exec(html);
+  if (!declaration) return sections;
+  const open = declaration.index + declaration[0].length - 1;
+  let close = html.indexOf("}", open + 1);
+  while (close !== -1 && html.charCodeAt(skipSpaces(html, close + 1)) !== 59) {
+    close = html.indexOf("}", close + 1);
+  }
+  // Later declarations would need a "};" after this one's "{" as well.
+  if (close === -1) return sections;
+
+  for (const [key, val] of sectionPairs(html.slice(open, close + 1))) {
     if (key) sections[key] = decodeHtmlEntities(val);
   }
   return sections;
@@ -661,15 +797,15 @@ export async function importHtmlDeck(
   const htmlPath = path.resolve(options.filePath);
   const rawHtml = await fs.readFile(htmlPath, "utf8");
 
-  const docTitleMatch = rawHtml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const docTitle = firstElementBody(rawHtml, "title");
   const title =
     (options.title ?? "").trim() ||
-    (docTitleMatch ? stripTags(docTitleMatch[1]) : "") ||
+    (docTitle !== null ? stripTags(docTitle) : "") ||
     titleFromSlug(slug);
 
   const styleBlocks: string[] = [];
-  for (const match of rawHtml.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-    const css = match[1].trim();
+  for (const body of elementBodies(rawHtml, "style")) {
+    const css = body.trim();
     if (css) styleBlocks.push(css);
   }
   const deckCss = styleBlocks.join("\n\n");

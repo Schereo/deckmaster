@@ -8,6 +8,8 @@ const SESSION_COOKIE_NAME = "dm_session";
 const SESSION_MAX_AGE_SECONDS = 604800; // 7 days
 const COLLAB_COOKIE_NAME = "dm_collab";
 const COLLAB_MAX_AGE_SECONDS = 1209600; // 14 days
+const DEVICE_COOKIE_NAME = "dm_device";
+const DEVICE_MAX_AGE_SECONDS = 34560000; // 400 days, the most browsers keep a cookie
 
 export interface CollaboratorGrant {
   slug: string;
@@ -46,6 +48,10 @@ export interface AuthService {
   verifySessionCookieValue(value: string | undefined): boolean;
   setSessionCookie(c: Context): void;
   clearSessionCookie(c: Context): void;
+  /** Marks this browser as one that signed in successfully (see getDeviceId). */
+  issueDeviceCookie(c: Context): void;
+  /** The signed device id of a browser that signed in before, if any. */
+  getDeviceId(c: Context): string | null;
   hasValidSession(c: Context): boolean;
   hasValidBearerToken(c: Context): boolean;
   isAuthenticated(c: Context): boolean;
@@ -276,6 +282,49 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     c.header("Set-Cookie", parts.join("; "), { append: true });
   };
 
+  /**
+   * A browser that has signed in successfully before gets a long-lived,
+   * signed device id. Failed logins are throttled per device for such a
+   * browser instead of per address, so someone guessing passwords from the
+   * same address (or through the same reverse proxy) cannot lock it out.
+   * It grants nothing by itself and is only sent to /api/auth.
+   */
+  const issueDeviceCookie = (c: Context): void => {
+    const payload = Buffer.from(
+      JSON.stringify({ type: "device", id: crypto.randomBytes(12).toString("base64url") }),
+      "utf8",
+    ).toString("base64url");
+    const sig = crypto.createHmac("sha256", signingKey).update(payload, "utf8").digest("base64url");
+    const parts = [
+      `${DEVICE_COOKIE_NAME}=${payload}.${sig}`,
+      "HttpOnly",
+      "Path=/api/auth",
+      "SameSite=Lax",
+      `Max-Age=${DEVICE_MAX_AGE_SECONDS}`,
+    ];
+    if (isHttpsRequest(c)) {
+      parts.push("Secure");
+    }
+    c.header("Set-Cookie", parts.join("; "), { append: true });
+  };
+
+  const getDeviceId = (c: Context): string | null => {
+    const raw = getCookie(c, DEVICE_COOKIE_NAME);
+    if (!raw || !authConfigured) return null;
+    const dotIndex = raw.indexOf(".");
+    if (dotIndex <= 0 || dotIndex !== raw.lastIndexOf(".")) return null;
+    const payload = raw.slice(0, dotIndex);
+    const sig = raw.slice(dotIndex + 1);
+    const expectedSig = crypto.createHmac("sha256", signingKey).update(payload, "utf8").digest("base64url");
+    if (!sig || !timingSafeStringEqual(sig, expectedSig)) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { type?: unknown; id?: unknown };
+      return parsed.type === "device" && typeof parsed.id === "string" && parsed.id ? parsed.id : null;
+    } catch {
+      return null;
+    }
+  };
+
   const hasValidSession = (c: Context): boolean => {
     const cookie = getCookie(c, SESSION_COOKIE_NAME);
     return verifySessionCookieValue(cookie);
@@ -298,7 +347,9 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     if (hasApiToken) {
       return hasValidBearerToken(c);
     }
-    return allowInsecureDev;
+    // Same rule as isAuthenticated: the dev flag opens nothing once an admin
+    // password is set.
+    return !authConfigured && allowInsecureDev;
   };
 
   const verifyLogin = (credentials: { password?: unknown; token?: unknown }): boolean => {
@@ -415,6 +466,8 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     verifySessionCookieValue,
     setSessionCookie,
     clearSessionCookie,
+    issueDeviceCookie,
+    getDeviceId,
     hasValidSession,
     hasValidBearerToken,
     isAuthenticated,

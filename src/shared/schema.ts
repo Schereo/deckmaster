@@ -79,6 +79,7 @@ export const PresenceUserSchema = z.object({
   sessionId: z.string().min(1).max(120),
   actorId: z.string().min(1).max(100),
   name: z.string().min(1).max(120),
+  /** Never filled by the server: presence reaches every collaborator, emails are admin-only. */
   email: z.string().max(240).optional(),
   role: z.enum(["admin", "editor", "reviewer"]),
   color: z.string().max(32),
@@ -146,15 +147,44 @@ export const DeckManifestSchema = z.object({
 });
 export type DeckManifest = z.infer<typeof DeckManifestSchema>;
 
+/**
+ * Bounds for the style hints a comment carries. The editor sends five short
+ * properties (fontSize, fontWeight, color, backgroundColor, padding), each well
+ * under 64 characters; these limits leave room for several times that.
+ */
+export const COMMENT_STYLE_LIMITS = Object.freeze({
+  maxKeys: 32,
+  maxKeyLength: 64,
+  maxValueLength: 256,
+});
+
+export const CommentStylesSchema = z
+  .record(
+    z.string().max(COMMENT_STYLE_LIMITS.maxKeyLength),
+    z.string().max(COMMENT_STYLE_LIMITS.maxValueLength),
+  )
+  .refine(
+    (styles) => Object.keys(styles).length <= COMMENT_STYLE_LIMITS.maxKeys,
+    `A comment can carry at most ${COMMENT_STYLE_LIMITS.maxKeys} computed styles`,
+  );
+
 export const InlineCommentSchema = z.object({
   id: z.string().min(1).max(80),
   slideId: SlideIdSchema,
   selector: z.string().max(500).default(""),
   textSnippet: z.string().max(500).default(""),
-  computedStyles: z.record(z.string(), z.string()).optional(),
+  // Stored comments from before the bound must keep loading: an oversized
+  // value is dropped (it is only a styling hint) instead of failing the deck.
+  computedStyles: CommentStylesSchema.optional().catch(undefined),
   xPct: z.number().min(0).max(100).default(50),
   yPct: z.number().min(0).max(100).default(50),
   author: z.string().max(120).default("Tim"),
+  /**
+   * Who wrote the comment, set by the server: "admin" or the collaborator's
+   * id. Ownership checks compare this, never the free-text `author` name.
+   * Comments from before this field existed have none.
+   */
+  authorId: z.string().min(1).max(100).optional(),
   body: z.string().min(1).max(4000),
   status: z.enum(["open", "resolved"]).default("open"),
   createdAt: z.string(),

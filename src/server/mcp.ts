@@ -12,6 +12,7 @@ import {
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
 import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
+import type { SlotQueue } from "./guards.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import { CodexError } from "./codex.js";
 import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator } from "./image-gen.js";
@@ -64,6 +65,8 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
 export interface DeckMcpServices {
   imageGen?: ImageGenerator;
   wording?: WordingService;
+  /** Shared with the REST export, so HTML exports never run more than its limit at once. */
+  exportQueue?: SlotQueue;
 }
 
 /** Sent to every MCP client on initialize, so agents without the deckmaster skill get the essentials. */
@@ -80,7 +83,7 @@ export function createDeckMcpServer(
   collab?: CollabHub,
   services: DeckMcpServices = {},
 ): McpServer {
-  const { imageGen, wording } = services;
+  const { imageGen, wording, exportQueue } = services;
   const server = new McpServer(
     {
       name: "deckmaster",
@@ -164,7 +167,8 @@ export function createDeckMcpServer(
     },
     async () =>
       runTool(async () => {
-        const decks = await store.listDecks();
+        // The compact list needs no thumbnails, so no slide or CSS files are read.
+        const decks = await store.listDecks({ previews: false });
         const compact = decks.map((d) => ({
           slug: d.slug,
           title: d.title,
@@ -324,6 +328,7 @@ export function createDeckMcpServer(
       runTool(async () => {
         const deleted = await store.deleteDeck(slug);
         if (!deleted) return errorResult(`Deck "${slug}" not found`);
+        collab?.disconnectDeck(slug);
         scheduleGitCommit(store.dataDir, `mcp: delete deck ${slug}`);
         return jsonResult({ ok: true, slug });
       }),
@@ -539,7 +544,8 @@ export function createDeckMcpServer(
     },
     async ({ slug, ...input }) =>
       runTool(async () => {
-        const comment = await store.addComment(slug, input);
+        // MCP callers hold the API token, i.e. act as the admin.
+        const comment = await store.addComment(slug, { ...input, authorId: "admin" });
         if (!comment) return errorResult(`Deck "${slug}" not found`);
         collab?.broadcast(slug, "comment_added", { comment });
         scheduleGitCommit(store.dataDir, `mcp: add comment on ${slug}/${comment.slideId}`);
@@ -805,9 +811,10 @@ export function createDeckMcpServer(
         slug: SlugSchema.describe("Deck slug"),
       }),
     },
-    async ({ slug }) =>
+    async ({ slug }, extra) =>
       runTool(async () => {
-        const html = await buildStandaloneHtml(store, slug);
+        const build = () => buildStandaloneHtml(store, slug);
+        const html = exportQueue ? await exportQueue.run(build, extra.signal) : await build();
         if (!html) return errorResult(`Deck "${slug}" not found`);
         return { content: [{ type: "text", text: html }] };
       }),
