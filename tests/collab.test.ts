@@ -360,4 +360,140 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
     expect(JSON.stringify(bundle)).not.toContain("coeditor@example.com");
     expect(JSON.stringify(bundle)).not.toContain("collaborators");
   });
+  it("keeps tags and the share token away from collaborators in responses and live events", async () => {
+    const app = createTestApp();
+    const json = { "Content-Type": "application/json" };
+
+    const loginRes = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    const adminCookie = `dm_session=${extractCookies(loginRes).dm_session}`;
+    const admin = { ...json, Cookie: adminCookie };
+
+    // The admin files the deck under a tag and shares it by link.
+    const setup = await app.request("/api/decks/private-deck", {
+      method: "PATCH",
+      headers: admin,
+      body: JSON.stringify({ tags: ["Work"], visibility: "unlisted" }),
+    });
+    const adminManifest = (await setup.json()).manifest;
+    expect(adminManifest.tags).toEqual(["Work"]);
+    expect(adminManifest.shareToken).toBeTruthy();
+
+    const inviteRes = await app.request("/api/decks/private-deck/collaborators/invite", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ email: "editor@example.com", role: "editor", locale: "en", sendEmail: false }),
+    });
+    const inviteToken = new URL((await inviteRes.json()).inviteUrl).searchParams.get("invite")!;
+    const acceptRes = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ slug: "private-deck", token: inviteToken, name: "Elena" }),
+    });
+    const editor = { ...json, Cookie: `dm_collab=${extractCookies(acceptRes).dm_collab}` };
+
+    const expectScrubbed = (manifest: { tags: string[]; shareToken?: string }) => {
+      expect(manifest.tags).toEqual([]);
+      expect(manifest.shareToken).toBeUndefined();
+    };
+
+    const deck = await (await app.request("/api/decks/private-deck", { headers: editor })).json();
+    expect(deck.accessRole).toBe("editor");
+    expectScrubbed(deck.manifest);
+
+    // Every route an editor can write to answers with a manifest.
+    const patched = await app.request("/api/decks/private-deck", {
+      method: "PATCH",
+      headers: editor,
+      body: JSON.stringify({ subtitle: "Edited by a collaborator" }),
+    });
+    expect(patched.status).toBe(200);
+    expectScrubbed((await patched.json()).manifest);
+
+    const forbiddenTags = await app.request("/api/decks/private-deck", {
+      method: "PATCH",
+      headers: editor,
+      body: JSON.stringify({ tags: ["Mine"] }),
+    });
+    expect(forbiddenTags.status).toBe(403);
+
+    const created = await app.request("/api/decks/private-deck/slides", {
+      method: "POST",
+      headers: editor,
+      body: JSON.stringify({ title: "Added by editor", html: "<div class=\"content\"></div>" }),
+    });
+    expect(created.status).toBe(201);
+    const createdJson = await created.json();
+    expectScrubbed(createdJson.manifest);
+    const slideIds: string[] = createdJson.manifest.slides.map((sl: { id: string }) => sl.id);
+
+    const upserted = await app.request(`/api/decks/private-deck/slides/${createdJson.slide.id}`, {
+      method: "PUT",
+      headers: editor,
+      body: JSON.stringify({ html: "<div class=\"content\"><p>Changed</p></div>" }),
+    });
+    expect(upserted.status).toBe(200);
+    expectScrubbed((await upserted.json()).manifest);
+
+    const reordered = await app.request("/api/decks/private-deck/slides/reorder", {
+      method: "PUT",
+      headers: editor,
+      body: JSON.stringify({ slideIds: [...slideIds].reverse() }),
+    });
+    expect(reordered.status).toBe(200);
+    expectScrubbed((await reordered.json()).manifest);
+
+    // Live events: the same broadcast reaches the admin in full and the editor scrubbed.
+    const openStream = async (headers: Record<string, string>, sessionId: string) => {
+      const res = await app.request(`/api/decks/private-deck/collab/stream?sessionId=${sessionId}`, { headers });
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const nextEvent = async (name: string): Promise<{ manifest: { tags: string[]; shareToken?: string } }> => {
+        const deadline = Date.now() + 4000;
+        for (;;) {
+          const match = buffer.match(new RegExp(`event: ${name}\\ndata: (.*)\\n\\n`));
+          if (match) {
+            buffer = buffer.slice(match.index! + match[0].length);
+            return JSON.parse(match[1]);
+          }
+          if (Date.now() > deadline) throw new Error(`No ${name} event received`);
+          const { value, done } = await reader.read();
+          if (done) throw new Error("Stream closed early");
+          buffer += decoder.decode(value, { stream: true });
+        }
+      };
+      return { reader, nextEvent };
+    };
+
+    const editorStream = await openStream(editor, "editor-tab");
+    const adminStream = await openStream(admin, "admin-tab");
+    await editorStream.nextEvent("presence");
+    await adminStream.nextEvent("presence");
+
+    const deleted = await app.request(`/api/decks/private-deck/slides/${createdJson.slide.id}`, {
+      method: "DELETE",
+      headers: editor,
+    });
+    expect(deleted.status).toBe(200);
+    expectScrubbed((await deleted.json()).manifest);
+
+    expectScrubbed((await editorStream.nextEvent("slide_deleted")).manifest);
+    const adminEvent = await adminStream.nextEvent("slide_deleted");
+    expect(adminEvent.manifest.tags).toEqual(["Work"]);
+    expect(adminEvent.manifest.shareToken).toBe(adminManifest.shareToken);
+
+    await editorStream.reader.cancel();
+    await adminStream.reader.cancel();
+
+    // Nothing the editor did touched what the admin stored.
+    const after = (await (await app.request("/api/decks/private-deck", { headers: admin })).json()).manifest;
+    expect(after.tags).toEqual(["Work"]);
+    expect(after.shareToken).toBe(adminManifest.shareToken);
+    expect(after.subtitle).toBe("Edited by a collaborator");
+  });
 });
