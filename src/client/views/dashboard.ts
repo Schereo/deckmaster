@@ -13,6 +13,7 @@ import {
   resolveSlideAssetUrls,
   scopeCss,
 } from "../api.js";
+import { bindThemeToggleButton } from "../ui-theme.js";
 
 export interface DashboardViewOptions {
   getAuthStatus: (forceRefresh?: boolean) => Promise<AuthStatus>;
@@ -41,6 +42,7 @@ export class DashboardView {
   private gridEl!: HTMLElement;
   private navActionsEl!: HTMLElement;
   private modalEl: HTMLElement | null = null;
+  private unsubThemeToggle: (() => void) | null = null;
 
   constructor(mountEl: HTMLElement, opts: DashboardViewOptions) {
     this.mountEl = mountEl;
@@ -59,12 +61,15 @@ export class DashboardView {
     document.body.classList.remove("dm-deck", "dm-stacked");
     document.title = "DeckMaster — Presentations";
     this.buildShell();
+    this.renderNavActions();
     void this.refresh();
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.unsubThemeToggle?.();
+    this.unsubThemeToggle = null;
     this.resizeObserver.disconnect();
     this.closeModal();
     this.mountEl.innerHTML = "";
@@ -154,6 +159,9 @@ export class DashboardView {
   }
 
   private renderNavActions(): void {
+    this.unsubThemeToggle?.();
+    this.unsubThemeToggle = null;
+
     const authLabel =
       this.authStatus.authenticated && this.authStatus.authConfigured
         ? "Sign Out"
@@ -165,9 +173,15 @@ export class DashboardView {
           ? `<span class="dm-ui-pill dm-ui-pill--unlisted" title="DECKMASTER_PASSWORD is unset; local insecure dev mode active">Dev Mode</span>`
           : ""
       }
+      <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon" data-theme-toggle></button>
       <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-auth-btn>${authLabel}</button>
       <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--primary" data-new-deck>+ New Deck</button>
     `;
+
+    const themeBtn = this.navActionsEl.querySelector("[data-theme-toggle]") as HTMLButtonElement | null;
+    if (themeBtn) {
+      this.unsubThemeToggle = bindThemeToggleButton(themeBtn);
+    }
 
     this.navActionsEl.querySelector("[data-auth-btn]")?.addEventListener("click", async () => {
       if (this.authStatus.authenticated && this.authStatus.authConfigured) {
@@ -543,7 +557,7 @@ export class DashboardView {
           <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
         </div>
         <div class="dm-ui-modal-body">
-          <p class="dm-ui-hint" style="margin:0;color:#cbd5e1;font-size:13.5px">
+          <p class="dm-ui-hint" style="margin:0;color:var(--dm-ui-text-secondary);font-size:13.5px">
             Permanently delete <b>${escapeHtml(deck.title)}</b> (<code class="dm-ui-mono">/${escapeHtml(deck.slug)}</code>) and all of its slides, assets, and review comments?
           </p>
           <div class="dm-ui-error-banner" style="display:none;margin-top:12px" data-err></div>

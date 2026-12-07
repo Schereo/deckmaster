@@ -10,7 +10,7 @@ Built for [Schereo/deckmaster](https://github.com/Schereo/deckmaster).
 
 - **Lightweight (~150–250 MB Node Container, Zero Chromium Bloat)**: Runs cleanly on a 512 MB VPS. Unlike server-side Puppeteer renderers that ship a 300+ MB browser binary, DeckMaster uses `PUPPETEER_SKIP_DOWNLOAD=true` on install and delegates PDF printing and PPTX export (`dom-to-pptx`) to the client browser.
 - **Git-Friendly File-Per-Slide Format**: Every deck lives under `data/decks/<slug>/` with one HTML fragment per slide (`slides/*.html`), a JSON manifest, optional CSS overrides, local assets, and JSON review comments.
-- **Live Web Presenter + Manual Browser Editing**: Fixed 1920×1080 16:9 stage scaled smoothly to any viewport, complete with inline browser editing (`E`), grid overview (`G`), speaker notes (`N`/`S`), and live demo links (`D`).
+- **Live Web Presenter + Manual Browser Editing**: Fixed 1920×1080 16:9 stage scaled smoothly to any viewport, Dark & Light UI themes (slides keep their own theme), inline browser editing (`E`), grid overview (`G`), speaker notes (`N`/`S`), and live demo links (`D`).
 - **Visual Inline Review Comments (`C`)**: Click anywhere on a slide in the browser to leave pinned feedback. DeckMaster records coordinates, CSS selectors, text snippets, and computed styles so AI agents can pinpoint and fix exact elements.
 - **MCP Server + CLI Sync for AI Agents**: Connect remote coding agents directly over Streamable HTTP (`/mcp`) or sync locally with `deckmaster push` / `deckmaster pull`.
 - **Multi-Format Export**: Export single-file self-contained HTML (`export-html`), print-ready 1920×1080 PDF (`?print`), or `.pptx` directly from the browser.
@@ -132,9 +132,10 @@ Run commands locally during development with `npm run cli -- <command>` (or `dec
 Example remote sync workflow:
 
 ```bash
-export DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
-export DECKMASTER_API_TOKEN="your-api-token"
+# Store DECKMASTER_REMOTE_URL and DECKMASTER_API_TOKEN securely in .env (chmod 600)
+./scripts/set-api-key.sh
 
+# The CLI auto-loads .env / .env.local from your working directory
 npm run cli -- pull my-deck
 npm run cli -- comments my-deck
 npm run cli -- check my-deck

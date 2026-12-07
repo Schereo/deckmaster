@@ -14,7 +14,7 @@ import {
   scaffoldDeck,
 } from "../src/cli/commands.js";
 import { importHtmlDeck, importPptxTheme } from "../src/cli/importers.js";
-import { runCli } from "../src/cli/index.js";
+import { loadEnvFiles, parseEnvContent, runCli } from "../src/cli/index.js";
 import {
   DeckManifestSchema,
   SyncBundleSchema,
@@ -415,5 +415,51 @@ describe("DeckMaster CLI & Importers", () => {
       await fsp.readFile(path.join(targetDataDir, "decks", "sync-demo", "assets", "badge.svg"), "utf8"),
     ).toBe("<svg></svg>");
     expect((await checkDeck("sync-demo", targetDataDir)).ok).toBe(true);
+  });
+
+  it("loads .env and .env.local in priority order and honors DECKMASTER_API_TOKEN / DECKMASTER_REMOTE_URL", async () => {
+    const parsed = parseEnvContent(`
+# comment line
+DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
+export DECKMASTER_API_TOKEN='tok_single_'\\''quote'
+INLINE_COMMENT=abc # trailing comment
+`);
+    expect(parsed).toEqual({
+      DECKMASTER_REMOTE_URL: "https://presentations.timsigl.de",
+      DECKMASTER_API_TOKEN: "tok_single_'quote",
+      INLINE_COMMENT: "abc",
+    });
+
+    const dirA = path.join(tmpRoot, "env-primary");
+    const dirB = path.join(tmpRoot, "env-fallback");
+    await fsp.mkdir(dirA, { recursive: true });
+    await fsp.mkdir(dirB, { recursive: true });
+
+    await fsp.writeFile(
+      path.join(dirA, ".env.local"),
+      `DECKMASTER_API_TOKEN="from-local"\nLOCAL_ONLY=1\n`,
+      "utf8",
+    );
+    await fsp.writeFile(
+      path.join(dirA, ".env"),
+      `DECKMASTER_API_TOKEN="from-env"\nDECKMASTER_REMOTE_URL="https://env-a.example"\n`,
+      "utf8",
+    );
+    await fsp.writeFile(
+      path.join(dirB, ".env"),
+      `DECKMASTER_REMOTE_URL="https://fallback.example"\nFALLBACK_ONLY="yes"\n`,
+      "utf8",
+    );
+
+    const mockEnv: NodeJS.ProcessEnv = {
+      ALREADY_SET: "from-shell",
+    };
+    loadEnvFiles([dirA, dirB], mockEnv);
+
+    expect(mockEnv.ALREADY_SET).toBe("from-shell");
+    expect(mockEnv.DECKMASTER_API_TOKEN).toBe("from-local");
+    expect(mockEnv.DECKMASTER_REMOTE_URL).toBe("https://env-a.example");
+    expect(mockEnv.LOCAL_ONLY).toBe("1");
+    expect(mockEnv.FALLBACK_ONLY).toBe("yes");
   });
 });

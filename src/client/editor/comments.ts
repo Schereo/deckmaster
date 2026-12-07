@@ -602,7 +602,7 @@ export function renderCommentsInspectorPanel(params: {
         <button type="button" class="dm-ui-btn dm-ui-btn--xs ${filter === "resolved" ? "is-active" : ""}" data-filter="resolved">Resolved (${resolvedCount})</button>
         <button type="button" class="dm-ui-btn dm-ui-btn--xs ${filter === "all" ? "is-active" : ""}" data-filter="all">All (${comments.length})</button>
       </div>
-      <label class="dm-ui-checkbox-row" style="font-size:11.5px;color:#94a3b8">
+      <label class="dm-ui-checkbox-row" style="font-size:11.5px;color:var(--dm-ui-text-muted)">
         <input type="checkbox" data-act="toggle-pins" ${showPins ? "checked" : ""} />
         Show pins
       </label>
@@ -665,10 +665,10 @@ export function renderCommentsInspectorPanel(params: {
         <div style="display:flex;align-items:center;gap:6px;min-width:0">
           ${
             pinNum
-              ? `<span class="dm-ui-pill" style="background:rgba(232,121,249,.2);border-color:rgba(232,121,249,.45);color:#f5d0fe">#${pinNum}</span>`
+              ? `<span class="dm-ui-pill dm-ui-pill--accent2">#${pinNum}</span>`
               : `<span class="dm-ui-pill dm-ui-pill--public">✓</span>`
           }
-          <span style="font-size:12px;font-weight:700;color:#e2e8f0;truncate">
+          <span style="font-size:12px;font-weight:700;color:var(--dm-ui-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
             ${slideNum ? `Slide ${slideNum}` : escapeHtml(comment.slideId)}
           </span>
           <span class="dm-ui-hint" style="font-size:11px">· ${escapeHtml(comment.author)}</span>

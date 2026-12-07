@@ -21,6 +21,7 @@ import {
   updateSlide,
   uploadAsset,
 } from "../api.js";
+import { bindThemeToggleButton } from "../ui-theme.js";
 import {
   CommentsOverlayController,
   renderCommentsInspectorPanel,
@@ -252,6 +253,7 @@ export class EditorStudio {
   private assetInputEl!: HTMLInputElement;
   private formatColorInputEl!: HTMLInputElement;
   private resizeObserver: ResizeObserver;
+  private unsubThemeToggle: (() => void) | null = null;
   private destroyed = false;
 
   constructor(mountTarget: HTMLElement, opts: EditorStudioOptions) {
@@ -328,6 +330,8 @@ export class EditorStudio {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.unsubThemeToggle?.();
+    this.unsubThemeToggle = null;
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -373,6 +377,7 @@ export class EditorStudio {
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-pdf">PDF</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-pptx">PPTX</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-top="export-html">HTML</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon" data-top="theme"></button>
         </div>
       </header>
       <div class="dm-ui-studio-workspace">
@@ -462,6 +467,11 @@ export class EditorStudio {
     this.rootEl.querySelector("[data-top='export-html']")?.addEventListener("click", () => {
       this.opts.onExportHtml();
     });
+    const themeBtn = this.rootEl.querySelector("[data-top='theme']") as HTMLButtonElement | null;
+    if (themeBtn) {
+      this.unsubThemeToggle?.();
+      this.unsubThemeToggle = bindThemeToggleButton(themeBtn);
+    }
 
     // Filmstrip controls
     const collapseBtn = this.rootEl.querySelector("[data-film='collapse']") as HTMLButtonElement;
@@ -1234,7 +1244,7 @@ export class EditorStudio {
             <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-close>✕</button>
           </div>
           <div class="dm-ui-modal-body">
-            <div style="border-radius:10px;overflow:hidden;border:1px solid rgba(148,163,184,.2);background:#071021;margin-bottom:12px;max-height:200px;display:grid;place-items:center">
+            <div style="border-radius:10px;overflow:hidden;border:1px solid var(--dm-ui-border-mid);background:var(--dm-ui-preview-bg);margin-bottom:12px;max-height:200px;display:grid;place-items:center">
               <img src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(uploaded.filename)}" style="max-width:100%;max-height:200px;object-fit:contain" />
             </div>
             <div class="dm-ui-info-banner dm-ui-mono" style="font-size:12px">${escapeHtml(assetRelPath)}</div>
@@ -1420,8 +1430,8 @@ export class EditorStudio {
           return `
             <div class="dm-ui-color-row">
               <div>
-                <div style="font-size:12.5px;font-weight:600;color:#e2e8f0">${escapeHtml(label)}</div>
-                <div class="dm-ui-mono" style="font-size:10.5px;color:#64748b">${escapeHtml(key)}</div>
+                <div style="font-size:12.5px;font-weight:600;color:var(--dm-ui-text)">${escapeHtml(label)}</div>
+                <div class="dm-ui-mono" style="font-size:10.5px;color:var(--dm-ui-text-subtle)">${escapeHtml(key)}</div>
               </div>
               <div class="dm-ui-color-input-group">
                 <input class="dm-ui-color-swatch" type="color" value="${escapeHtml(hexVal)}" data-token-picker="${escapeHtml(key)}" />
@@ -1635,7 +1645,7 @@ export class EditorStudio {
             <h3 class="dm-ui-modal-title">${escapeHtml(title)}</h3>
           </div>
           <div class="dm-ui-modal-body">
-            <p class="dm-ui-hint" style="margin:0;color:#cbd5e1;font-size:13.5px">${escapeHtml(message)}</p>
+            <p class="dm-ui-hint" style="margin:0;color:var(--dm-ui-text-secondary);font-size:13.5px">${escapeHtml(message)}</p>
           </div>
           <div class="dm-ui-modal-footer">
             <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-no>Cancel</button>

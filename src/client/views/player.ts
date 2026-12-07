@@ -24,6 +24,7 @@ import {
   exportDeckToPdf,
   exportDeckToPptx,
 } from "../export/exporter.js";
+import { bindThemeToggleButton } from "../ui-theme.js";
 
 export interface PlayerViewOptions {
   slug: string;
@@ -60,6 +61,7 @@ export class PlayerView {
 
   private commentsOverlay: CommentsOverlayController;
   private editorStudio: EditorStudio | null = null;
+  private themeUnsubs: Array<() => void> = [];
 
   constructor(mountEl: HTMLElement, opts: PlayerViewOptions) {
     this.mountEl = mountEl;
@@ -127,6 +129,7 @@ export class PlayerView {
     window.removeEventListener("mousemove", this.bumpHudActivity);
     window.removeEventListener("click", this.handleDocumentClick);
 
+    this.clearThemeUnsubs();
     if (this.editorStudio) {
       await this.editorStudio.flushAndDestroy();
       this.editorStudio = null;
@@ -137,6 +140,13 @@ export class PlayerView {
     clearDeckStylesFromDocument();
     document.body.classList.remove("dm-deck", "dm-stacked");
     this.mountEl.innerHTML = "";
+  }
+
+  private clearThemeUnsubs(): void {
+    for (const unsub of this.themeUnsubs) {
+      unsub();
+    }
+    this.themeUnsubs = [];
   }
 
   private effectiveToken(): string | undefined {
@@ -240,12 +250,14 @@ export class PlayerView {
     this.mountEl.appendChild(stage);
 
     if (!this.opts.print) {
+      this.clearThemeUnsubs();
       const bar = document.createElement("div");
       bar.className = "dm-ui-stacked-bar";
       bar.innerHTML = `
         <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-act="home">Dashboard</button>
         <button type="button" class="dm-ui-btn dm-ui-btn--xs" data-act="present">Present View</button>
         <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--primary" data-act="print">Print / Save PDF</button>
+        <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon" data-act="theme"></button>
       `;
       bar.querySelector("[data-act='home']")?.addEventListener("click", () => {
         this.opts.onNavigate("/");
@@ -257,6 +269,10 @@ export class PlayerView {
       bar.querySelector("[data-act='print']")?.addEventListener("click", () => {
         window.print();
       });
+      const themeBtn = bar.querySelector("[data-act='theme']") as HTMLButtonElement | null;
+      if (themeBtn) {
+        this.themeUnsubs.push(bindThemeToggleButton(themeBtn));
+      }
       this.mountEl.appendChild(bar);
     }
 
@@ -448,7 +464,7 @@ export class PlayerView {
       <div class="dm-ui-notes-body">${
         slide.notes?.trim()
           ? escapeHtml(slide.notes)
-          : `<span style="color:#64748b">No speaker notes on this slide. Press E to edit notes.</span>`
+          : `<span style="color:var(--dm-ui-text-subtle)">No speaker notes on this slide. Press E to edit notes.</span>`
       }</div>
       <div class="dm-ui-notes-foot">
         <span>←/→ Navigate · G Grid · C Comments · E Edit · F Fullscreen · S Demo Base</span>
@@ -471,6 +487,7 @@ export class PlayerView {
   }
 
   private buildHud(): void {
+    this.clearThemeUnsubs();
     const hud = document.createElement("div");
     hud.className = "dm-ui-hud";
     hud.innerHTML = `
@@ -487,7 +504,14 @@ export class PlayerView {
       <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="edit" title="Edit Studio (E)">Edit</button>
       <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="share" title="Share &amp; Visibility">Share</button>
       <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--ghost" data-hud="export" title="Export PDF / PPTX / HTML">Export</button>
+      <span class="dm-ui-hud-sep"></span>
+      <button type="button" class="dm-ui-btn dm-ui-btn--xs dm-ui-btn--icon dm-ui-btn--ghost" data-hud="theme"></button>
     `;
+
+    const themeBtn = hud.querySelector("[data-hud='theme']") as HTMLButtonElement | null;
+    if (themeBtn) {
+      this.themeUnsubs.push(bindThemeToggleButton(themeBtn));
+    }
 
     hud.querySelector("[data-hud='home']")?.addEventListener("click", () => {
       this.opts.onNavigate("/");

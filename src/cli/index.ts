@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { DeckVisibilitySchema } from "../shared/schema.js";
 import {
@@ -14,6 +16,60 @@ import {
 import { importHtmlDeck, importPptxTheme } from "./importers.js";
 
 const CLI_VERSION = "0.1.0";
+
+export function parseEnvContent(content: string): Record<string, string> {
+  const parsed: Record<string, string> = {};
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const withoutExport = trimmed.startsWith("export ") ? trimmed.slice(7).trim() : trimmed;
+    const eqIdx = withoutExport.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = withoutExport.slice(0, eqIdx).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = withoutExport.slice(eqIdx + 1).trim();
+    if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+      value = value.slice(1, -1).replace(/'\\''/g, "'");
+    } else if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+      value = value
+        .slice(1, -1)
+        .replace(/\\n/g, "\n")
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, "\\");
+    } else {
+      const commentIdx = value.indexOf(" #");
+      if (commentIdx !== -1) {
+        value = value.slice(0, commentIdx).trim();
+      }
+    }
+    parsed[key] = value;
+  }
+  return parsed;
+}
+
+export function loadEnvFiles(dirs: string[], env: NodeJS.ProcessEnv = process.env): void {
+  const seenFiles = new Set<string>();
+  for (const dir of dirs) {
+    if (!dir) continue;
+    for (const filename of [".env.local", ".env"]) {
+      const filePath = path.resolve(dir, filename);
+      if (seenFiles.has(filePath)) continue;
+      seenFiles.add(filePath);
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        const content = fs.readFileSync(filePath, "utf8");
+        const vars = parseEnvContent(content);
+        for (const [key, value] of Object.entries(vars)) {
+          if (env[key] === undefined) {
+            env[key] = value;
+          }
+        }
+      } catch {
+        // Ignore unreadable env file
+      }
+    }
+  }
+}
 
 function printHelp(): void {
   console.log(`DeckMaster CLI v${CLI_VERSION}
@@ -42,8 +98,8 @@ Options:
   --label <text>         Human-readable theme label (import-pptx)
   --slug <slug>          Target deck slug (import-html)
   -o, --out <file>       Output path for export-html (use '-' for stdout)
-  --remote <url>         Remote server URL (default: $DECKMASTER_REMOTE or http://127.0.0.1:3000)
-  --token <token>        Bearer token (default: $DECKMASTER_TOKEN)
+  --remote <url>         Remote server URL (default: $DECKMASTER_REMOTE_URL / $DECKMASTER_REMOTE or http://127.0.0.1:3000)
+  --token <token>        Bearer token (default: $DECKMASTER_API_TOKEN / $DECKMASTER_TOKEN)
   -h, --help             Show this help
   -v, --version          Show version`);
 }
@@ -216,8 +272,12 @@ export async function runCli(argv: string[]): Promise<number> {
 
     case "push": {
       const slug = requireArg(positionals[1], "Missing deck slug: deckmaster push <slug>");
-      const remote = values.remote ?? process.env.DECKMASTER_REMOTE ?? "http://127.0.0.1:3000";
-      const token = values.token ?? process.env.DECKMASTER_TOKEN;
+      const remote =
+        values.remote ??
+        process.env.DECKMASTER_REMOTE_URL ??
+        process.env.DECKMASTER_REMOTE ??
+        "http://127.0.0.1:3000";
+      const token = values.token ?? process.env.DECKMASTER_API_TOKEN ?? process.env.DECKMASTER_TOKEN;
       const result = await pushDeck({
         slug,
         remote,
@@ -232,8 +292,12 @@ export async function runCli(argv: string[]): Promise<number> {
 
     case "pull": {
       const slug = requireArg(positionals[1], "Missing deck slug: deckmaster pull <slug>");
-      const remote = values.remote ?? process.env.DECKMASTER_REMOTE ?? "http://127.0.0.1:3000";
-      const token = values.token ?? process.env.DECKMASTER_TOKEN;
+      const remote =
+        values.remote ??
+        process.env.DECKMASTER_REMOTE_URL ??
+        process.env.DECKMASTER_REMOTE ??
+        "http://127.0.0.1:3000";
+      const token = values.token ?? process.env.DECKMASTER_API_TOKEN ?? process.env.DECKMASTER_TOKEN;
       const result = await pullDeck({
         slug,
         remote,
@@ -252,6 +316,8 @@ export async function runCli(argv: string[]): Promise<number> {
 }
 
 if (!process.env.VITEST) {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  loadEnvFiles([process.cwd(), repoRoot]);
   runCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

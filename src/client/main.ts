@@ -1,7 +1,10 @@
 import { escapeHtml } from "../shared/utils.js";
 import { AuthStatus, getAuthStatus, login } from "./api.js";
+import { initUiTheme } from "./ui-theme.js";
 import { DashboardView } from "./views/dashboard.js";
 import { PlayerView } from "./views/player.js";
+
+initUiTheme();
 
 const appRoot = document.getElementById("app") as HTMLElement;
 
