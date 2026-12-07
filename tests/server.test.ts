@@ -1369,6 +1369,37 @@ describe("DeckMaster Backend Server", () => {
     expect((await cleared.json()).manifest.tags).toEqual([]);
   });
 
+  it("serves uploaded assets and HTML exports without giving them this origin", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}` };
+
+    // An SVG with a script is a document when opened directly.
+    const form = new FormData();
+    form.append(
+      "file",
+      new File(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], "logo.svg", {
+        type: "image/svg+xml",
+      }),
+    );
+    const upload = await app.request("/api/decks/public-demo/assets", { method: "POST", headers: auth, body: form });
+    expect(upload.status).toBe(201);
+    const { filename } = (await upload.json()) as { filename: string };
+
+    const variants: Array<Record<string, string>> = [{}, { Range: "bytes=0-9" }];
+    for (const headers of variants) {
+      const res = await app.request(`/decks/public-demo/assets/${filename}`, { headers });
+      expect([200, 206]).toContain(res.status);
+      expect(res.headers.get("content-security-policy")).toBe("sandbox");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    }
+
+    const exported = await app.request("/api/decks/public-demo/export/html");
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get("content-disposition")).toContain("attachment");
+    expect(exported.headers.get("content-security-policy")).toContain("sandbox");
+    expect(exported.headers.get("content-security-policy")).not.toContain("allow-same-origin");
+  });
+
   it("serves byte ranges of assets for video playback", async () => {
     const app = createTestApp();
     const auth = { Authorization: `Bearer ${API_TOKEN}` };

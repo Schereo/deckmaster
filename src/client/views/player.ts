@@ -16,10 +16,7 @@ import {
 import {
   addComment,
   ApiError,
-  applyDeckStylesToDocument,
   AuthStatus,
-  clearDeckStylesFromDocument,
-  createSlideElement,
   deleteComment,
   getDeck,
   isTextInputTarget,
@@ -42,6 +39,15 @@ import {
   exportDeckToPdf,
   exportDeckToPptx,
 } from "../export/exporter.js";
+import {
+  clearActiveDeckStyles,
+  createSlideFrame,
+  holeClipPath,
+  openSlideLink,
+  setActiveDeckStyles,
+  type SlideFrame,
+  waitForFrameAssets,
+} from "../slide-frame.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import { icon } from "../ui/icons.js";
 import { openMenu } from "../ui/menu.js";
@@ -86,7 +92,11 @@ export class PlayerView {
   private popoverEl: HTMLElement | null = null;
   private closeExportMenu: (() => void) | null = null;
   private modalEl: HTMLElement | null = null;
-  private slideElements: HTMLElement[] = [];
+  /** One sandboxed frame per visible slide, in order. */
+  private slideFrames: SlideFrame[] = [];
+  /** Catches clicks over the slide; see buildStageGuard. */
+  private guardEl: HTMLElement | null = null;
+  private mediaObserver: ResizeObserver | null = null;
 
   private commentsOverlay: CommentsOverlayController;
   private editorStudio: EditorStudio | null = null;
@@ -173,9 +183,11 @@ export class PlayerView {
     window.removeEventListener("click", this.handleDocumentClick);
 
     this.clearThemeUnsubs();
+    this.resetAllAnimations();
+    this.mediaObserver?.disconnect();
+    this.mediaObserver = null;
     this.stackedObserver?.disconnect();
     this.stackedObserver = null;
-    this.slideElements.forEach(resetSlideAnimations);
     this.closeInviteModalFn?.();
     this.closeInviteModalFn = null;
     if (this.collabClient) {
@@ -189,7 +201,7 @@ export class PlayerView {
     this.commentsOverlay.destroy();
     this.closeModal();
     this.closePopover();
-    clearDeckStylesFromDocument();
+    clearActiveDeckStyles();
     document.body.classList.remove("dm-deck", "dm-stacked", "dm-printing");
     this.mountEl.innerHTML = "";
   }
@@ -224,11 +236,7 @@ export class PlayerView {
       if (this.destroyed) return;
       this.deck = payload;
       document.title = `${payload.manifest.title} · DeckMaster`;
-      applyDeckStylesToDocument(
-        payload.themeCss,
-        payload.manifest.tokens,
-        payload.deckCss,
-      );
+      setActiveDeckStyles(payload.themeCss, payload.manifest.tokens, payload.deckCss);
 
       if (this.opts.stacked || this.opts.print) {
         this.renderStackedMode();
@@ -289,8 +297,7 @@ export class PlayerView {
     if (!this.deck) return;
     this.stackedObserver?.disconnect();
     this.stackedObserver = null;
-    this.slideElements.forEach(resetSlideAnimations);
-    this.slideElements = [];
+    this.resetAllAnimations();
     document.body.classList.remove("dm-deck");
     document.body.classList.add("dm-stacked");
     document.body.classList.toggle("dm-printing", this.opts.print);
@@ -301,49 +308,59 @@ export class PlayerView {
     stage.className = "dm-stage stage";
     this.stageEl = stage;
 
-    const stackedSlideEls: HTMLElement[] = [];
+    this.slideFrames = [];
+    const frameByPage = new Map<Element, SlideFrame>();
     slides.forEach((slide, idx) => {
-      const frame = document.createElement("div");
-      frame.className = "dm-frame";
-      const slideEl = createSlideElement(
+      const page = document.createElement("div");
+      page.className = "dm-frame";
+      const slideFrame = createSlideFrame(
         slide,
         idx,
         slides.length,
         this.deck!.manifest,
         this.effectiveToken(),
-        { active: true, interactiveLive: true },
+        { mode: this.opts.print ? "print" : "stacked", active: true },
       );
       if (!this.opts.print) {
-        prepareSlideAnimations(slideEl);
+        slideFrame.onContent(() => {
+          const root = slideFrame.root;
+          if (root) prepareSlideAnimations(root);
+        });
       }
-      frame.appendChild(slideEl);
-      stage.appendChild(frame);
-      stackedSlideEls.push(slideEl);
-      this.slideElements.push(slideEl);
+      page.appendChild(slideFrame.el);
+      stage.appendChild(page);
+      this.slideFrames.push(slideFrame);
+      frameByPage.set(page, slideFrame);
     });
 
     this.mountEl.appendChild(stage);
+    this.slideFrames.forEach((f) => f.ensureWritten());
 
     if (!this.opts.print) {
+      // Each slide plays its entrance once, when it scrolls into view.
+      const play = (frame: SlideFrame): void => {
+        frame.whenReady(() => {
+          const root = frame.root;
+          if (root && !root.classList.contains("dm-anim-play")) {
+            playSlideAnimations(root, { revealAllSteps: true });
+          }
+        });
+      };
       if (typeof IntersectionObserver !== "undefined") {
         this.stackedObserver = new IntersectionObserver(
           (entries) => {
             for (const entry of entries) {
               if (!entry.isIntersecting) continue;
-              const slideEl = entry.target.firstElementChild as HTMLElement | null;
-              if (slideEl && !slideEl.classList.contains("dm-anim-play")) {
-                playSlideAnimations(slideEl, { revealAllSteps: true });
-              }
+              const frame = frameByPage.get(entry.target);
+              if (frame) play(frame);
               this.stackedObserver?.unobserve(entry.target);
             }
           },
           { threshold: 0.18 },
         );
-        Array.from(stage.children).forEach((frame) => {
-          this.stackedObserver?.observe(frame);
-        });
+        frameByPage.forEach((_frame, page) => this.stackedObserver?.observe(page));
       } else {
-        stackedSlideEls.forEach((el) => playSlideAnimations(el, { revealAllSteps: true }));
+        this.slideFrames.forEach(play);
       }
     }
 
@@ -393,34 +410,8 @@ export class PlayerView {
   }
 
   private async triggerAutoPrint(): Promise<void> {
-    if (document.fonts?.ready) {
-      await Promise.race([
-        document.fonts.ready.catch(() => undefined),
-        new Promise<void>((r) => setTimeout(r, 2500)),
-      ]);
-    }
-    const imgs = Array.from(this.mountEl.querySelectorAll("img"));
-    if (imgs.length > 0) {
-      await Promise.race([
-        Promise.all(
-          imgs.map((img) => {
-            const ready = img.complete
-              ? Promise.resolve()
-              : new Promise<void>((resolve) => {
-                  const done = () => {
-                    img.removeEventListener("load", done);
-                    img.removeEventListener("error", done);
-                    resolve();
-                  };
-                  img.addEventListener("load", done);
-                  img.addEventListener("error", done);
-                });
-            return ready.then(() => img.decode?.().catch(() => undefined));
-          }),
-        ),
-        new Promise<void>((r) => setTimeout(r, 4000)),
-      ]);
-    }
+    // Fonts and images now load inside the slide frames, not in this document.
+    await waitForFrameAssets(this.slideFrames, 4000);
     if (!this.destroyed) {
       requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
     }
@@ -430,9 +421,11 @@ export class PlayerView {
 
   private renderPlayerMode(): void {
     if (!this.deck) return;
+    this.resetAllAnimations();
+    this.mediaObserver?.disconnect();
+    this.guardEl = null;
     this.stackedObserver?.disconnect();
     this.stackedObserver = null;
-    this.slideElements.forEach(resetSlideAnimations);
     document.body.classList.remove("dm-stacked", "dm-printing");
     document.body.classList.add("dm-deck");
     this.mountEl.innerHTML = "";
@@ -444,7 +437,7 @@ export class PlayerView {
     const stage = document.createElement("div");
     stage.className = "dm-stage stage";
     this.stageEl = stage;
-    this.slideElements = [];
+    this.slideFrames = [];
 
     if (slides.length === 0) {
       const emptyWrap = document.createElement("div");
@@ -469,27 +462,36 @@ export class PlayerView {
       this.mountEl.appendChild(emptyWrap);
     } else {
       slides.forEach((slide, index) => {
-        const slideEl = createSlideElement(
+        const frame = createSlideFrame(
           slide,
           index,
           slides.length,
           this.deck!.manifest,
           this.effectiveToken(),
-          {
-            active: index === this.currentVisibleIndex,
-            interactiveLive: true,
-          },
+          { mode: "present", active: index === this.currentVisibleIndex },
         );
-        prepareSlideAnimations(slideEl);
-        stage.appendChild(slideEl);
-        this.slideElements.push(slideEl);
+        frame.el.classList.add("dm-slide--live");
+        frame.onContent(() => {
+          const root = frame.root;
+          if (!root) return;
+          prepareSlideAnimations(root);
+          // Where the browser allows it, keys pressed while a slide's video
+          // has focus still drive the presentation. Elsewhere the guard takes
+          // focus back as soon as the pointer leaves the video.
+          frame.doc?.addEventListener("keydown", this.handleKeyDown);
+        });
+        stage.appendChild(frame.el);
+        this.slideFrames.push(frame);
       });
+      this.buildStageGuard(stage);
       this.mountEl.appendChild(stage);
+      this.slideFrames.forEach((f) => f.ensureWritten());
 
       stage.addEventListener("click", (e) => {
         if (this.editMode || this.pinMode) return;
-        const target = e.target as Element | null;
-        if (target?.closest(".dm-live, a, button, input, textarea, video, audio")) return;
+        // The click landed on the guard. Ask the slide what is underneath.
+        const hit = this.slideFrames[this.currentVisibleIndex]?.elementFromPoint(e.clientX, e.clientY);
+        if (hit && this.handleSlideElementClick(hit)) return;
         if (e.clientX > window.innerWidth / 3) {
           this.stepForward();
         } else {
@@ -542,22 +544,27 @@ export class PlayerView {
 
     const prevIndex = this.currentVisibleIndex;
     const nextIndex = Math.max(0, Math.min(slides.length - 1, index));
-    const prevEl = this.slideElements[prevIndex];
+    const prevFrame = this.slideFrames[prevIndex];
 
     this.currentVisibleIndex = nextIndex;
-    this.slideElements.forEach((el, idx) => {
-      el.classList.toggle("active", idx === nextIndex);
+    this.slideFrames.forEach((frame, idx) => {
+      frame.el.classList.toggle("active", idx === nextIndex);
     });
 
-    const activeEl = this.slideElements[nextIndex];
-    if (prevEl && prevEl !== activeEl) {
-      resetSlideAnimations(prevEl);
+    const activeFrame = this.slideFrames[nextIndex];
+    if (prevFrame && prevFrame !== activeFrame && prevFrame.root) {
+      resetSlideAnimations(prevFrame.root);
     }
-    if (activeEl) {
-      this.currentStep = playSlideAnimations(activeEl, options);
-    } else {
-      this.currentStep = 0;
-    }
+    this.currentStep = 0;
+    // A frame gets its content the moment it is attached in most browsers, a
+    // tick later in others. Either way the animations start once it is there.
+    activeFrame?.whenReady(() => {
+      if (this.destroyed || this.slideFrames[this.currentVisibleIndex] !== activeFrame) return;
+      const root = activeFrame.root;
+      if (root) this.currentStep = playSlideAnimations(root, options);
+      this.syncStageGuard();
+      this.syncCommentsOverlay();
+    });
 
     const slide = slides[this.currentVisibleIndex];
     this.collabClient?.updateState(slide?.id ?? null, "viewing");
@@ -574,12 +581,12 @@ export class PlayerView {
   }
 
   private stepForward(): void {
-    const activeEl = this.slideElements[this.currentVisibleIndex];
-    if (activeEl) {
-      const maxStep = getSlideStepCount(activeEl);
+    const root = this.slideFrames[this.currentVisibleIndex]?.root;
+    if (root) {
+      const maxStep = getSlideStepCount(root);
       if (this.currentStep < maxStep) {
         this.currentStep++;
-        applySlideStep(activeEl, this.currentStep);
+        applySlideStep(root, this.currentStep);
         return;
       }
     }
@@ -587,15 +594,90 @@ export class PlayerView {
   }
 
   private stepBackward(): void {
-    const activeEl = this.slideElements[this.currentVisibleIndex];
-    if (activeEl && this.currentStep > 0) {
+    const root = this.slideFrames[this.currentVisibleIndex]?.root;
+    if (root && this.currentStep > 0) {
       this.currentStep--;
-      applySlideStep(activeEl, this.currentStep);
+      applySlideStep(root, this.currentStep);
       return;
     }
     if (this.currentVisibleIndex > 0) {
       this.showSlide(this.currentVisibleIndex - 1, { revealAllSteps: true });
     }
+  }
+
+  private resetAllAnimations(): void {
+    for (const frame of this.slideFrames) {
+      const root = frame.root;
+      if (root) resetSlideAnimations(root);
+    }
+  }
+
+  /**
+   * A transparent layer over the slide. Slides render in frames that cannot run
+   * scripts, and input that lands in a frame never reaches this document. The
+   * guard takes the clicks instead, so a click can turn the page, follow a link
+   * or open the demo. It leaves holes over videos and audio players with
+   * controls, which stay usable natively.
+   */
+  private buildStageGuard(stage: HTMLElement): void {
+    const guard = document.createElement("div");
+    guard.className = "dm-ui-stage-guard";
+    guard.addEventListener("pointermove", (e) => {
+      // Using a video's controls moves keyboard focus into its frame. Back over
+      // the slide itself, the presentation takes the keyboard again.
+      if (document.activeElement instanceof HTMLIFrameElement) {
+        document.activeElement.blur();
+        window.focus();
+      }
+      const hit = this.slideFrames[this.currentVisibleIndex]?.elementFromPoint(e.clientX, e.clientY);
+      guard.style.cursor = hit?.closest("a[href], .dm-live, summary, video, audio") ? "pointer" : "";
+    });
+    stage.appendChild(guard);
+    this.guardEl = guard;
+    this.mediaObserver = new ResizeObserver(() => this.syncStageGuard(false));
+  }
+
+  private syncStageGuard(observe = true): void {
+    if (!this.guardEl) return;
+    const root = this.slideFrames[this.currentVisibleIndex]?.root;
+    const media = root
+      ? Array.from(root.querySelectorAll("video[controls], audio[controls]"))
+      : [];
+    this.guardEl.style.clipPath = holeClipPath(media.map((el) => el.getBoundingClientRect()));
+    if (observe && this.mediaObserver) {
+      // A video's box can change once its dimensions are known.
+      this.mediaObserver.disconnect();
+      media.forEach((el) => this.mediaObserver!.observe(el));
+    }
+  }
+
+  /** Acts on a click that landed on something interactive. Returns false to turn the page. */
+  private handleSlideElementClick(hit: Element): boolean {
+    if (hit.closest(".dm-live")) {
+      const slide = this.visibleSlides[this.currentVisibleIndex];
+      const url = slide ? resolveDemoUrl(slide.demoUrl, this.deck?.manifest.demoBaseUrl) : null;
+      if (url) window.open(url, "deckmaster-demo");
+      return true;
+    }
+    const link = hit.closest("a[href]");
+    if (link) {
+      openSlideLink(link);
+      return true;
+    }
+    const media = hit.closest("video, audio") as HTMLMediaElement | null;
+    if (media) {
+      // Media with controls sit in a hole and never get here.
+      if (media.paused) void media.play().catch(() => undefined);
+      else media.pause();
+      return true;
+    }
+    const summary = hit.closest("summary");
+    if (summary?.parentElement && summary.parentElement.tagName === "DETAILS") {
+      const details = summary.parentElement as HTMLDetailsElement;
+      details.open = !details.open;
+      return true;
+    }
+    return Boolean(hit.closest("button, input, textarea, select, label"));
   }
 
   private buildNotesDrawer(): void {
@@ -830,10 +912,9 @@ export class PlayerView {
   private syncCommentsOverlay(): void {
     if (!this.deck || this.editMode) return;
     const slide = this.visibleSlides[this.currentVisibleIndex];
-    const slideEl = this.slideElements[this.currentVisibleIndex] || null;
     this.commentsOverlay.setStandaloneThreadPopover(true);
     this.commentsOverlay.setState({
-      slideEl,
+      surface: this.slideFrames[this.currentVisibleIndex] ?? null,
       slideId: slide?.id || "",
       comments: this.deck.comments,
       pinMode: this.pinMode,
@@ -1037,11 +1118,7 @@ export class PlayerView {
         if (deckCss !== undefined) this.deck.deckCss = deckCss;
         if (themeCss !== undefined) this.deck.themeCss = themeCss;
         document.title = `${manifest.title} · DeckMaster`;
-        applyDeckStylesToDocument(
-          this.deck.themeCss,
-          this.deck.manifest.tokens,
-          this.deck.deckCss,
-        );
+        setActiveDeckStyles(this.deck.themeCss, this.deck.manifest.tokens, this.deck.deckCss);
         if (this.editMode && this.editorStudio) {
           this.editorStudio.applyRemoteDeckState(this.deck);
         } else if (!this.opts.print) {
@@ -1103,7 +1180,7 @@ export class PlayerView {
       if (this.destroyed) return null;
       this.deck = fresh;
       document.title = `${fresh.manifest.title} · DeckMaster`;
-      applyDeckStylesToDocument(fresh.themeCss, fresh.manifest.tokens, fresh.deckCss);
+      setActiveDeckStyles(fresh.themeCss, fresh.manifest.tokens, fresh.deckCss);
       if (this.editMode && this.editorStudio) {
         this.editorStudio.applyRemoteDeckState(fresh);
       } else if (!this.opts.print) {
@@ -1226,6 +1303,7 @@ export class PlayerView {
     `;
 
     const grid = backdrop.querySelector("[data-grid]") as HTMLElement;
+    const thumbs: SlideFrame[] = [];
     slides.forEach((slide, index) => {
       const card = document.createElement("button");
       card.type = "button";
@@ -1237,16 +1315,16 @@ export class PlayerView {
       box.className = "dm-ui-thumb-box";
       const miniStage = document.createElement("div");
       miniStage.className = "dm-ui-thumb-stage";
-      miniStage.appendChild(
-        createSlideElement(
-          slide,
-          index,
-          slides.length,
-          this.deck!.manifest,
-          this.effectiveToken(),
-          { active: true, namespaceSvgIds: true },
-        ),
+      const thumb = createSlideFrame(
+        slide,
+        index,
+        slides.length,
+        this.deck!.manifest,
+        this.effectiveToken(),
+        { mode: "overview", active: true },
       );
+      thumbs.push(thumb);
+      miniStage.appendChild(thumb.el);
       box.appendChild(miniStage);
 
       const foot = document.createElement("div");
@@ -1274,6 +1352,7 @@ export class PlayerView {
 
     document.body.appendChild(backdrop);
     this.modalEl = backdrop;
+    thumbs.forEach((thumb) => thumb.ensureWritten());
     // G still toggles the overview while it is open, so page shortcuts stay live.
     enhanceModal(backdrop, () => this.closeModal(), { allowGlobalKeys: true });
     (grid.querySelector(".is-current") as HTMLElement | null)?.focus();

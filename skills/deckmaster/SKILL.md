@@ -44,7 +44,7 @@ Pick the layout from what the content *is*, and never use the same layout family
 - **`.kicker` sparingly:** at most about every third slide. The headline is enough; the section is already shown by the stage chrome.
 - **No numbered chips or step labels** (`01`, `02`, `Step 1`, `Phase 02`). If order matters, the layout shows it.
 - **No decorative pills, status dots or tag rows** under headlines. Chips are for real metadata only.
-- Do **not** add `.dm-brand`, `.dm-secchip`, `.dm-pageno` or `.dm-live` inside slides; the stage injects them from `deck.json`. No `<script>` (`check` rejects it).
+- Do **not** add `.dm-brand`, `.dm-secchip`, `.dm-pageno` or `.dm-live` inside slides; the stage injects them from `deck.json`. No `<script>` (`check` rejects it). Slides render in a sandbox without scripts, so inline handlers (`onclick=…`), `javascript:` links and script-driven embeds do nothing either.
 
 ### 1.5 Color and surface
 - **One accent per deck** (`--dm-accent`). `--dm-accent-2` should be a tint of it, and `--dm-warn` is for actual warnings. Never give each card or item its own color.

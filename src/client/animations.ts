@@ -84,8 +84,10 @@ export function prepareSlideAnimations(slideEl: HTMLElement): void {
     const childEase = container.getAttribute("data-ease");
 
     let idx = 0;
-    for (const child of Array.from(container.children)) {
-      if (!(child instanceof HTMLElement)) continue;
+    for (const child of Array.from(container.children) as HTMLElement[]) {
+      // Not instanceof: slides live in a frame, so their elements belong to
+      // that frame's window. SVG children have no style object to set on.
+      if (!child.style || child.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
       if (child.matches(SKIP_STAGGER_SELECTORS)) continue;
 
       if (!child.hasAttribute("data-anim")) {

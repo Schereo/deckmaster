@@ -1,6 +1,7 @@
 import type { InlineComment, SlideEntry } from "../../shared/schema.js";
 import { escapeHtml, formatCommentsAsMarkdown } from "../../shared/utils.js";
 import { formatRelativeTime } from "../api.js";
+import type { SlideFrame } from "../slide-frame.js";
 import { icon } from "../ui/icons.js";
 
 export interface CommentAnchorDraft {
@@ -84,14 +85,19 @@ export function buildSlideRelativeSelector(target: Element, slideRoot: Element):
   return segments.join(" > ") || ".slide";
 }
 
+/**
+ * `slideRect` is the slide's box on screen (app viewport coordinates), the same
+ * space `clientX`/`clientY` are in. The target itself lives in the slide frame.
+ */
 export function captureCommentAnchor(
   target: Element,
   slideRoot: Element,
+  slideRect: DOMRect,
   clientX: number,
   clientY: number,
   slideId: string,
 ): CommentAnchorDraft {
-  const rect = slideRoot.getBoundingClientRect();
+  const rect = slideRect;
   const xPct =
     rect.width > 0 ? Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)) : 50;
   const yPct =
@@ -99,7 +105,7 @@ export function captureCommentAnchor(
 
   const selector = buildSlideRelativeSelector(target, slideRoot);
   const textSnippet = (target.textContent || "").replace(/\s+/g, " ").trim().slice(0, 180);
-  const cs = window.getComputedStyle(target);
+  const cs = (target.ownerDocument.defaultView ?? window).getComputedStyle(target);
 
   return {
     slideId,
@@ -135,7 +141,7 @@ export class CommentsOverlayController {
   private pinsLayerEl: HTMLDivElement;
   private popoverEl: HTMLDivElement | null = null;
 
-  private slideEl: HTMLElement | null = null;
+  private surface: SlideFrame | null = null;
   private slideId = "";
   private comments: InlineComment[] = [];
   private pinMode = false;
@@ -176,14 +182,15 @@ export class CommentsOverlayController {
   }
 
   setState(params: {
-    slideEl: HTMLElement | null;
+    /** The frame of the slide being commented on. */
+    surface: SlideFrame | null;
     slideId: string;
     comments: InlineComment[];
     pinMode: boolean;
     showPins: boolean;
     selectedCommentId?: string | null;
   }): void {
-    this.slideEl = params.slideEl;
+    this.surface = params.surface;
     this.slideId = params.slideId;
     this.comments = params.comments;
     this.pinMode = params.pinMode;
@@ -204,13 +211,14 @@ export class CommentsOverlayController {
   }
 
   syncBounds = (): void => {
-    const active = Boolean(this.slideEl && (this.pinMode || this.showPins));
-    if (!active || !this.slideEl) {
+    const root = this.surface?.root ?? null;
+    const active = Boolean(root && (this.pinMode || this.showPins));
+    if (!active || !this.surface || !root) {
       this.overlayEl.style.display = "none";
       return;
     }
 
-    const rect = this.slideEl.getBoundingClientRect();
+    const rect = this.surface.clientRect();
     if (rect.width <= 0 || rect.height <= 0) {
       this.overlayEl.style.display = "none";
       return;
@@ -225,13 +233,13 @@ export class CommentsOverlayController {
       height: `${rect.height}px`,
     });
 
-    if (this.hoveredEl && this.slideEl.contains(this.hoveredEl)) {
+    if (this.hoveredEl && root.contains(this.hoveredEl)) {
       this.positionHighlight(this.hoveredEl, rect);
     } else if (this.selectedCommentId) {
       const selected = this.comments.find((c) => c.id === this.selectedCommentId);
       if (selected && selected.slideId === this.slideId && selected.selector) {
         try {
-          const matched = this.slideEl.querySelector(selected.selector);
+          const matched = root.querySelector(selected.selector);
           if (matched) {
             this.positionHighlight(matched, rect, `#${this.getOpenIndex(selected) ?? "•"} ${selected.selector}`);
             return;
@@ -308,19 +316,20 @@ export class CommentsOverlayController {
   }
 
   private resolveHitTarget(clientX: number, clientY: number): Element | null {
-    if (!this.slideEl) return null;
-    const prevPointer = this.overlayEl.style.pointerEvents;
-    this.overlayEl.style.pointerEvents = "none";
-    const hit = document.elementFromPoint(clientX, clientY);
-    this.overlayEl.style.pointerEvents = prevPointer;
+    const root = this.surface?.root;
+    if (!this.surface || !root) return null;
+    // The overlay sits in the app document; the slide is in its own frame, so
+    // the hit test is asked of the frame directly.
+    const hit = this.surface.elementFromPoint(clientX, clientY);
 
-    if (!hit || !this.slideEl.contains(hit)) return null;
+    if (!hit || !root.contains(hit)) return null;
     if (hit.closest(".dm-brand, .dm-secchip, .dm-pageno, .dm-live")) return null;
     return hit;
   }
 
   private positionHighlight(target: Element, slideRect: DOMRect, labelOverride?: string): void {
-    const elRect = target.getBoundingClientRect();
+    if (!this.surface) return;
+    const elRect = this.surface.clientRectOf(target);
     if (elRect.width <= 0 || elRect.height <= 0) {
       this.highlightEl.style.display = "none";
       return;
@@ -336,13 +345,13 @@ export class CommentsOverlayController {
 
     if (labelOverride) {
       this.highlightTagEl.textContent = labelOverride;
-    } else if (this.slideEl) {
-      this.highlightTagEl.textContent = buildSlideRelativeSelector(target, this.slideEl);
+    } else if (this.surface?.root) {
+      this.highlightTagEl.textContent = buildSlideRelativeSelector(target, this.surface.root);
     }
   }
 
   private handleMouseMove = (event: MouseEvent): void => {
-    if (!this.pinMode || !this.slideEl) return;
+    if (!this.pinMode || !this.surface) return;
     if ((event.target as Element | null)?.closest(".dm-ui-pin")) {
       this.clearHover();
       return;
@@ -350,7 +359,7 @@ export class CommentsOverlayController {
     const target = this.resolveHitTarget(event.clientX, event.clientY);
     this.hoveredEl = target;
     if (target) {
-      this.positionHighlight(target, this.slideEl.getBoundingClientRect());
+      this.positionHighlight(target, this.surface.clientRect());
     } else {
       this.highlightEl.style.display = "none";
     }
@@ -366,13 +375,15 @@ export class CommentsOverlayController {
   };
 
   private handleOverlayClick = (event: MouseEvent): void => {
-    if (!this.pinMode || !this.slideEl || !this.slideId) return;
+    const root = this.surface?.root;
+    if (!this.pinMode || !this.surface || !root || !this.slideId) return;
     if ((event.target as Element | null)?.closest(".dm-ui-pin")) return;
 
-    const target = this.resolveHitTarget(event.clientX, event.clientY) || this.slideEl;
+    const target = this.resolveHitTarget(event.clientX, event.clientY) || root;
     const draft = captureCommentAnchor(
       target,
-      this.slideEl,
+      root,
+      this.surface.clientRect(),
       event.clientX,
       event.clientY,
       this.slideId,

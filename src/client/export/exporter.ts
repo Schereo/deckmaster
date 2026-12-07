@@ -1,46 +1,16 @@
 import type { FullDeckPayload } from "../../shared/schema.js";
-import { buildTokenOverrideCss, createSlideElement, scopeCss } from "../api.js";
-
-async function waitForImagesAndFonts(host: HTMLElement): Promise<void> {
-  if (document.fonts?.ready) {
-    await Promise.race([
-      document.fonts.ready.catch(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
-    ]);
-  }
-
-  const images = Array.from(host.querySelectorAll("img"));
-  if (images.length === 0) return;
-
-  const waitOne = (img: HTMLImageElement): Promise<void> => {
-    const loadPromise = img.complete
-      ? Promise.resolve()
-      : new Promise<void>((resolve) => {
-          const done = () => {
-            img.removeEventListener("load", done);
-            img.removeEventListener("error", done);
-            resolve();
-          };
-          img.addEventListener("load", done);
-          img.addEventListener("error", done);
-        });
-
-    return loadPromise.then(() => {
-      if (typeof img.decode === "function") {
-        return img.decode().catch(() => undefined);
-      }
-      return undefined;
-    });
-  };
-
-  await Promise.race([
-    Promise.all(images.map(waitOne)),
-    new Promise<void>((resolve) => setTimeout(resolve, 4000)),
-  ]);
-}
+import {
+  createSlideFrame,
+  type DeckStyles,
+  type SlideFrame,
+  waitForFrameAssets,
+} from "../slide-frame.js";
 
 /**
  * Render non-hidden slides at unscaled 1920x1080 offscreen and export an editable .pptx file.
+ *
+ * The slides are rendered in sandboxed frames like everywhere else, and the
+ * exporter reads their DOM from here. Slide HTML never enters this document.
  */
 export async function exportDeckToPptx(
   deck: FullDeckPayload,
@@ -68,55 +38,42 @@ export async function exportDeckToPptx(
     zIndex: "-1",
   });
 
-  const styleEl = document.createElement("style");
-  const scopedTheme = scopeCss(deck.themeCss || "", "#dm-pptx-export-host");
-  const scopedTokens = buildTokenOverrideCss(deck.manifest.tokens || {}, "#dm-pptx-export-host");
-  const scopedDeck = scopeCss(deck.deckCss || "", "#dm-pptx-export-host");
+  // The export uses the saved design, not an unsaved preview from the editor.
+  const styles: DeckStyles = {
+    themeCss: deck.themeCss || "",
+    tokens: deck.manifest.tokens || {},
+    deckCss: deck.deckCss || "",
+  };
 
-  styleEl.textContent = `
-${scopedTheme}
-${scopedTokens}
-${scopedDeck}
-#dm-pptx-export-host .dm-slide,
-#dm-pptx-export-host .slide {
-  position: relative !important;
-  inset: auto !important;
-  width: 1920px !important;
-  height: 1080px !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-  transform: none !important;
-  transition: none !important;
-}
-`;
-  host.appendChild(styleEl);
-
-  const slideNodes: HTMLElement[] = [];
-  visibleSlides.forEach((slide, index) => {
-    const slideEl = createSlideElement(
-      slide,
-      index,
-      visibleSlides.length,
-      deck.manifest,
-      token,
-      {
-        active: true,
-        interactiveLive: false,
-        includePptxNotes: true,
-      },
-    );
-    host.appendChild(slideEl);
-    slideNodes.push(slideEl);
+  const frames: SlideFrame[] = visibleSlides.map((slide, index) => {
+    const frame = createSlideFrame(slide, index, visibleSlides.length, deck.manifest, token, {
+      mode: "plain",
+      active: true,
+      includePptxNotes: true,
+      styles,
+    });
+    // One slide per 1920x1080 block, stacked, each at its natural size.
+    Object.assign(frame.el.style, { position: "relative", inset: "auto", opacity: "1", visibility: "visible", transform: "none" });
+    host.appendChild(frame.el);
+    return frame;
   });
 
   document.body.appendChild(host);
+  frames.forEach((frame) => frame.ensureWritten());
 
   try {
     onProgress?.("Loading slide fonts and images...");
-    await waitForImagesAndFonts(host);
+    await waitForFrameAssets(frames, 6000);
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
+
+    const slideNodes = frames
+      .map((frame) => frame.root)
+      .filter((root): root is HTMLElement => root !== null);
+    if (slideNodes.length !== frames.length) {
+      throw new Error("The slides could not be prepared for export.");
+    }
 
     onProgress?.("Generating PowerPoint (.pptx)...");
     await exportToPptx(slideNodes, {

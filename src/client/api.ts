@@ -546,16 +546,31 @@ export function normalizeSlideAssetUrls(html: string, slug: string): string {
 
 // ---------- Shared Slide DOM & CSS Utilities ----------
 
+/**
+ * The address a slide's demo link opens, or null if there is none or it is not
+ * an ordinary web address. Demo URLs are slide metadata that editors can set,
+ * and they end up in window.open, where a `javascript:` URL would run with
+ * this page's origin. Every caller goes through here, so the check lives here.
+ */
 export function resolveDemoUrl(
   rawUrl: string | undefined,
   manifestDemoBaseUrl: string | undefined,
 ): string | null {
   if (!rawUrl) return null;
-  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-  const storedBase =
-    typeof localStorage !== "undefined" ? localStorage.getItem("dm-demo-base") || "" : "";
-  const base = (storedBase || manifestDemoBaseUrl || "").replace(/\/$/, "");
-  return base ? `${base}${rawUrl}` : rawUrl;
+  let candidate = rawUrl;
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    const storedBase =
+      typeof localStorage !== "undefined" ? localStorage.getItem("dm-demo-base") || "" : "";
+    const base = (storedBase || manifestDemoBaseUrl || "").replace(/\/$/, "");
+    if (base) candidate = `${base}${rawUrl}`;
+  }
+  try {
+    const here = typeof window !== "undefined" ? window.location.href : "http://localhost/";
+    const parsed = new URL(candidate, here);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? candidate : null;
+  } catch {
+    return null;
+  }
 }
 
 export function appendSlideChrome(
@@ -564,8 +579,11 @@ export function appendSlideChrome(
   index: number,
   total: number,
   manifest: Pick<DeckManifest, "brand" | "sections" | "demoBaseUrl">,
-  options: { interactiveLive?: boolean; includePptxNotes?: boolean } = {},
+  options: { includePptxNotes?: boolean } = {},
 ): void {
+  // Elements are created in the slide's own document. That is an inert one
+  // while the markup is built, so nothing here ever touches the app document.
+  const document = slideEl.ownerDocument;
   const brandCfg = manifest.brand || { name: "DeckMaster", sublabel: "" };
   if (brandCfg.name || brandCfg.sublabel || brandCfg.logoSvg) {
     const brand = document.createElement("div");
@@ -613,13 +631,6 @@ export function appendSlideChrome(
     live.innerHTML = `<span class="tag">LIVE</span><span>${escapeHtml(
       slide.demoLabel || slide.demoUrl,
     )}</span><kbd>D</kbd>`;
-    if (options.interactiveLive) {
-      live.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const url = resolveDemoUrl(slide.demoUrl, manifest.demoBaseUrl);
-        if (url) window.open(url, "deckmaster-demo");
-      });
-    }
     slideEl.appendChild(live);
   }
 
@@ -631,8 +642,6 @@ export function appendSlideChrome(
     slideEl.dataset.pptxNotes = slide.notes.trim();
   }
 }
-
-let svgNamespaceSeq = 0;
 
 /**
  * Namespaces `id` attributes declared inside `<svg>` blocks and their local
@@ -677,21 +686,30 @@ export function namespaceSvgIds(html: string, prefix: string): string {
   return html.replace(svgBlockRe, rewriteBlock);
 }
 
-export function createSlideElement(
+export interface SlideMarkupOptions {
+  includePptxNotes?: boolean;
+}
+
+/**
+ * Builds the markup of one slide: its `<section>` root, the authored HTML and
+ * the automatic chrome (brand, section chip, page number, demo badge).
+ *
+ * Authored HTML can carry anything, so it is assembled in an inert document:
+ * one made by DOMParser never runs scripts and never loads resources. The
+ * result is a string meant for a sandboxed slide frame (see slide-frame.ts).
+ * Do not insert it into the app document.
+ */
+export function buildSlideMarkup(
   slide: SlideWithHtml,
   index: number,
   total: number,
   manifest: Pick<DeckManifest, "slug" | "brand" | "sections" | "demoBaseUrl">,
   token: string | undefined,
-  options: {
-    active?: boolean;
-    interactiveLive?: boolean;
-    includePptxNotes?: boolean;
-    namespaceSvgIds?: boolean;
-  } = {},
-): HTMLElement {
-  const el = document.createElement("section");
-  el.className = `dm-slide slide${options.active ? " active" : ""}`;
+  options: SlideMarkupOptions = {},
+): string {
+  const inert = new DOMParser().parseFromString("<!doctype html><html><body></body></html>", "text/html");
+  const el = inert.createElement("section");
+  el.className = "dm-slide slide active";
   el.dataset.slideId = slide.id;
   el.dataset.title = slide.title;
   if (slide.section) el.dataset.sec = slide.section;
@@ -699,27 +717,9 @@ export function createSlideElement(
   if (slide.demoUrl) el.dataset.demo = slide.demoUrl;
   if (slide.demoLabel) el.dataset.demoLabel = slide.demoLabel;
 
-  let resolvedHtml = resolveSlideAssetUrls(slide.html, manifest.slug, token);
-  if (options.namespaceSvgIds) {
-    resolvedHtml = namespaceSvgIds(resolvedHtml, `dm-svg-${++svgNamespaceSeq}`);
-  }
-  el.innerHTML = resolvedHtml;
+  el.innerHTML = resolveSlideAssetUrls(slide.html, manifest.slug, token);
   appendSlideChrome(el, slide, index, total, manifest, options);
-  return el;
-}
-
-const DECK_THEME_STYLE_ID = "dm-active-theme-css";
-const DECK_TOKENS_STYLE_ID = "dm-active-tokens-css";
-const DECK_CUSTOM_STYLE_ID = "dm-active-deck-css";
-
-function upsertHeadStyle(id: string, cssText: string): void {
-  let el = document.getElementById(id) as HTMLStyleElement | null;
-  if (!el) {
-    el = document.createElement("style");
-    el.id = id;
-    document.head.appendChild(el);
-  }
-  el.textContent = cssText;
+  return el.outerHTML;
 }
 
 export function buildTokenOverrideCss(
@@ -734,168 +734,15 @@ export function buildTokenOverrideCss(
   return `${selector} {\n${body}\n}`;
 }
 
-export function applyDeckStylesToDocument(
-  themeCss: string,
-  tokens: Record<string, string>,
-  deckCss: string,
-): void {
-  upsertHeadStyle(DECK_THEME_STYLE_ID, themeCss || "");
-  upsertHeadStyle(DECK_TOKENS_STYLE_ID, buildTokenOverrideCss(tokens, ":root"));
-  upsertHeadStyle(DECK_CUSTOM_STYLE_ID, deckCss || "");
-}
-
-export function clearDeckStylesFromDocument(): void {
-  for (const id of [DECK_THEME_STYLE_ID, DECK_TOKENS_STYLE_ID, DECK_CUSTOM_STYLE_ID]) {
-    document.getElementById(id)?.remove();
-  }
-}
-
-/**
- * Scope arbitrary theme/deck CSS under `scopeSelector` so multiple deck previews
- * can coexist cleanly on the dashboard without bleeding into UI chrome.
- */
-export function scopeCss(css: string, scopeSelector: string): string {
-  if (!css.trim()) return "";
-  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
-
-  const scopeSelectorList = (rawList: string): string => {
-    const parts: string[] = [];
-    let current = "";
-    let depth = 0;
-    let quote: string | null = null;
-    for (let i = 0; i < rawList.length; i++) {
-      const ch = rawList[i];
-      if (quote) {
-        current += ch;
-        if (ch === quote && rawList[i - 1] !== "\\") quote = null;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        quote = ch;
-        current += ch;
-        continue;
-      }
-      if (ch === "(" || ch === "[") depth++;
-      else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
-      if (ch === "," && depth === 0) {
-        parts.push(current.trim());
-        current = "";
-      } else {
-        current += ch;
-      }
-    }
-    if (current.trim()) parts.push(current.trim());
-
-    return parts
-      .map((sel) => {
-        if (!sel) return "";
-        if (/(^|[\s>+~])(:root|html|body)(?=[\s.#[:>+~]|$)/.test(sel)) {
-          return sel.replace(
-            /(^|[\s>+~])(:root|html|body)(?=[\s.#[:>+~]|$)/g,
-            `$1${scopeSelector}`,
-          );
-        }
-        return `${scopeSelector} ${sel}`;
-      })
-      .filter(Boolean)
-      .join(", ");
-  };
-
-  const walk = (input: string): string => {
-    let out = "";
-    let i = 0;
-    const len = input.length;
-
-    while (i < len) {
-      while (i < len && /\s/.test(input[i])) {
-        out += input[i++];
-      }
-      if (i >= len) break;
-
-      if (input[i] === "@") {
-        const atStart = i;
-        while (i < len && input[i] !== "{" && input[i] !== ";") {
-          if (input[i] === '"' || input[i] === "'") {
-            const q = input[i++];
-            while (i < len && !(input[i] === q && input[i - 1] !== "\\")) i++;
-          }
-          i++;
-        }
-        if (i >= len || input[i] === ";") {
-          if (i < len) i++;
-          const stmt = input.slice(atStart, i);
-          if (!/^@charset\b/i.test(stmt.trim())) out += stmt;
-          continue;
-        }
-        const header = input.slice(atStart, i).trim();
-        i++; // skip '{'
-        const bodyStart = i;
-        let depth = 1;
-        let quote: string | null = null;
-        while (i < len && depth > 0) {
-          const ch = input[i++];
-          if (quote) {
-            if (ch === quote && input[i - 2] !== "\\") quote = null;
-            continue;
-          }
-          if (ch === '"' || ch === "'") quote = ch;
-          else if (ch === "{") depth++;
-          else if (ch === "}") depth--;
-        }
-        const inner = input.slice(bodyStart, i - 1);
-        if (/^@(media|supports|layer|container)\b/i.test(header)) {
-          out += `${header} {\n${walk(inner)}\n}\n`;
-        } else {
-          out += `${header} {${inner}}\n`;
-        }
-        continue;
-      }
-
-      const selStart = i;
-      let quote: string | null = null;
-      while (i < len && input[i] !== "{") {
-        const ch = input[i++];
-        if (quote) {
-          if (ch === quote && input[i - 2] !== "\\") quote = null;
-        } else if (ch === '"' || ch === "'") {
-          quote = ch;
-        }
-      }
-      if (i >= len) break;
-      const rawSelector = input.slice(selStart, i).trim();
-      i++; // skip '{'
-      const declStart = i;
-      let depth = 1;
-      quote = null;
-      while (i < len && depth > 0) {
-        const ch = input[i++];
-        if (quote) {
-          if (ch === quote && input[i - 2] !== "\\") quote = null;
-          continue;
-        }
-        if (ch === '"' || ch === "'") quote = ch;
-        else if (ch === "{") depth++;
-        else if (ch === "}") depth--;
-      }
-      const declarations = input.slice(declStart, i - 1);
-      const scopedSel = scopeSelectorList(rawSelector);
-      if (scopedSel) {
-        out += `${scopedSel} {${declarations}}\n`;
-      }
-    }
-
-    return out;
-  };
-
-  return walk(stripped);
-}
-
 export function isTextInputTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  const tag = target.tagName;
+  // Checked by shape, not instanceof: the target may live in a slide frame,
+  // whose elements belong to another window.
+  const el = target as HTMLElement | null;
+  if (!el || el.nodeType !== 1) return false;
+  const tag = el.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (target instanceof HTMLElement && target.isContentEditable) return true;
-  return Boolean(target.closest("[contenteditable=''], [contenteditable='true']"));
+  if (el.isContentEditable) return true;
+  return Boolean(el.closest("[contenteditable=''], [contenteditable='true']"));
 }
 
 export function formatRelativeTime(iso: string): string {

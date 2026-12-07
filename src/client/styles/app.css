@@ -162,22 +162,6 @@ body:not(.dm-deck):not(.dm-stacked) {
   accent-color: var(--dm-ui-accent);
 }
 
-/* Slides rendered inside app chrome must look exactly like they do in the
-   presenter, so inherited text settings are reset to browser defaults here. */
-.dm-ui-card-preview-stage,
-.dm-ui-thumb-stage,
-.dm-ui-canvas-frame > .dm-stage {
-  font-size: 16px;
-  font-weight: 400;
-  font-style: normal;
-  line-height: normal;
-  letter-spacing: normal;
-  word-spacing: normal;
-  text-align: left;
-  text-transform: none;
-  white-space: normal;
-}
-
 .dm-ui-shell {
   min-height: 100dvh;
   background: var(--dm-ui-bg);
@@ -1578,6 +1562,16 @@ body:not(.dm-deck):not(.dm-stacked) {
   transition: transform 0.35s var(--dm-ui-ease);
 }
 
+/* Transparent layer over the live slide. The slide renders in a frame that
+   cannot run scripts, so this layer receives the clicks; its clip-path leaves
+   holes over media controls. */
+.dm-ui-stage-guard,
+.dm-ui-edit-guard {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+
 /* ============================================================
    Menus and popovers
    ============================================================ */
@@ -2224,18 +2218,6 @@ body:not(.dm-deck):not(.dm-stacked) {
   visibility: visible !important;
   transform: none !important;
   transition: none !important;
-}
-
-/* Applied to elements inside the slide while editing */
-.dm-ui-editable-hover {
-  outline: 2px dashed var(--dm-ui-accent-line) !important;
-  outline-offset: 4px;
-}
-
-.dm-ui-editable-active {
-  outline: 2px solid var(--dm-ui-accent) !important;
-  outline-offset: 4px;
-  border-radius: 4px;
 }
 
 /* Inspector */

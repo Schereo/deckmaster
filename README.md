@@ -174,6 +174,8 @@ Decks can carry **tags** such as `Work` or `Volt`. The dashboard shows them as f
 
 ## Security & Visibility Model
 
+- **Slides are sandboxed.** Slide HTML, deck CSS, theme CSS and the brand logo are authored content that invited editors can change. The app renders every slide in an `<iframe sandbox="allow-same-origin">`: nothing in it can run script (no `<script>`, no inline handlers, no `javascript:` links, and none of that in nested frames), and its CSS cannot touch the app's own interface. Links on a slide open in a new tab; video and audio controls work as usual. Third-party embeds that need script inside a slide will not run. Uploaded assets and the HTML export are served with `Content-Security-Policy: sandbox`, so opening one directly never runs code on the app's origin.
+
 - **Deck Visibility**:
   - `public`: Visible in the deck library and accessible to anyone.
   - `unlisted`: Accessible via its unique `shareToken` link without appearing in public listings.
