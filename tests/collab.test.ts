@@ -147,6 +147,7 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
       personalMessage: xssMsg,
     });
     expect(enEditor.subject).toContain("invited you to collaborate on");
+    expect(enEditor.html).toContain("Hi Anna, you have direct access");
     expect(enEditor.html).toContain("Open Presentation in Studio");
     expect(enEditor.html).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
     expect(enEditor.html).not.toContain("<script>alert");
@@ -166,6 +167,9 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
     expect(deReviewer.html).toContain("Reviewer");
     expect(deReviewer.html).toContain("Bitte schau dir Slide 5 an.");
     expect(deReviewer.text).toContain("https://slides.example.com/qcore-manual-audit?invite=xyz999");
+    // Without a name the greeting stays neutral instead of using the address ("max").
+    expect(deReviewer.html).toContain("Hallo, du hast direkten Review-Zugang");
+    expect(deReviewer.html).not.toContain("Hallo max");
   });
 
   it("enforces invite auth, Editor vs Reviewer permissions, revoke invalidation, 409 conflict checks, and excludes collaborators from SyncBundle", async () => {
