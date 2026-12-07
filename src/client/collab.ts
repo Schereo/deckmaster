@@ -451,7 +451,7 @@ export function openCollaboratorsModal(params: {
 
   const renderCollaborators = () => {
     if (collaborators.length === 0) {
-      listEl.innerHTML = `<p class="dm-ui-hint">Nobody has been invited yet. Editors can change slides; reviewers can only view and comment.</p>`;
+      listEl.innerHTML = `<p class="dm-ui-hint">No collaborators yet.</p>`;
       return;
     }
 

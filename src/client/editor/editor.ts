@@ -494,7 +494,7 @@ export class EditorStudio {
     this.collabBannerEl.style.borderColor = editingUsers.length > 0 ? primary.color : "";
     this.collabBannerEl.innerHTML = `
       <span class="dm-ui-avatar-stack">${dots}</span>
-      <span><b>${names}</b> ${verb}. Saving checks for newer versions, so nothing is overwritten silently.</span>
+      <span><b>${names}</b> ${verb}</span>
     `;
   }
 
@@ -643,7 +643,6 @@ export class EditorStudio {
             ${tool("clear", "Clear formatting", icon("clear-format"))}
             <span class="dm-ui-format-sep"></span>
             <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-el="replay" data-tip="Replay animations" data-tip-pos="bottom" aria-label="Replay animations">${icon("play", 14)}Replay</button>
-            <span class="dm-ui-hint">Click any text on the slide to edit it</span>
           </div>
           <div class="dm-ui-collab-banner" data-el="collab-banner" style="display:none"></div>
           <div class="dm-ui-canvas-wrap" data-el="canvas-wrap">
@@ -1238,7 +1237,7 @@ export class EditorStudio {
           <h3 class="dm-ui-modal-title">This slide changed while you were editing<span>${escapeHtml(slide.title)}</span></h3>
         </div>
         <div class="dm-ui-modal-body">
-          <p class="dm-ui-modal-text">Someone else, or an agent, saved a newer version of this slide. Pick which version to keep. Nothing is lost until you choose.</p>
+          <p class="dm-ui-modal-text">A newer version of this slide was saved. Choose which version to keep.</p>
           ${
             serverSlide
               ? `<div class="dm-ui-compare">
