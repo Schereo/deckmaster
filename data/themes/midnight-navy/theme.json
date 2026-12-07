@@ -1,7 +1,7 @@
 {
   "name": "midnight-navy",
   "label": "Midnight Navy",
-  "description": "Deep oceanic navy with electric sky, orchid, and warm amber highlights over a subtle radial mesh and dot-grid canvas.",
+  "description": "Deep navy with a single electric-sky accent and amber kept for warnings. Calm, flat canvas without texture.",
   "colorScheme": "dark",
   "tokens": {
     "--dm-bg": "#0B1830",
@@ -12,12 +12,15 @@
     "--dm-line": "rgba(255, 255, 255, 0.12)",
     "--dm-card": "rgba(255, 255, 255, 0.045)",
     "--dm-accent": "#7DD3FC",
-    "--dm-accent-2": "#E879F9",
+    "--dm-accent-2": "#BAE6FD",
     "--dm-warn": "#FCD34D",
     "--dm-radius": "22px",
     "--dm-font": "\"Lato\", \"Inter\", system-ui, -apple-system, sans-serif",
     "--dm-display-font": "\"Lato\", \"Inter\", system-ui, -apple-system, sans-serif",
     "--dm-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
   },
-  "fonts": ["Lato", "JetBrains Mono"]
+  "fonts": [
+    "Lato",
+    "JetBrains Mono"
+  ]
 }

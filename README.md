@@ -158,7 +158,7 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 | Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
 | Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset` (base64), `get_asset`, `delete_asset` |
 | Generate images (ChatGPT subscription via Codex) | `POST …/assets/generate` (JSON `prompt`, `aspect`, `filename`, `referenceAssets`), `GET /api/image-generation/status` | `generate_image` |
-| Validate deck | `GET …/check` | `check_deck` |
+| Validate deck (incl. design lint against generic AI-slide patterns) | `GET …/check` | `check_deck` |
 | Export single-file HTML | `GET …/export/html` | `export_html` |
 | Sync bundle (backup/copy) | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 

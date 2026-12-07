@@ -1,9 +1,7 @@
 <div class="content">
-  <p class="kicker">Architecture</p>
   <h2 class="h2">One clean folder per deck.</h2>
   <div class="duo">
-    <div class="card featured">
-      <pre class="tree-pre"><span class="dir">data/decks/welcome/</span>
+    <pre class="code-block tree-pre"><span class="dir">data/decks/welcome/</span>
 ├── deck.json        <span class="note">manifest &amp; order</span>
 ├── theme.css        <span class="note">deck token overrides</span>
 ├── comments.json    <span class="note">inline review pins</span>
@@ -11,20 +9,10 @@
 └── <span class="dir">slides/</span>
     ├── 01-title.html
     └── 02-problem.html</pre>
-    </div>
-    <div class="stack-list">
-      <div class="card">
-        <h3 class="card-title">Declarative Manifest</h3>
-        <p class="card-copy"><code>deck.json</code> tracks slide sequence, sections, speaker notes, visibility, and brand chrome.</p>
-      </div>
-      <div class="card">
-        <h3 class="card-title">Layered CSS Tokens</h3>
-        <p class="card-copy">Curated themes set <code>--dm-*</code> variables; deck styles customize without touching content.</p>
-      </div>
-      <div class="card">
-        <h3 class="card-title">Zero-Chrome Slides</h3>
-        <p class="card-copy">Fragments stay clean—brand mark, section pill, and page counter inject automatically.</p>
-      </div>
-    </div>
+    <ul class="rules">
+      <li><strong>Manifest</strong><p><code>deck.json</code> holds order, sections, speaker notes, visibility and brand.</p></li>
+      <li><strong>Tokens</strong><p>Themes set <code>--dm-*</code> variables; a deck overrides them without touching content.</p></li>
+      <li><strong>Clean fragments</strong><p>Brand mark, section label and page number are injected, never written into slides.</p></li>
+    </ul>
   </div>
 </div>

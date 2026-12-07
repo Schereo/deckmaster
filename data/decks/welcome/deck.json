@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "slug": "welcome",
-  "title": "DeckMaster — AI-First HTML Presentation Engine",
+  "title": "DeckMaster: AI-First HTML Presentation Engine",
   "subtitle": "Modular 1920×1080 HTML decks for AI agents, local CLI workflows, live presenting, inline review, and crisp exports.",
   "author": "DeckMaster",
   "theme": "midnight-navy",
@@ -13,7 +13,7 @@
   "brand": {
     "name": "DeckMaster",
     "sublabel": "AI-First HTML Engine",
-    "logoSvg": "<svg viewBox=\"0 0 36 36\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"3\" y=\"5\" width=\"24\" height=\"18\" rx=\"4\" stroke=\"#7DD3FC\" stroke-width=\"2.4\"/><rect x=\"9\" y=\"13\" width=\"24\" height=\"18\" rx=\"4\" fill=\"#0B1830\" stroke=\"#E879F9\" stroke-width=\"2.4\"/><circle cx=\"17\" cy=\"22\" r=\"2.5\" fill=\"#FCD34D\"/></svg>"
+    "logoSvg": "<svg viewBox=\"0 0 36 36\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"3\" y=\"5\" width=\"24\" height=\"18\" rx=\"4\" stroke=\"#7DD3FC\" stroke-width=\"2.4\"/><rect x=\"9\" y=\"13\" width=\"24\" height=\"18\" rx=\"4\" fill=\"#0B1830\" stroke=\"#BAE6FD\" stroke-width=\"2.4\"/><circle cx=\"17\" cy=\"22\" r=\"2.5\" fill=\"#7DD3FC\"/></svg>"
   },
   "sections": {
     "intro": "Overview",
@@ -37,7 +37,7 @@
     {
       "id": "problem",
       "file": "02-problem.html",
-      "title": "Static slide tools break modern workflows.",
+      "title": "Slide files are binary, so nobody sees what changed.",
       "section": "problem",
       "notes": "Highlight why binary slide formats fail teams and AI agents: fragile layout drift, monolithic files, and vendor lock-in. DeckMaster treats each slide as an isolated 1920x1080 HTML fragment.",
       "hidden": false
@@ -53,7 +53,7 @@
     {
       "id": "workflow",
       "file": "04-workflow.html",
-      "title": "Synchronized for agents, CLI, and browser.",
+      "title": "Agent writes, you review, the CLI checks.",
       "section": "workflow",
       "notes": "Demonstrate the three synchronized surfaces: remote MCP tools for agents, local CLI commands for validation and sync, and the browser studio for live edits and comments. Press D to open the stacked all-slides view.",
       "demoUrl": "/welcome?all",
@@ -63,15 +63,15 @@
     {
       "id": "exports",
       "file": "05-exports.html",
-      "title": "Pin visual comments. Ship anywhere.",
+      "title": "Pin feedback on the element. Ship in any format.",
       "section": "exports",
-      "notes": "Show how inline browser review captures CSS selectors, text snippets, and computed styles so agents fix issues precisely—before exporting standalone HTML, PDF, or editable PPTX.",
+      "notes": "Show how inline browser review captures CSS selectors, text snippets, and computed styles so agents fix issues precisely, then export exporting standalone HTML, PDF, or editable PPTX.",
       "hidden": false
     },
     {
       "id": "get-started",
       "file": "06-get-started.html",
-      "title": "Build your next deck in seconds.",
+      "title": "Build your next deck in minutes.",
       "section": "closing",
       "notes": "Close with quickstart CLI commands and presenter keyboard shortcuts so viewers can scaffold or explore right away.",
       "hidden": false

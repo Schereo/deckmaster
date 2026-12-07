@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { type DesignLintSlide, lintDeckDesign } from "../shared/design-lint.js";
 import {
   DeckManifestSchema,
   DeckTagsSchema,
@@ -252,9 +253,9 @@ export async function scaffoldDeck(
       {
         id: "overview",
         file: "02-overview.html",
-        title: "Key Pillars",
+        title: "Core claim",
         section: "overview",
-        notes: "Walk through the three core takeaways for your audience.",
+        notes: "State the claim, then walk through the evidence.",
         hidden: false,
       },
     ],
@@ -264,32 +265,19 @@ export async function scaffoldDeck(
 
   const slide1Html = `<div class="content">
   <div class="fill">
-    <p class="kicker">Introduction</p>
     <h1 class="h1">${escapeHtml(title)}</h1>
-    <p class="sub">Replace this subtitle with a concise single-sentence hook for your audience.</p>
+    <p class="sub">Replace this with one sentence: what the audience should believe after the talk.</p>
   </div>
 </div>
 `;
 
   const slide2Html = `<div class="content">
-  <p class="kicker">Overview</p>
-  <h2 class="h2">Three pillars that define the story.</h2>
-  <div class="grid-3 fill">
-    <div class="card">
-      <span class="chip accent">01 · Context</span>
-      <h3 style="font-size:28px;margin:20px 0 10px;">Core Problem</h3>
-      <p class="lead" style="font-size:22px;margin:0;">Frame the real constraint or opportunity clearly.</p>
-    </div>
-    <div class="card">
-      <span class="chip">02 · Approach</span>
-      <h3 style="font-size:28px;margin:20px 0 10px;">Key Mechanism</h3>
-      <p class="lead" style="font-size:22px;margin:0;">Show what changes and why it matters now.</p>
-    </div>
-    <div class="card">
-      <span class="chip warn">03 · Outcome</span>
-      <h3 style="font-size:28px;margin:20px 0 10px;">Measurable Impact</h3>
-      <p class="lead" style="font-size:22px;margin:0;">End with a concrete metric or clear next step.</p>
-    </div>
+  <div class="split">
+    <h2 class="statement">Write the claim this slide proves as one full sentence.</h2>
+    <ul class="rules">
+      <li><strong>Evidence</strong><p>A number, a quote or a screenshot that backs the claim.</p></li>
+      <li><strong>Consequence</strong><p>What changes for the audience if they accept it.</p></li>
+    </ul>
   </div>
 </div>
 `;
@@ -362,6 +350,7 @@ export async function checkDeck(slugInput: string, dataDir: string): Promise<Che
   const seenIds = new Set<string>();
   const seenFiles = new Set<string>();
   const assetsDir = path.resolve(deckDir, "assets");
+  const designSlides: DesignLintSlide[] = [];
 
   const validateAssetRef = async (sourceLabel: string, assetRef: string): Promise<void> => {
     const relInsideAssets = assetRef.slice("assets/".length);
@@ -393,6 +382,7 @@ export async function checkDeck(slugInput: string, dataDir: string): Promise<Che
     }
 
     const html = await fs.readFile(slidePath, "utf8");
+    designSlides.push({ id: slide.id, html, hidden: slide.hidden });
     if (/<script\b|<script/i.test(html)) {
       errors.push(`Slide "slides/${slide.file}" contains forbidden <script> tag`);
     }
@@ -411,12 +401,14 @@ export async function checkDeck(slugInput: string, dataDir: string): Promise<Che
   }
 
   const deckCssPath = path.join(deckDir, "theme.css");
+  let deckCss = "";
   if (await isRegularFile(deckCssPath)) {
-    const css = await fs.readFile(deckCssPath, "utf8");
-    for (const assetRef of extractLocalAssetRefs(css)) {
+    deckCss = await fs.readFile(deckCssPath, "utf8");
+    for (const assetRef of extractLocalAssetRefs(deckCss)) {
       await validateAssetRef("theme.css", assetRef);
     }
   }
+  warnings.push(...lintDeckDesign(designSlides, deckCss));
 
   const commentsPath = path.join(deckDir, "comments.json");
   if (await pathExists(commentsPath)) {
