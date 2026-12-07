@@ -94,6 +94,7 @@ Options:
   --theme <name>         Theme name (new, import-html; default: midnight-navy)
   --visibility <mode>    public | unlisted | private (default: private)
   --author <text>        Deck author (new)
+  --tags <a,b>           Comma-separated tags for filtering the deck list (new)
   --name <theme-name>    Target theme name (import-pptx)
   --label <text>         Human-readable theme label (import-pptx)
   --slug <slug>          Target deck slug (import-html)
@@ -125,6 +126,7 @@ export async function runCli(argv: string[]): Promise<number> {
       theme: { type: "string" },
       visibility: { type: "string" },
       author: { type: "string" },
+      tags: { type: "string" },
       name: { type: "string" },
       label: { type: "string" },
       slug: { type: "string" },
@@ -175,6 +177,7 @@ export async function runCli(argv: string[]): Promise<number> {
         theme: values.theme,
         visibility,
         author: values.author,
+        tags: values.tags ? values.tags.split(",") : undefined,
         dataDir,
       });
       console.log(

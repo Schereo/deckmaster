@@ -28,6 +28,7 @@ export interface CreateDeckInput {
   theme?: string;
   visibility?: DeckVisibility;
   brand?: Partial<DeckBrand>;
+  tags?: string[];
   starterSlides?: boolean;
 }
 
@@ -42,6 +43,7 @@ export interface UpdateDeckInput {
   sections?: Record<string, string>;
   demoBaseUrl?: string;
   tokens?: Record<string, string>;
+  tags?: string[];
   deckCss?: string;
 }
 

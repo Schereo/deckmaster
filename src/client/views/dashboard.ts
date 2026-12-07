@@ -15,11 +15,13 @@ import {
   namespaceSvgIds,
   resolveSlideAssetUrls,
   scopeCss,
+  updateDeck,
 } from "../api.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import { brandMark, icon, type IconName } from "../ui/icons.js";
 import { toggleMenu, type MenuItem } from "../ui/menu.js";
 import { enhanceModal } from "../ui/modal.js";
+import { createTagInput } from "../ui/tag-input.js";
 
 export interface DashboardViewOptions {
   getAuthStatus: (forceRefresh?: boolean) => Promise<AuthStatus>;
@@ -35,6 +37,9 @@ const VISIBILITY_LABELS: Record<DeckVisibility, string> = {
 };
 
 const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
+
+/** Filter value for decks that carry no tag at all. */
+const UNTAGGED = "\u0000untagged";
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -68,6 +73,8 @@ export class DashboardView {
     allowInsecureDev: false,
   };
   private searchQuery = "";
+  /** Lowercased tag the list is filtered by, UNTAGGED, or null for all decks. */
+  private activeTag: string | null = null;
   private loading = true;
   private loadError: string | null = null;
   private destroyed = false;
@@ -76,6 +83,7 @@ export class DashboardView {
 
   private resizeObserver: ResizeObserver;
   private gridEl!: HTMLElement;
+  private tagBarEl!: HTMLElement;
   private navActionsEl!: HTMLElement;
   private searchInputEl!: HTMLInputElement;
   private modalEl: HTMLElement | null = null;
@@ -97,6 +105,8 @@ export class DashboardView {
 
     document.body.classList.remove("dm-deck", "dm-stacked");
     document.title = "DeckMaster";
+    const tagParam = new URLSearchParams(window.location.search).get("tag");
+    this.activeTag = tagParam ? tagParam.toLowerCase() : null;
     this.buildShell();
     this.renderNavActions();
     window.addEventListener("keydown", this.handleKeyDown);
@@ -146,6 +156,7 @@ export class DashboardView {
             <h1 class="dm-ui-page-title">Presentations</h1>
             <p class="dm-ui-page-sub" aria-live="polite" data-deck-count></p>
           </div>
+          <div class="dm-ui-tagbar" role="group" aria-label="Filter by tag" hidden data-tag-bar></div>
           <div data-grid-container></div>
         </main>
       </div>
@@ -153,10 +164,13 @@ export class DashboardView {
 
     this.navActionsEl = this.mountEl.querySelector("[data-nav-actions]") as HTMLElement;
     this.gridEl = this.mountEl.querySelector("[data-grid-container]") as HTMLElement;
+    this.tagBarEl = this.mountEl.querySelector("[data-tag-bar]") as HTMLElement;
     this.searchInputEl = this.mountEl.querySelector("[data-search]") as HTMLInputElement;
 
     this.mountEl.querySelector("[data-nav-home]")?.addEventListener("click", (e) => {
       e.preventDefault();
+      this.activeTag = null;
+      this.syncTagToUrl();
       this.clearSearch();
     });
 
@@ -168,6 +182,91 @@ export class DashboardView {
       if (e.key !== "Escape") return;
       if (this.searchInputEl.value) this.clearSearch();
       else this.searchInputEl.blur();
+    });
+  }
+
+  /** Tags in use, keyed by lowercase name, with the spelling to display and a deck count. */
+  private tagIndex(): Map<string, { label: string; count: number }> {
+    const index = new Map<string, { label: string; count: number }>();
+    for (const deck of this.decks) {
+      for (const tag of deck.tags ?? []) {
+        const key = tag.toLowerCase();
+        const entry = index.get(key);
+        if (entry) entry.count += 1;
+        else index.set(key, { label: tag, count: 1 });
+      }
+    }
+    return index;
+  }
+
+  private allTagLabels(): string[] {
+    return Array.from(this.tagIndex().values())
+      .map((t) => t.label)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  }
+
+  private setActiveTag(tag: string | null): void {
+    this.activeTag = tag;
+    this.syncTagToUrl();
+    this.renderGrid();
+  }
+
+  /** Keeps the filter in the address bar, so a filtered list can be bookmarked. */
+  private syncTagToUrl(): void {
+    const url = new URL(window.location.href);
+    const label =
+      this.activeTag === null
+        ? null
+        : this.activeTag === UNTAGGED
+          ? null
+          : (this.tagIndex().get(this.activeTag)?.label ?? this.activeTag);
+    if (label) url.searchParams.set("tag", label);
+    else url.searchParams.delete("tag");
+    history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  private renderTagBar(): void {
+    const index = this.tagIndex();
+    const untaggedCount = this.decks.filter((d) => (d.tags ?? []).length === 0).length;
+
+    // A filter that no longer matches any deck (tag removed or renamed) resets.
+    if (this.activeTag !== null) {
+      const stillValid =
+        this.activeTag === UNTAGGED ? untaggedCount > 0 && index.size > 0 : index.has(this.activeTag);
+      if (!stillValid && !this.loading && !this.loadError) {
+        this.activeTag = null;
+        this.syncTagToUrl();
+      }
+    }
+
+    if (index.size === 0 || this.loading || this.loadError) {
+      this.tagBarEl.hidden = true;
+      this.tagBarEl.innerHTML = "";
+      return;
+    }
+
+    const chip = (value: string | null, label: string, count: number): string => {
+      const active = this.activeTag === value;
+      return `<button type="button" class="dm-ui-chip${active ? " is-active" : ""}" aria-pressed="${active}" data-tag="${escapeHtml(
+        value ?? "",
+      )}"${value === null ? " data-tag-all" : ""}>${escapeHtml(label)}<span>${count}</span></button>`;
+    };
+
+    const tags = Array.from(index.entries()).sort((a, b) =>
+      a[1].label.localeCompare(b[1].label, undefined, { sensitivity: "base" }),
+    );
+    this.tagBarEl.hidden = false;
+    this.tagBarEl.innerHTML =
+      chip(null, "All", this.decks.length) +
+      tags.map(([key, t]) => chip(key, t.label, t.count)).join("") +
+      (untaggedCount > 0 ? chip(UNTAGGED, "Untagged", untaggedCount) : "");
+
+    this.tagBarEl.querySelectorAll<HTMLButtonElement>("[data-tag]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const value = btn.hasAttribute("data-tag-all") ? null : (btn.dataset.tag ?? null);
+        // Clicking the active tag again clears the filter.
+        this.setActiveTag(value !== null && value === this.activeTag ? null : value);
+      });
     });
   }
 
@@ -289,6 +388,7 @@ export class DashboardView {
   private renderGrid(): void {
     this.resizeObserver.disconnect();
     const countEl = this.mountEl.querySelector("[data-deck-count]") as HTMLElement;
+    this.renderTagBar();
 
     if (this.loading) {
       countEl.textContent = "";
@@ -315,8 +415,15 @@ export class DashboardView {
     }
 
     const filtered = this.decks.filter((d) => {
+      const tags = d.tags ?? [];
+      if (this.activeTag === UNTAGGED) {
+        if (tags.length > 0) return false;
+      } else if (this.activeTag !== null && !tags.some((t) => t.toLowerCase() === this.activeTag)) {
+        return false;
+      }
       if (!this.searchQuery) return true;
-      const haystack = `${d.title} ${d.subtitle} ${d.slug} ${d.theme} ${d.author}`.toLowerCase();
+      const haystack =
+        `${d.title} ${d.subtitle} ${d.slug} ${d.theme} ${d.author} ${tags.join(" ")}`.toLowerCase();
       return haystack.includes(this.searchQuery);
     });
 
@@ -344,12 +451,21 @@ export class DashboardView {
       this.gridEl.innerHTML = emptyState({
         icon: "search",
         title: `Nothing matches “${escapeHtml(this.searchInputEl.value.trim())}”`,
-        text: "Search looks at titles, subtitles, slugs, themes and authors.",
-        actions: `<button type="button" class="dm-ui-btn" data-clear-search>Clear search</button>`,
+        text:
+          this.activeTag !== null
+            ? "The search only looked inside the selected tag."
+            : "Search looks at titles, subtitles, slugs, themes, authors and tags.",
+        actions: `
+          <button type="button" class="dm-ui-btn" data-clear-search>Clear search</button>
+          ${this.activeTag !== null ? `<button type="button" class="dm-ui-btn" data-clear-tag>Search all decks</button>` : ""}
+        `,
       });
       this.gridEl.querySelector("[data-clear-search]")?.addEventListener("click", () => {
         this.clearSearch();
         this.searchInputEl.focus();
+      });
+      this.gridEl.querySelector("[data-clear-tag]")?.addEventListener("click", () => {
+        this.setActiveTag(null);
       });
       return;
     }
@@ -472,6 +588,16 @@ export class DashboardView {
           ${deck.openCommentCount > 0 ? `<span class="is-open">${plural(deck.openCommentCount, "comment")}</span>` : ""}
           <span>${escapeHtml(formatRelativeTime(deck.updatedAt))}</span>
         </p>
+        ${
+          (deck.tags ?? []).length > 0
+            ? `<p class="dm-ui-card-tags">${(deck.tags ?? [])
+                .map(
+                  (tag) =>
+                    `<button type="button" class="dm-ui-card-tag" title="Show only ${escapeHtml(tag)}" data-card-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`,
+                )
+                .join("")}</p>`
+            : ""
+        }
       </div>
       <div class="dm-ui-card-actions">
         ${
@@ -486,6 +612,12 @@ export class DashboardView {
     this.bindLink(body.querySelector("[data-open]") as HTMLAnchorElement, this.deckRoute(deck));
     const editLink = body.querySelector<HTMLAnchorElement>("[data-edit]");
     if (editLink) this.bindLink(editLink, this.deckRoute(deck, "edit"));
+
+    body.querySelectorAll<HTMLButtonElement>("[data-card-tag]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.setActiveTag((btn.dataset.cardTag ?? "").toLowerCase());
+      });
+    });
 
     const moreBtn = body.querySelector("[data-more]") as HTMLButtonElement;
     moreBtn.addEventListener("click", () => {
@@ -506,6 +638,7 @@ export class DashboardView {
       );
       if (canManage) {
         items.push(
+          { label: "Edit tags…", icon: "tag", onSelect: () => void this.startEditTags(deck) },
           { label: "Duplicate…", icon: "copy", onSelect: () => void this.startDuplicate(deck) },
           { separator: true },
           { label: "Delete…", icon: "trash", danger: true, onSelect: () => void this.startDelete(deck) },
@@ -538,6 +671,11 @@ export class DashboardView {
   private async startDuplicate(deck: DeckSummary): Promise<void> {
     if (!(await this.ensureCanEdit())) return;
     this.openDuplicateModal(deck);
+  }
+
+  private async startEditTags(deck: DeckSummary): Promise<void> {
+    if (!(await this.ensureCanEdit())) return;
+    this.openTagsModal(deck);
   }
 
   private async startDelete(deck: DeckSummary): Promise<void> {
@@ -618,6 +756,10 @@ export class DashboardView {
               </select>
             </div>
           </div>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-new-tags">Tags <span class="dm-ui-label-opt">Optional</span></label>
+            <div data-tags-slot></div>
+          </div>
           <label class="dm-ui-checkbox-row">
             <input type="checkbox" name="starterSlides" checked />
             <span>Add starter slides</span>
@@ -636,6 +778,18 @@ export class DashboardView {
     const slugInput = form.elements.namedItem("slug") as HTMLInputElement;
     const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
     const submitBtn = backdrop.querySelector("[data-submit]") as HTMLButtonElement;
+
+    // A deck created while a tag is selected starts out filed under that tag.
+    const activeLabel =
+      this.activeTag !== null && this.activeTag !== UNTAGGED
+        ? this.tagIndex().get(this.activeTag)?.label
+        : undefined;
+    const tagInput = createTagInput({
+      initial: activeLabel ? [activeLabel] : [],
+      suggestions: this.allTagLabels(),
+      inputId: "dm-ui-new-tags",
+    });
+    (backdrop.querySelector("[data-tags-slot]") as HTMLElement).replaceWith(tagInput.el);
 
     this.linkSlugToTitle(titleInput, slugInput);
     titleInput.focus();
@@ -660,6 +814,7 @@ export class DashboardView {
           theme: (form.elements.namedItem("theme") as HTMLSelectElement).value,
           visibility: (form.elements.namedItem("visibility") as HTMLSelectElement)
             .value as DeckVisibility,
+          tags: tagInput.getTags(),
           starterSlides: (form.elements.namedItem("starterSlides") as HTMLInputElement).checked,
         });
         this.closeModal();
@@ -766,6 +921,72 @@ export class DashboardView {
         errEl.hidden = false;
         submitBtn.disabled = false;
         submitBtn.textContent = "Duplicate";
+      }
+    };
+
+    submitBtn.addEventListener("click", () => void submit());
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void submit();
+    });
+  }
+
+  private openTagsModal(deck: DeckSummary): void {
+    const backdrop = this.mountModal(`
+      <div class="dm-ui-modal dm-ui-modal--sm">
+        <div class="dm-ui-modal-header">
+          <h3 class="dm-ui-modal-title">Tags<span>${escapeHtml(deck.title)}</span></h3>
+          ${CLOSE_BUTTON}
+        </div>
+        <form class="dm-ui-modal-body" data-form novalidate>
+          <p class="dm-ui-hint">Tags group decks on this page, for example by client or project. Only signed-in admins see them.</p>
+          <div class="dm-ui-field">
+            <label class="dm-ui-label" for="dm-ui-edit-tags">Tags</label>
+            <div data-tags-slot></div>
+          </div>
+          <div class="dm-ui-error-banner dm-ui-banner-gap" role="alert" hidden data-err></div>
+        </form>
+        <div class="dm-ui-modal-footer">
+          <button type="button" class="dm-ui-btn" data-close>Cancel</button>
+          <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-submit>Save tags</button>
+        </div>
+      </div>
+    `);
+
+    const form = backdrop.querySelector("[data-form]") as HTMLFormElement;
+    const errEl = backdrop.querySelector("[data-err]") as HTMLElement;
+    const submitBtn = backdrop.querySelector("[data-submit]") as HTMLButtonElement;
+    const tagInput = createTagInput({
+      initial: deck.tags ?? [],
+      suggestions: this.allTagLabels(),
+      inputId: "dm-ui-edit-tags",
+    });
+    (backdrop.querySelector("[data-tags-slot]") as HTMLElement).replaceWith(tagInput.el);
+    tagInput.focus();
+
+    const submit = async () => {
+      errEl.hidden = true;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving…";
+
+      try {
+        const res = await updateDeck(deck.slug, { tags: tagInput.getTags() });
+        deck.tags = res.manifest.tags;
+        this.closeModal();
+        this.opts.onNotify("Tags saved", "success");
+        this.renderGrid();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          const ok = await this.opts.onOpenLogin();
+          if (ok) {
+            void submit();
+            return;
+          }
+        }
+        errEl.textContent = err instanceof Error ? err.message : "Failed to save tags";
+        errEl.hidden = false;
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Save tags";
       }
     };
 
