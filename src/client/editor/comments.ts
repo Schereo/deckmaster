@@ -416,7 +416,7 @@ export class CommentsOverlayController {
     const storedAuthor =
       (typeof localStorage !== "undefined" ? localStorage.getItem("dm-comment-author") : "") ||
       this.callbacks.defaultAuthor ||
-      "Tim";
+      "Admin";
     const authorField = lockedAuthor
       ? `<span class="dm-ui-hint">Commenting as ${escapeHtml(lockedAuthor)}</span>`
       : `<input class="dm-ui-input" name="author" type="text" aria-label="Your name" placeholder="Your name" value="${escapeHtml(storedAuthor)}" maxlength="120" />`;

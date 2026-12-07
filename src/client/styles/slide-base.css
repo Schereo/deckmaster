@@ -220,10 +220,12 @@ body.dm-stacked .dm-frame > .slide {
 .dm-pageno {
   position: absolute;
   right: 120px;
-  bottom: 54px;
+  bottom: 46px;
   font-weight: 700;
-  font-size: 17px;
-  letter-spacing: 0.14em;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
   color: var(--dm-ink-3);
   z-index: 5;
   pointer-events: none;

@@ -420,12 +420,12 @@ describe("DeckMaster CLI & Importers", () => {
   it("loads .env and .env.local in priority order and honors DECKMASTER_API_TOKEN / DECKMASTER_REMOTE_URL", async () => {
     const parsed = parseEnvContent(`
 # comment line
-DECKMASTER_REMOTE_URL="https://presentations.timsigl.de"
+DECKMASTER_REMOTE_URL="https://slides.example.com"
 export DECKMASTER_API_TOKEN='tok_single_'\\''quote'
 INLINE_COMMENT=abc # trailing comment
 `);
     expect(parsed).toEqual({
-      DECKMASTER_REMOTE_URL: "https://presentations.timsigl.de",
+      DECKMASTER_REMOTE_URL: "https://slides.example.com",
       DECKMASTER_API_TOKEN: "tok_single_'quote",
       INLINE_COMMENT: "abc",
     });

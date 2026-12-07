@@ -42,7 +42,7 @@ export interface SendMailResult {
 export function getMailStatus(): MailStatus {
   const defaultHost = (() => {
     try {
-      const u = new URL(process.env.DECKMASTER_PUBLIC_URL || "https://presentations.timsigl.de");
+      const u = new URL(process.env.DECKMASTER_PUBLIC_URL || "https://slides.example.com");
       return u.hostname;
     } catch {
       return "localhost";
@@ -50,7 +50,7 @@ export function getMailStatus(): MailStatus {
   })();
   const from =
     process.env.MAIL_FROM?.trim() ||
-    `DeckMaster <noreply@${defaultHost === "localhost" ? "presentations.timsigl.de" : defaultHost}>`;
+    `DeckMaster <noreply@${defaultHost === "localhost" ? "slides.example.com" : defaultHost}>`;
 
   if (process.env.RESEND_API_KEY?.trim()) {
     return { configured: true, provider: "resend", from };
@@ -84,12 +84,12 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
       try {
         return new URL(inviteUrl).host;
       } catch {
-        return "presentations.timsigl.de";
+        return "slides.example.com";
       }
     })();
 
   const greetingName = recipientName?.trim() || recipientEmail.split("@")[0] || (isDe ? "Hallo" : "there");
-  const cleanInviter = inviterName.trim() || "Tim";
+  const cleanInviter = inviterName.trim() || "Admin";
   const cleanDeck = deckTitle.trim();
   const cleanMsg = (personalMessage ?? "").trim();
 

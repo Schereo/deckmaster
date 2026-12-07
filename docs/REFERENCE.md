@@ -1,0 +1,126 @@
+# DeckMaster Reference
+
+Complete reference for DeckMaster's MCP tools, REST API, local CLI, presenter keyboard shortcuts, file format, security model, and comparison against other presentation tools.
+
+---
+
+## MCP Tools & REST API Parity
+
+DeckMaster serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. The REST API and MCP tools share `src/server/operations.ts`:
+
+| Capability | REST API | MCP Tool |
+| --- | --- | --- |
+| Themes | `GET /api/themes`, `GET/PUT/DELETE /api/themes/:name` | `list_themes`, `get_theme`, `upsert_theme`, `delete_theme` |
+| Import `.pptx` theme | `POST /api/import/pptx-theme` (multipart `file`, `name`, `label`) | `import_pptx_theme` (base64) |
+| Decks | `GET/POST /api/decks`, `GET/PATCH/DELETE /api/decks/:slug`, `POST …/duplicate` | `list_decks`, `create_deck`, `get_deck`, `update_deck_meta`, `delete_deck`, `duplicate_deck` |
+| Import standalone HTML | `POST /api/import/html` (JSON `slug`, `html`) | `import_html_deck` |
+| Slides | `POST …/slides`, `GET/PUT/DELETE …/slides/:id`, `PUT …/slides/reorder` | `create_slide`, `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides` |
+| Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
+| Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset`, `get_asset`, `delete_asset` |
+| Generate images *(optional)* | `POST …/assets/generate`, `GET /api/image-generation/status` | `generate_image` |
+| Improve wording *(optional)* | `POST …/wording`, `POST /api/wording`, `GET /api/codex/status` | `improve_wording` |
+| Validate deck *(incl. design lint)* | `GET …/check` | `check_deck` |
+| Export single-file HTML | `GET …/export/html` | `export_html` |
+| Sync bundle | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
+
+*PDF (`?print`) and PowerPoint (`.pptx`) export render inside the browser studio and are not run headlessly. `generate_image` and `improve_wording` optionally use the bundled Codex CLI under a server ChatGPT login; see [DEPLOYMENT.md, step 5d](../DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).*
+
+---
+
+## Local CLI Commands
+
+Run with `npm run cli -- <command>` during development, or `deckmaster <command>` after `npm run build && npm link`:
+
+| Command | Description |
+| --- | --- |
+| `new` | Scaffold a new deck under `DATA_DIR/decks/<slug>` (`--tags work,talk` assigns dashboard tags) |
+| `list` | List local decks with slide counts and open comment counts |
+| `check` | Validate manifest, slide HTML fragments, script bans, design lint, word density, and asset references |
+| `import-pptx` | Extract OOXML theme tokens, fonts, slides, and media assets from a `.pptx` file |
+| `import-html` | Convert a standalone single-file HTML deck into DeckMaster's file-per-slide layout |
+| `export-html` | Bundle a self-contained single-file HTML presentation with base64-embedded assets |
+| `comments` | Print open inline review comments as structured Markdown for AI agents |
+| `push` | Push a local deck bundle to `DECKMASTER_REMOTE_URL` using `DECKMASTER_API_TOKEN` |
+| `pull` | Pull a remote deck bundle (slides, assets, edits, comments) into local `DATA_DIR` |
+
+Example remote sync workflow:
+
+```bash
+./scripts/set-api-key.sh          # Stores DECKMASTER_REMOTE_URL & DECKMASTER_API_TOKEN in .env (chmod 600)
+npm run cli -- pull my-deck
+npm run cli -- comments my-deck
+npm run cli -- check my-deck
+npm run cli -- push my-deck
+```
+
+---
+
+## Presenter Keyboard Shortcuts & URL Modes
+
+| Key / Query | Action |
+| --- | --- |
+| `→` / `Space` *(also `PageDown` / `Enter`)* | Next slide (or next `data-step` reveal) |
+| `←` *(also `PageUp` / `Backspace`)* | Previous slide |
+| `Home` / `End` | Jump to first / last slide |
+| `N` / `S` | Toggle speaker notes overlay / speaker view |
+| `F` | Toggle fullscreen |
+| `G` | Toggle slide grid overview |
+| `D` | Open current slide's live demo URL |
+| `E` | Toggle visual Edit Studio *(admin or invited Editor)* |
+| `C` | Toggle inline review comment pinning *(admin, Editor, or Reviewer)* |
+| `?all` | Render all slides stacked vertically in a scrollable document |
+| `?print` | Render print layout (`1920×1080` `@page`) and open browser Print / Save as PDF |
+| `/?tag=<Tag>` | Open dashboard pre-filtered to a tag *(signed-in admins only)* |
+
+---
+
+## Architecture & Directory Structure
+
+```text
+deckmaster/
+├── src/
+│   ├── client/        # Vanilla TypeScript + Vite web app: library, presenter, studio, pins, PPTX export
+│   ├── server/        # Hono Node.js server: REST API, auth, store, Streamable HTTP /mcp, SSE collab, git sync
+│   ├── shared/        # Zod schemas, design lint, shared utilities
+│   └── cli/           # Local CLI (`deckmaster` / `npm run cli`)
+├── data/              # Runtime decks & themes (copied to /app/seed-data in Docker)
+│   ├── themes/        # Built-in themes: midnight-navy, editorial-light, minimal-mono
+│   └── decks/
+│       └── <slug>/
+│           ├── deck.json      # Deck manifest (metadata, theme, tokens, tags, slide order)
+│           ├── theme.css      # Optional deck-specific CSS overrides
+│           ├── comments.json  # Visual inline review pins
+│           ├── slides/        # One HTML fragment per slide (01-title.html, ...)
+│           └── assets/        # Local images, SVGs, videos
+├── skills/
+│   └── deckmaster/
+│       └── SKILL.md   # Authoring & review playbook for AI coding agents
+├── Dockerfile
+├── docker-compose.yml
+└── DEPLOYMENT.md
+```
+
+---
+
+## How DeckMaster Compares
+
+| Capability | **DeckMaster** | **Presenton** | **Slidev / Marp / Reveal.js** | **Gamma / Pitch** |
+| --- | :---: | :---: | :---: | :---: |
+| Open Source & Self-Hosted | MIT | Apache 2.0 | MIT | Closed SaaS |
+| Git-Friendly File-Per-Slide HTML | Yes | Templates only | Yes (Markdown/HTML) | No |
+| Remote MCP Server + CLI Sync | Yes (full parity) | MCP generator | Third-party / manual | No |
+| Visual Browser Edit Studio | Yes | Yes | Limited / code-first | Yes |
+| Element-Pinned Comments for AI Agents | Yes (CSS selector + styles) | Outline chat | No | Human comments only |
+| Live Multi-User Collab & Magic Links | Yes (SSE + roles) | Workspaces | No | Yes |
+| Zero Server-Side Chromium | Yes (~200 MB) | Heavy stack | Usually needs Playwright | Cloud |
+| HTML / PDF / Editable PPTX Export | Yes | PDF / PPTX | PDF / PPTX (via CLI) | PDF / PPTX |
+
+---
+
+## Security & Visibility Model
+
+- **Sandboxed Slides:** Every slide renders inside an `<iframe sandbox="allow-same-origin">` so authored HTML/CSS cannot execute scripts or leak styles into the app shell. Uploaded assets and HTML exports are served with `Content-Security-Policy: sandbox`.
+- **Deck Visibility:** `public` (listed & readable by anyone), `unlisted` (accessible only via `shareToken`), or `private` (accessible only to admins, invited collaborators, or Bearer API token holders). Tags and `shareToken` are stripped from non-admin payloads.
+- **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKMASTER_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKMASTER_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`).
+
+See **[SECURITY.md](../SECURITY.md)** for full details and vulnerability reporting.

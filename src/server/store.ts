@@ -1339,7 +1339,7 @@ export class DeckStore {
           computedStyles: input.computedStyles,
           xPct: input.xPct ?? 50,
           yPct: input.yPct ?? 50,
-          author: input.author ?? "Tim",
+          author: input.author ?? "Admin",
           authorId: input.authorId,
           body: input.body,
           status: "open",
@@ -1748,7 +1748,7 @@ export class DeckStore {
     const role = parseOrThrow(CollaboratorRoleSchema, input.role ?? "editor", "role");
     const locale = parseOrThrow(InviteLocaleSchema, input.locale ?? "en", "locale");
     const message = parseOrThrow(z.string().max(1000), (input.message ?? "").trim(), "message");
-    const invitedBy = parseOrThrow(z.string().trim().min(1).max(120), input.invitedBy || "Tim", "invitedBy");
+    const invitedBy = parseOrThrow(z.string().trim().min(1).max(120), input.invitedBy || "Admin", "invitedBy");
     const expiresInDays = Math.max(1, Math.min(90, Math.round(input.expiresInDays ?? 14)));
 
     return this.withDeckLock(validSlug, async () => {

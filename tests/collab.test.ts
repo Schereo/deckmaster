@@ -143,7 +143,7 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
       deckTitle: 'Auditor <Retreat> "2026"',
       deckSubtitle: "Madrid Briefing",
       slideCount: 14,
-      inviteUrl: "https://presentations.timsigl.de/qcore-manual-audit?invite=abc123",
+      inviteUrl: "https://slides.example.com/qcore-manual-audit?invite=abc123",
       personalMessage: xssMsg,
     });
     expect(enEditor.subject).toContain("invited you to collaborate on");
@@ -158,14 +158,14 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
       recipientEmail: "max@example.com",
       deckTitle: "Auditor Retreat Madrid",
       slideCount: 14,
-      inviteUrl: "https://presentations.timsigl.de/qcore-manual-audit?invite=xyz999",
+      inviteUrl: "https://slides.example.com/qcore-manual-audit?invite=xyz999",
       personalMessage: "Bitte schau dir Slide 5 an.",
     });
     expect(deReviewer.subject).toContain("hat dich zum Review von");
     expect(deReviewer.html).toContain("Einladung zur Zusammenarbeit");
     expect(deReviewer.html).toContain("Reviewer");
     expect(deReviewer.html).toContain("Bitte schau dir Slide 5 an.");
-    expect(deReviewer.text).toContain("https://presentations.timsigl.de/qcore-manual-audit?invite=xyz999");
+    expect(deReviewer.text).toContain("https://slides.example.com/qcore-manual-audit?invite=xyz999");
   });
 
   it("enforces invite auth, Editor vs Reviewer permissions, revoke invalidation, 409 conflict checks, and excludes collaborators from SyncBundle", async () => {

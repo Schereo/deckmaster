@@ -75,7 +75,7 @@ export function createTagInput(options: {
     }
 
     const full = tags.length >= MAX_DECK_TAGS;
-    input.placeholder = full ? "" : tags.length === 0 ? "Work, Volt, Private…" : "Add a tag";
+    input.placeholder = full ? "" : tags.length === 0 ? "Work, Talk, Pitch…" : "Add a tag";
     input.disabled = full;
 
     const typed = input.value.trim().toLowerCase();

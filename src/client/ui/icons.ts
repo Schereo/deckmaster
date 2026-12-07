@@ -49,7 +49,7 @@ export function icon(name: IconName, size = 16): string {
   return `<svg class="dm-ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
 }
 
-/** Brand mark: two stacked slides, the front one carrying the accent. */
-export function brandMark(size = 22): string {
-  return `<svg class="dm-ui-brand-mark" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><rect x="7.5" y="4" width="13.5" height="9.5" rx="2.4" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.6"/><rect x="3" y="9.5" width="14.5" height="10.5" rx="2.6" fill="var(--dm-ui-accent)"/></svg>`;
+/** Brand mark: Kinetic Stage & Play — tilted sky slide, ember stage, Play cutout, and AI spark. */
+export function brandMark(size = 24): string {
+  return `<svg class="dm-ui-brand-mark" width="${size}" height="${size}" viewBox="0 0 96 96" fill="none" aria-hidden="true" focusable="false"><g transform="rotate(8 54 34)"><rect x="26" y="14" width="54" height="37" rx="9" fill="#5ca9f8" fill-opacity="0.24" stroke="#5ca9f8" stroke-width="3.6"/></g><g transform="rotate(3 48 45)"><rect x="19" y="23" width="56" height="39" rx="9.5" fill="var(--dm-ui-surface, #1f1f1c)" stroke="currentColor" stroke-opacity="0.22" stroke-width="2.4"/></g><rect x="11" y="34" width="60" height="44" rx="10.5" fill="var(--dm-ui-accent, #ee7b4a)"/><path d="M35.2 46.8C35.2 45.1 37.05 44.05 38.52 44.92L52.6 53.32C54.02 54.17 54.02 56.23 52.6 57.08L38.52 65.48C37.05 66.35 35.2 65.3 35.2 63.6V46.8Z" fill="var(--dm-ui-bg, #161614)"/><path d="M77 12L78.8 17.7L84.5 19.5L78.8 21.3L77 27L75.2 21.3L69.5 19.5L75.2 17.7L77 12Z" fill="#f5b865"/></svg>`;
 }
