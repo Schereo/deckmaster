@@ -21,19 +21,17 @@ import { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import { getMailStatus, renderInviteEmail, sendMail } from "./mailer.js";
-import {
-  ASPECT_RATIOS,
-  IMAGE_GEN_LIMITS,
-  type ImageGenerator,
-  ImageGenError,
-  createImageGeneratorFromEnv,
-} from "./image-gen.js";
+import { CodexError, createCodexRunnerFromEnv } from "./codex.js";
+import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator, createImageGenerator } from "./image-gen.js";
+import { CODEX_TEXT_MODEL_ENV, WORDING_LIMITS, type WordingService, createWordingService } from "./wording.js";
 import { handleMcpRequest } from "./mcp.js";
 import {
   MAX_ASSET_BYTES,
   MAX_IMPORT_BYTES,
   checkDeckOnServer,
   generateDeckImage,
+  improveDeckWording,
+  improveText,
   importHtmlDeckFromString,
   importPptxThemeFromBytes,
   uploadAsset,
@@ -49,7 +47,22 @@ export interface CreateAppOptions {
   collab?: CollabHub;
   /** Image generation backend; defaults to Codex configured from the environment. */
   imageGen?: ImageGenerator;
+  /** Wording backend; defaults to Codex configured from the environment. */
+  wording?: WordingService;
 }
+
+const ImproveWordingBodySchema = z.object({
+  slideIds: z.array(SlideIdSchema).max(WORDING_LIMITS.maxSlides).optional(),
+  instructions: z.string().max(WORDING_LIMITS.instructionsMax).optional(),
+  includeNotes: z.boolean().optional(),
+  apply: z.boolean().optional(),
+});
+
+const ImproveTextBodySchema = z.object({
+  text: z.string().min(1).max(WORDING_LIMITS.textMax),
+  context: z.string().max(WORDING_LIMITS.contextMax).optional(),
+  instructions: z.string().max(WORDING_LIMITS.instructionsMax).optional(),
+});
 
 const GenerateImageBodySchema = z.object({
   prompt: z.string().min(1).max(IMAGE_GEN_LIMITS.promptMax),
@@ -307,7 +320,11 @@ export function createApp(options: CreateAppOptions): Hono {
   const store = options.store ?? new DeckStore(options.dataDir, options.seedDir);
   const auth = createAuthService(options.auth);
   const collab = options.collab ?? new CollabHub();
-  const imageGen = options.imageGen ?? createImageGeneratorFromEnv();
+  // Image generation and wording share one Codex runner: one queue, one login.
+  const codex = createCodexRunnerFromEnv();
+  const imageGen = options.imageGen ?? createImageGenerator(codex);
+  const wording =
+    options.wording ?? createWordingService(codex, { model: process.env[CODEX_TEXT_MODEL_ENV]?.trim() || undefined });
   const clientDir = options.clientDir ? path.resolve(options.clientDir) : undefined;
   const app = new Hono();
 
@@ -331,7 +348,7 @@ export function createApp(options: CreateAppOptions): Hono {
   };
 
   app.onError((err, c) => {
-    if (err instanceof ImageGenError) {
+    if (err instanceof CodexError) {
       return c.json({ error: err.message, code: err.code }, err.status as 400 | 429 | 502 | 503 | 504);
     }
     if (err instanceof SlideConflictError) {
@@ -1153,6 +1170,30 @@ export function createApp(options: CreateAppOptions): Hono {
   });
 
   app.get("/api/image-generation/status", auth.requireAuth, (c) => c.json(imageGen.status()));
+  app.get("/api/codex/status", auth.requireAuth, (c) => c.json(imageGen.status()));
+
+  // Wording with Codex. Admin/API token only: it spends the server's ChatGPT/Codex quota.
+  app.post("/api/decks/:slug/wording", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const body = parseBody(ImproveWordingBodySchema, await readJsonBody(c));
+    const result = await improveDeckWording(store, wording, slug, { ...body, signal: c.req.raw.signal });
+    if (!result) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    const manifest = result.appliedSlides.length ? await store.getDeckManifest(slug) : null;
+    for (const slide of result.appliedSlides) collab.broadcast(slug, "slide_updated", { slide, manifest });
+    if (result.appliedSlides.length) {
+      scheduleGitCommit(store.dataDir, `Improve wording of ${result.appliedSlides.length} slide(s) in ${slug}`);
+    }
+    const { appliedSlides: _applied, ...payload } = result;
+    return c.json({ ok: true, applied: result.appliedSlides.length, ...payload });
+  });
+
+  app.post("/api/wording", auth.requireAuth, async (c) => {
+    const body = parseBody(ImproveTextBodySchema, await readJsonBody(c));
+    return c.json({ ok: true, ...(await improveText(wording, { ...body, signal: c.req.raw.signal })) });
+  });
+
 
   app.delete("/api/decks/:slug/assets/:filename", auth.requireAuth, async (c) => {
     const slug = c.req.param("slug");
@@ -1299,7 +1340,7 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- MCP Streamable HTTP ---
 
   app.all("/mcp", auth.requireMcpAuth, async (c) => {
-    return handleMcpRequest(c.req.raw, store, collab, imageGen);
+    return handleMcpRequest(c.req.raw, store, collab, { imageGen, wording });
   });
 
   // --- Unknown API / Deck Asset Routes (never fall back to SPA) ---

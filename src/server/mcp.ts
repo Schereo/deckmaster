@@ -13,13 +13,17 @@ import { formatCommentsAsMarkdown } from "../shared/utils.js";
 import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
-import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator, ImageGenError } from "./image-gen.js";
+import { CodexError } from "./codex.js";
+import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator } from "./image-gen.js";
+import { WORDING_LIMITS, type WordingService } from "./wording.js";
 import {
   MAX_ASSET_BYTES,
   MAX_IMPORT_BYTES,
   checkDeckOnServer,
   decodeBase64Payload,
   generateDeckImage,
+  improveDeckWording,
+  improveText,
   importHtmlDeckFromString,
   importPptxThemeFromBytes,
   uploadAsset,
@@ -46,7 +50,7 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof StoreError || err instanceof ImageGenError) {
+    if (err instanceof StoreError || err instanceof CodexError) {
       return errorResult(err.message);
     }
     return errorResult(err instanceof Error ? err.message : String(err));
@@ -57,15 +61,33 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
  * Creates a configured McpServer wired to `store` with DeckMaster's
  * presentation authoring and review tools.
  */
+export interface DeckMcpServices {
+  imageGen?: ImageGenerator;
+  wording?: WordingService;
+}
+
+/** Sent to every MCP client on initialize, so agents without the deckmaster skill get the essentials. */
+export const MCP_INSTRUCTIONS = [
+  "DeckMaster builds 1920x1080 HTML slide decks. Follow the deckmaster skill when you have it.",
+  "Design: vary layouts (.split, .statement, .rules, .bleed, .figure, .stat); no rows of equal cards, no numbered chips, one accent color, slide titles as full-sentence claims.",
+  "Wording: to improve, tighten or rewrite slide copy, titles or notes, prefer the improve_wording tool (Codex on the server's ChatGPT subscription) over rewriting the text yourself. Review its proposals, apply them, then fix anything it got wrong.",
+  "Images: use generate_image for illustrations, backgrounds and photos instead of fake UI built from divs.",
+  "After every round of edits run check_deck and fix its errors and Design: warnings.",
+].join("\n");
+
 export function createDeckMcpServer(
   store: DeckStore,
   collab?: CollabHub,
-  imageGen?: ImageGenerator,
+  services: DeckMcpServices = {},
 ): McpServer {
-  const server = new McpServer({
-    name: "deckmaster",
-    version: "0.1.0",
-  });
+  const { imageGen, wording } = services;
+  const server = new McpServer(
+    {
+      name: "deckmaster",
+      version: "0.1.0",
+    },
+    { instructions: MCP_INSTRUCTIONS },
+  );
 
   server.registerTool(
     "list_themes",
@@ -647,6 +669,72 @@ export function createDeckMcpServer(
     );
   }
 
+  if (wording) {
+    server.registerTool(
+      "improve_wording",
+      {
+        description:
+          "Improve the wording of slides with Codex (OpenAI, on the server's ChatGPT subscription). PREFER THIS TOOL over rewriting slide copy yourself whenever text should get clearer, shorter or sharper. " +
+          "It applies DeckMaster's writing rules: titles as full-sentence claims, short active sentences, no filler or buzzwords, no em dashes, same language, facts, names and numbers. " +
+          "Pass slug (optionally slideIds) to rework slides: you get per slide the old and new title, a list of changes and, unless applied, the proposed HTML. " +
+          "With apply: true every changed proposal whose HTML structure is unchanged is saved right away; proposals that changed markup come back for you to check and save with upsert_slide. " +
+          "Or pass text (plus optional context) to improve a single text such as a subtitle or speaker notes. Takes about 20-90 seconds; requests run one at a time.",
+        inputSchema: z.object({
+          slug: SlugSchema.optional().describe("Deck slug (slides mode)"),
+          slideIds: z
+            .array(SlideIdSchema)
+            .max(WORDING_LIMITS.maxSlides)
+            .optional()
+            .describe("Slides to rework (default: all visible slides)"),
+          includeNotes: z.boolean().optional().describe("Also rework speaker notes (default false)"),
+          apply: z
+            .boolean()
+            .optional()
+            .describe("Save changed proposals that keep the HTML structure (default false: only propose)"),
+          text: z
+            .string()
+            .min(1)
+            .max(WORDING_LIMITS.textMax)
+            .optional()
+            .describe("A single text to improve instead of slides"),
+          context: z
+            .string()
+            .max(WORDING_LIMITS.contextMax)
+            .optional()
+            .describe("What the text is, e.g. 'speaker notes' or 'deck subtitle' (text mode)"),
+          instructions: z
+            .string()
+            .max(WORDING_LIMITS.instructionsMax)
+            .optional()
+            .describe("Extra wishes, e.g. 'einfache Sprache', 'kürzer', 'Sie statt du', 'für den Stadtrat'"),
+        }),
+      },
+      async ({ slug, slideIds, includeNotes, apply, text, context, instructions }, extra) =>
+        runTool(async () => {
+          if (text !== undefined) {
+            if (slug) return errorResult("Pass either slug (slides) or text, not both.");
+            return jsonResult({ ok: true, ...(await improveText(wording, { text, context, instructions, signal: extra.signal })) });
+          }
+          if (!slug) return errorResult("Pass slug to improve slides, or text to improve a single text.");
+          const result = await improveDeckWording(store, wording, slug, {
+            slideIds,
+            includeNotes,
+            apply,
+            instructions,
+            signal: extra.signal,
+          });
+          if (!result) return errorResult(`Deck "${slug}" not found`);
+          if (result.appliedSlides.length) {
+            const manifest = await store.getDeckManifest(slug);
+            for (const slide of result.appliedSlides) collab?.broadcast(slug, "slide_updated", { slide, manifest });
+            scheduleGitCommit(store.dataDir, `mcp: improve wording of ${result.appliedSlides.length} slide(s) in ${slug}`);
+          }
+          const { appliedSlides, ...payload } = result;
+          return jsonResult({ ok: true, applied: appliedSlides.length, ...payload });
+        }),
+    );
+  }
+
   server.registerTool(
     "get_asset",
     {
@@ -815,7 +903,7 @@ export async function handleMcpRequest(
   req: Request,
   store: DeckStore,
   collab?: CollabHub,
-  imageGen?: ImageGenerator,
+  services: DeckMcpServices = {},
 ): Promise<Response> {
   let transportReq = req;
   if (req.method === "POST") {
@@ -836,7 +924,7 @@ export async function handleMcpRequest(
     }
   }
 
-  const server = createDeckMcpServer(store, collab, imageGen);
+  const server = createDeckMcpServer(store, collab, services);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

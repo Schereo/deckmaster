@@ -7,7 +7,9 @@ import JSZip from "jszip";
 import { createApp } from "../src/server/app.js";
 import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
 import { DeckStore, safeResolve } from "../src/server/store.js";
-import { type ImageGenerator, ImageGenError } from "../src/server/image-gen.js";
+import { CodexError } from "../src/server/codex.js";
+import type { ImageGenerator } from "../src/server/image-gen.js";
+import type { WordingService } from "../src/server/wording.js";
 import { assertPptxWithinLimits } from "../src/server/operations.js";
 import { FullDeckPayloadSchema, SyncBundleSchema } from "../src/shared/schema.js";
 
@@ -1432,7 +1434,7 @@ describe("DeckMaster Backend Server", () => {
         calls.push({ prompt: req.prompt, aspect: req.aspect, refs: req.references?.length ?? 0 });
         if (failNext) {
           failNext = false;
-          throw new ImageGenError("quota");
+          throw new CodexError("quota");
         }
         return { bytes: Buffer.from(TINY_PNG), format: "png", durationMs: 1234 };
       },
@@ -1519,5 +1521,82 @@ describe("DeckMaster Backend Server", () => {
     const status = await app.request("/api/image-generation/status", { headers: auth });
     expect(await status.json()).toEqual({ installed: true, loggedIn: true });
     expect((await app.request("/api/image-generation/status")).status).toBe(401);
+  });
+
+  it("improves wording over MCP and REST, applying only structure-preserving proposals", async () => {
+    const seen: Array<{ slides?: number; text?: string; includeNotes?: boolean; instructions?: string }> = [];
+    const wording: WordingService = {
+      status: () => ({ installed: true, loggedIn: true }),
+      async improve(req) {
+        seen.push({ slides: req.slides?.length, text: req.text, includeNotes: req.includeNotes, instructions: req.instructions });
+        if (req.text !== undefined) return { summary: "Gekürzt.", slides: [], text: "Kürzer." };
+        return {
+          summary: "Titel geschärft.",
+          text: "",
+          slides: (req.slides ?? []).map((s, i) =>
+            i === 0
+              ? { id: s.id, title: "A sharper claim.", html: s.html.replace(/>([^<]+)</, ">Sharper text<"), notes: s.notes ?? "", changes: ["Title"] }
+              : { id: s.id, title: s.title, html: `<section>${s.html}</section>`, notes: s.notes ?? "", changes: ["Wrapped"] },
+          ),
+        };
+      },
+    };
+    const app = createApp({
+      dataDir,
+      seedDir,
+      clientDir,
+      auth: { adminPassword: ADMIN_PASSWORD, apiToken: API_TOKEN, sessionSecret: SESSION_SECRET },
+      wording,
+    });
+
+    const init = await mcpPost(
+      app,
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
+      { Authorization: `Bearer ${API_TOKEN}` },
+    );
+    expect((await init.json()).result.instructions).toMatch(/prefer the improve_wording tool/);
+
+    const before = await app.request("/api/decks/public-demo", { headers: { Authorization: `Bearer ${API_TOKEN}` } });
+    const deckBefore = await before.json();
+    const [first, second] = deckBefore.slides;
+
+    const ids = [first.id, second.id];
+    expect(mcpJson(await mcpCall(app, "improve_wording", { slug: "public-demo" })).slides).toHaveLength(1); // hidden slide skipped
+    const preview = mcpJson(await mcpCall(app, "improve_wording", { slug: "public-demo", slideIds: ids }));
+    expect(preview.applied).toBe(0);
+    expect(preview.summary).toBe("Titel geschärft.");
+    expect(preview.slides[0]).toMatchObject({ id: first.id, changed: true, structureOk: true, applied: false, title: "A sharper claim." });
+    expect(preview.slides[0].html).toContain("Sharper text");
+    expect(preview.slides[1]).toMatchObject({ id: second.id, changed: true, structureOk: false, applied: false });
+
+    const applied = mcpJson(
+      await mcpCall(app, "improve_wording", { slug: "public-demo", slideIds: ids, apply: true, instructions: "kürzer" }),
+    );
+    expect(applied.applied).toBe(1);
+    expect(applied.slides[0].applied).toBe(true);
+    expect(applied.slides[0].html).toBeUndefined();
+    expect(applied.slides[1].applied).toBe(false);
+    expect(seen.at(-1)).toMatchObject({ instructions: "kürzer", includeNotes: undefined });
+    const firstNow = await app.request(`/api/decks/public-demo/slides/${first.id}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } });
+    const firstSlide = await firstNow.json();
+    expect(firstSlide.title ?? firstSlide.slide?.title).toBe("A sharper claim.");
+    const secondNow = await app.request(`/api/decks/public-demo/slides/${second.id}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } });
+    expect(JSON.stringify(await secondNow.json())).not.toContain("<section>");
+
+    const text = mcpJson(await mcpCall(app, "improve_wording", { text: "Ein sehr langer Satz.", context: "speaker notes" }));
+    expect(text).toMatchObject({ ok: true, text: "Kürzer.", summary: "Gekürzt." });
+    expect((await mcpCall(app, "improve_wording", {})).isError).toBe(true);
+    expect((await mcpCall(app, "improve_wording", { slug: "missing-deck" })).isError).toBe(true);
+    expect((await mcpCall(app, "improve_wording", { slug: "public-demo", slideIds: ["nope"] })).isError).toBe(true);
+
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+    const rest = await app.request("/api/decks/public-demo/wording", { method: "POST", headers: auth, body: "{}" });
+    expect(rest.status).toBe(200);
+    expect((await rest.json()).slides).toHaveLength(deckBefore.slides.filter((s: { hidden?: boolean }) => !s.hidden).length);
+    const restText = await app.request("/api/wording", { method: "POST", headers: auth, body: JSON.stringify({ text: "Hallo" }) });
+    expect((await restText.json()).text).toBe("Kürzer.");
+    expect(
+      (await app.request("/api/decks/public-demo/wording", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status,
+    ).toBe(401);
   });
 });
