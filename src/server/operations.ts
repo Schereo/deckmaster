@@ -13,6 +13,13 @@ import {
   ThemeNameSchema,
 } from "../shared/schema.js";
 import { slugify } from "../shared/utils.js";
+import {
+  type AspectRatio,
+  type ImageGenerator,
+  type ReferenceImage,
+  IMAGE_GEN_LIMITS,
+  sniffImageFormat,
+} from "./image-gen.js";
 import { type DeckStore, StoreError, safeResolve } from "./store.js";
 
 /**
@@ -141,6 +148,84 @@ export async function uploadAsset(
   const saved = await store.saveAsset(slug, filename, bytes);
   if (!saved) return null;
   return { ...saved, url: `/decks/${slug}/assets/${saved.filename}` };
+}
+
+export interface GenerateDeckImageInput {
+  prompt: string;
+  aspect?: AspectRatio;
+  /** Target asset filename; its extension is replaced by the generated format. Existing files are replaced. */
+  filename?: string;
+  /** Existing deck assets (PNG/JPEG/WebP) passed to the model as visual references. */
+  referenceAssets?: string[];
+  signal?: AbortSignal;
+}
+
+export interface GeneratedDeckImage {
+  filename: string;
+  src: string;
+  url: string;
+  size: number;
+  mimeType: string;
+  aspect: AspectRatio;
+  durationMs: number;
+}
+
+/** `<stem>.<ext>` for a requested name, or a free name derived from the prompt. */
+async function generatedImageFilename(
+  store: DeckStore,
+  slug: string,
+  requested: string | undefined,
+  prompt: string,
+  ext: string,
+): Promise<string> {
+  if (requested?.trim()) {
+    const safe = sanitizeAssetFilename(requested.trim());
+    const stem = safe.replace(/\.[a-zA-Z0-9]{1,16}$/, "") || "image";
+    return `${stem}.${ext}`;
+  }
+  const words = slugify(prompt.split(/\s+/).slice(0, 8).join(" ")).slice(0, 40).replace(/-+$/, "");
+  const stem = words && words !== "deck" ? words : "generated-image";
+  const taken = new Set(await store.listAssets(slug));
+  for (let i = 1; ; i++) {
+    const candidate = i === 1 ? `${stem}.${ext}` : `${stem}-${i}.${ext}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Generates an image (ChatGPT subscription via Codex, see image-gen.ts) and
+ * saves it as a deck asset. Returns null if the deck does not exist; checks the
+ * deck and references before spending any quota.
+ */
+export async function generateDeckImage(
+  store: DeckStore,
+  imageGen: ImageGenerator,
+  slug: string,
+  input: GenerateDeckImageInput,
+): Promise<GeneratedDeckImage | null> {
+  const manifest = await store.getDeckManifest(slug);
+  if (!manifest) return null;
+
+  const referenceNames = input.referenceAssets ?? [];
+  if (referenceNames.length > IMAGE_GEN_LIMITS.maxReferences) {
+    throw new StoreError(400, `At most ${IMAGE_GEN_LIMITS.maxReferences} reference images`);
+  }
+  const references: ReferenceImage[] = [];
+  for (const name of referenceNames) {
+    const asset = await store.readAsset(manifest.slug, name);
+    if (!asset) throw new StoreError(404, `Reference asset "${name}" not found`);
+    if (!sniffImageFormat(asset.data)) {
+      throw new StoreError(400, `Reference asset "${name}" is not a PNG, JPEG or WebP image`);
+    }
+    references.push({ bytes: asset.data });
+  }
+
+  const aspect = input.aspect ?? "16:9";
+  const image = await imageGen.generate({ prompt: input.prompt, aspect, references, signal: input.signal });
+  const filename = await generatedImageFilename(store, manifest.slug, input.filename, input.prompt, image.format);
+  const saved = await uploadAsset(store, manifest.slug, filename, image.bytes);
+  if (!saved) return null;
+  return { ...saved, src: `assets/${saved.filename}`, aspect, durationMs: image.durationMs };
 }
 
 /** Validates a deck on disk: manifest, slide files, asset references, scripts and word density. */

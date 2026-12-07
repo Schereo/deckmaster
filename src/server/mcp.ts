@@ -13,11 +13,13 @@ import { formatCommentsAsMarkdown } from "../shared/utils.js";
 import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
+import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator, ImageGenError } from "./image-gen.js";
 import {
   MAX_ASSET_BYTES,
   MAX_IMPORT_BYTES,
   checkDeckOnServer,
   decodeBase64Payload,
+  generateDeckImage,
   importHtmlDeckFromString,
   importPptxThemeFromBytes,
   uploadAsset,
@@ -44,7 +46,7 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof StoreError) {
+    if (err instanceof StoreError || err instanceof ImageGenError) {
       return errorResult(err.message);
     }
     return errorResult(err instanceof Error ? err.message : String(err));
@@ -55,7 +57,11 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
  * Creates a configured McpServer wired to `store` with DeckMaster's
  * presentation authoring and review tools.
  */
-export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpServer {
+export function createDeckMcpServer(
+  store: DeckStore,
+  collab?: CollabHub,
+  imageGen?: ImageGenerator,
+): McpServer {
   const server = new McpServer({
     name: "deckmaster",
     version: "0.1.0",
@@ -598,6 +604,49 @@ export function createDeckMcpServer(store: DeckStore, collab?: CollabHub): McpSe
       }),
   );
 
+  if (imageGen) {
+    server.registerTool(
+      "generate_image",
+      {
+        description:
+          "Generate an image with OpenAI's image model (gpt-image, run through Codex on the server's ChatGPT subscription) and save it as a deck asset. " +
+          "Takes about 30–90 seconds; requests run one at a time. Describe subject, composition, style, lighting and colors (match the deck theme). " +
+          "Keep words out of the image: put text in the slide HTML. Default aspect 16:9 fits a full-bleed slide. " +
+          'Reference the result in slide HTML as src="assets/<filename>"; call get_asset to look at it.',
+        inputSchema: z.object({
+          slug: SlugSchema.describe("Deck slug"),
+          prompt: z
+            .string()
+            .min(1)
+            .max(IMAGE_GEN_LIMITS.promptMax)
+            .describe("What to draw: subject, style, composition, colors"),
+          aspect: z.enum(ASPECT_RATIOS).optional().describe("Aspect ratio (default 16:9)"),
+          filename: AssetNameInput.optional().describe(
+            "Asset filename; the extension follows the generated format. An existing file is replaced. Default: derived from the prompt",
+          ),
+          referenceAssets: z
+            .array(AssetNameInput)
+            .max(IMAGE_GEN_LIMITS.maxReferences)
+            .optional()
+            .describe("Existing deck images (PNG/JPEG/WebP) to use as visual reference, e.g. to keep a consistent style"),
+        }),
+      },
+      async ({ slug, prompt, aspect, filename, referenceAssets }, extra) =>
+        runTool(async () => {
+          const saved = await generateDeckImage(store, imageGen, slug, {
+            prompt,
+            aspect,
+            filename,
+            referenceAssets,
+            signal: extra.signal,
+          });
+          if (!saved) return errorResult(`Deck "${slug}" not found`);
+          scheduleGitCommit(store.dataDir, `mcp: generate image ${saved.filename} for ${slug}`);
+          return jsonResult({ ok: true, ...saved });
+        }),
+    );
+  }
+
   server.registerTool(
     "get_asset",
     {
@@ -766,6 +815,7 @@ export async function handleMcpRequest(
   req: Request,
   store: DeckStore,
   collab?: CollabHub,
+  imageGen?: ImageGenerator,
 ): Promise<Response> {
   let transportReq = req;
   if (req.method === "POST") {
@@ -786,7 +836,7 @@ export async function handleMcpRequest(
     }
   }
 
-  const server = createDeckMcpServer(store, collab);
+  const server = createDeckMcpServer(store, collab, imageGen);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
