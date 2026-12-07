@@ -22,17 +22,18 @@ import { type DeckStore, StoreError, safeResolve } from "./store.js";
 
 export const MAX_ASSET_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024; // 25 MiB
-/** Upper bound for what a .pptx import may inflate to (theme XML + media), against zip bombs. */
-export const MAX_PPTX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024; // 100 MiB
+/** Upper bound for what a whole .pptx may inflate to, against zip bombs. */
+export const MAX_PPTX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024; // 200 MiB
+export const MAX_PPTX_ENTRIES = 5000;
 export const MAX_PPTX_MEDIA_FILES = 200;
 
-const PPTX_THEME_ENTRY = /^ppt\/theme\/theme\d*\.xml$/i;
 const PPTX_MEDIA_ENTRY = /^ppt\/media\/.+/i;
 
 /**
- * Inflates every entry the PPTX importer would read, streaming with a running
- * byte count, and rejects the archive before the importer touches it if it
- * expands beyond the limits. Declared sizes in zip headers are not trusted.
+ * Inflates every file in the archive (not just the parts the importer reads
+ * today, so the two cannot drift apart), streaming with a running byte count,
+ * and rejects the archive before the importer touches it if it expands beyond
+ * the limits. Declared sizes in zip headers are not trusted.
  */
 export async function assertPptxWithinLimits(
   bytes: Uint8Array,
@@ -45,9 +46,10 @@ export async function assertPptxWithinLimits(
   } catch {
     throw new StoreError(400, "File is not a valid .pptx (zip) archive");
   }
-  const entries = Object.values(zip.files).filter(
-    (f) => !f.dir && (PPTX_THEME_ENTRY.test(f.name) || PPTX_MEDIA_ENTRY.test(f.name)),
-  );
+  const entries = Object.values(zip.files).filter((f) => !f.dir);
+  if (entries.length > MAX_PPTX_ENTRIES) {
+    throw new StoreError(413, `PPTX contains more than ${MAX_PPTX_ENTRIES} files`);
+  }
   if (entries.filter((f) => PPTX_MEDIA_ENTRY.test(f.name)).length > maxMediaFiles) {
     throw new StoreError(413, `PPTX contains more than ${maxMediaFiles} media files`);
   }

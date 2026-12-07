@@ -1199,6 +1199,11 @@ describe("DeckMaster Backend Server", () => {
     const bombBytes = new Uint8Array(await bomb.generateAsync({ type: "uint8array", compression: "DEFLATE" }));
     expect(bombBytes.byteLength).toBeLessThan(64 * 1024);
     await expect(assertPptxWithinLimits(bombBytes, 1024 * 1024)).rejects.toMatchObject({ statusCode: 413 });
+    const masterBomb = new JSZip();
+    masterBomb.file("ppt/theme/theme1.xml", "<a:theme/>");
+    masterBomb.file("ppt/slideMasters/slideMaster1.xml", "<x/>".repeat(800 * 1024), { compression: "DEFLATE" });
+    const masterBytes = new Uint8Array(await masterBomb.generateAsync({ type: "uint8array", compression: "DEFLATE" }));
+    await expect(assertPptxWithinLimits(masterBytes, 1024 * 1024)).rejects.toMatchObject({ statusCode: 413 });
     await expect(assertPptxWithinLimits(new Uint8Array(await buildPptx()), 1024 * 1024)).resolves.toBeUndefined();
     await expect(assertPptxWithinLimits(new Uint8Array(await buildPptx()), 1024 * 1024, 0)).rejects.toMatchObject({
       statusCode: 413,
