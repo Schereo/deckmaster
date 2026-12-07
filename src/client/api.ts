@@ -546,16 +546,31 @@ export function normalizeSlideAssetUrls(html: string, slug: string): string {
 
 // ---------- Shared Slide DOM & CSS Utilities ----------
 
+/**
+ * The address a slide's demo link opens, or null if there is none or it is not
+ * an ordinary web address. Demo URLs are slide metadata that editors can set,
+ * and they end up in window.open, where a `javascript:` URL would run with
+ * this page's origin. Every caller goes through here, so the check lives here.
+ */
 export function resolveDemoUrl(
   rawUrl: string | undefined,
   manifestDemoBaseUrl: string | undefined,
 ): string | null {
   if (!rawUrl) return null;
-  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-  const storedBase =
-    typeof localStorage !== "undefined" ? localStorage.getItem("dm-demo-base") || "" : "";
-  const base = (storedBase || manifestDemoBaseUrl || "").replace(/\/$/, "");
-  return base ? `${base}${rawUrl}` : rawUrl;
+  let candidate = rawUrl;
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    const storedBase =
+      typeof localStorage !== "undefined" ? localStorage.getItem("dm-demo-base") || "" : "";
+    const base = (storedBase || manifestDemoBaseUrl || "").replace(/\/$/, "");
+    if (base) candidate = `${base}${rawUrl}`;
+  }
+  try {
+    const here = typeof window !== "undefined" ? window.location.href : "http://localhost/";
+    const parsed = new URL(candidate, here);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? candidate : null;
+  } catch {
+    return null;
+  }
 }
 
 export function appendSlideChrome(

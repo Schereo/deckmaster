@@ -29,11 +29,38 @@ export interface DeckStyles {
 }
 
 /**
- * - `present`: the live player. Entrance animations and steps are active.
- * - `static`: thumbnails, previews, the stacked view. Everything is visible.
- * - `edit`: the editor canvas. Like static, plus editing outlines.
+ * Where a frame is shown. The slide stylesheet decides by context whether
+ * entrance animations, steps and ambient motion run, using selectors such as
+ * `body.dm-deck` or `.dm-ui-canvas-frame`. Those ancestors are in the app
+ * document, not in the frame, so each context is mirrored as classes on the
+ * frame's own `<html>` and `<body>`.
+ *
+ * - `present`: the live player.
+ * - `stacked` / `print`: the all-slides view, and its print variant.
+ * - `edit`: the editor canvas.
+ * - `thumb`: editor filmstrip. `overview`: the player's slide grid.
+ * - `preview`: dashboard card. `plain`: no context (PPTX export).
  */
-export type SlideFrameMode = "present" | "static" | "edit";
+export type SlideFrameMode =
+  | "present"
+  | "stacked"
+  | "print"
+  | "edit"
+  | "thumb"
+  | "overview"
+  | "preview"
+  | "plain";
+
+const FRAME_CONTEXT: Record<SlideFrameMode, { html: string; body: string }> = {
+  present: { html: "", body: "dm-deck" },
+  stacked: { html: "", body: "dm-stacked" },
+  print: { html: "", body: "dm-stacked dm-printing" },
+  edit: { html: "", body: "dm-ui-canvas-frame" },
+  thumb: { html: "", body: "dm-ui-thumb-stage" },
+  overview: { html: "dm-ui-overview-grid", body: "dm-ui-thumb-stage" },
+  preview: { html: "", body: "dm-ui-card-preview-stage" },
+  plain: { html: "", body: "" },
+};
 
 export const SLIDE_WIDTH = 1920;
 export const SLIDE_HEIGHT = 1080;
@@ -50,13 +77,17 @@ const FRAME_CSP =
  */
 const FRAME_CSS = `
 :root { color-scheme: light dark; }
+/* !important: the context classes on <body> also match page-level rules of the
+   slide stylesheet (padding and flex layout of the stacked page, for one). */
 html, body {
-  margin: 0;
-  padding: 0;
-  width: ${SLIDE_WIDTH}px;
-  height: ${SLIDE_HEIGHT}px;
-  overflow: hidden;
-  background: transparent;
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  width: ${SLIDE_WIDTH}px !important;
+  height: ${SLIDE_HEIGHT}px !important;
+  overflow: hidden !important;
+  background: transparent !important;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -198,7 +229,9 @@ export class SlideFrame {
       doc.querySelector(`style[data-dm="${name}"]`) as HTMLStyleElement;
     style("base").textContent = slideBaseCss;
     style("frame").textContent = FRAME_CSS;
-    doc.body.className = this.mode === "present" ? "dm-deck" : "";
+    const context = FRAME_CONTEXT[this.mode];
+    doc.documentElement.className = context.html;
+    doc.body.className = context.body;
 
     this.written = true;
     this.applyStyles();
@@ -410,7 +443,7 @@ export function createStandaloneFrame(params: {
   styles: DeckStyles;
   title: string;
 }): SlideFrame {
-  return new SlideFrame({ ...params, mode: "static", active: true });
+  return new SlideFrame({ ...params, mode: "preview", active: true });
 }
 
 /** True for any element node, whichever document (and so whichever realm) it belongs to. */

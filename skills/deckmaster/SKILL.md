@@ -11,23 +11,68 @@ DeckMaster treats presentations as modular, version-controlled `1920×1080` HTML
 
 ## 1. Design Philosophy & Anti-AI-Slop Rules
 
-Every slide must look intentional, scannable in under 5 seconds, and completely free of overflow:
+Generated decks look generic because every model reaches for the same defaults: a kicker label, a headline, and three equal cards with numbered chips in three accent colors over a glowing dot grid. DeckMaster's job is to look intentional. These rules are adapted from the anti-slop design skills (`design-taste-frontend`, `redesign-existing-projects`) for 1920×1080 slides; `check_deck` / `deckmaster check` flag most of them as `Design:` warnings.
 
-1. **Respect the 1920×1080 Safe Zone:**
-   - Outer chrome occupies top (`160px`), bottom (`140px`), left (`120px`), and right (`120px`).
-   - Place slide content inside `<div class="content">` (`1680×780` usable box).
-   - Never rely on scrolling—`overflow: hidden` clips anything taller than `780px`.
-2. **Word Budget (≤ 80–100 words per slide):**
-   - Keep body copy tight (`deckmaster check` warns above `120` words).
-   - One core takeaway per slide. Replace paragraphs with sharp headlines + visual structure.
-3. **Break Layout Monotony:**
-   - Never repeat the same 3-card grid on consecutive slides.
-   - Alternate across: hero title (`.fill`), 2-column split (`.duo`), big-number anchor (`.stat`), browser screenshot frame (`.shot`), 3/4-up comparison (`.grid-3` / `.grid-4`), section `.divider`, and `.closing`.
-4. **No Generic Chrome or Scripts:**
-   - Do **not** manually add `.dm-brand`, `.dm-secchip`, `.dm-pageno`, or `.dm-live` inside `slides/*.html`—the stage injects them from `deck.json`.
-   - Never put `<script>` tags inside slide fragments (`deckmaster check` rejects them). The app renders slides in a sandbox without scripts, so inline handlers (`onclick=…`), `javascript:` links and script-driven embeds do nothing either.
-5. **Check `.duo` inside `.content` with headers:**
-   - `.duo` defaults to `height: 100%`. If placed beneath `.kicker` + `.h2`, constrain it in `theme.css` with `.content > .duo { height: auto; flex: 1; min-height: 0; }`.
+### 1.1 Read the room first
+Before the first slide, write one line for yourself: **"This is a \<talk type> for \<audience>, in a \<tone> voice, so the deck leans \<theme + layout mix>."** A council briefing, a conference keynote and an internal engineering review need different decks. The audience picks the aesthetic, not your habits. If the user gave a brand, a template deck or reference slides, that is the starting point (`duplicate_deck`, `import_pptx_theme`).
+
+### 1.2 Story before layout
+- **Titles are claims.** Each slide title is a full sentence the slide proves ("Permits take 11 weeks because three offices review in sequence"), not a topic ("Permit process"). Read only the titles in order: they must tell the whole story.
+- **One idea per slide**, scannable in five seconds. Body copy ≤ 80 words (`check` warns above 120). If a slide needs more, split it.
+- **Evidence over adjectives.** A real number with its source, a screenshot, a quote with a name. Never invent figures; leave a visible placeholder instead.
+
+### 1.3 Layout: vary the composition
+Pick the layout from what the content *is*, and never use the same layout family on two neighbouring slides:
+
+| Content | Layout |
+|---|---|
+| A single claim or turning point | `.statement` (optionally one `.sub` line) |
+| Claim with 2–4 supporting points | `.split` with the claim left, `.rules` right |
+| One number that matters | `.split.wide` with `.stat .v` large plus a sentence of context |
+| Before / after, then / now | `.grid-2` columns divided by a hairline; color only the new state |
+| Process or sequence | `.rules` in order, a real diagram, or a generated image; not numbered cards |
+| Product, place, people | `.figure` or full-bleed `.bleed` image with the headline on the scrim side |
+| Code, files, commands | `.code-block` |
+| A voice from outside | `.callout` with a real name |
+| Section break | `.divider` |
+
+- **No row of three (or four) equal cards.** It is the single most recognisable AI layout. Lead with one item and support it, or cut to the strongest point.
+- **Cards only when grouping carries meaning.** Otherwise separate with space and hairlines (`.rules`).
+- **Across the deck**, no layout family on more than about a quarter of the slides.
+
+### 1.4 Labels, numbering, chrome
+- **`.kicker` sparingly:** at most about every third slide. The headline is enough; the section is already shown by the stage chrome.
+- **No numbered chips or step labels** (`01`, `02`, `Step 1`, `Phase 02`). If order matters, the layout shows it.
+- **No decorative pills, status dots or tag rows** under headlines. Chips are for real metadata only.
+- Do **not** add `.dm-brand`, `.dm-secchip`, `.dm-pageno` or `.dm-live` inside slides; the stage injects them from `deck.json`. No `<script>` (`check` rejects it). Slides render in a sandbox without scripts, so inline handlers (`onclick=…`), `javascript:` links and script-driven embeds do nothing either.
+
+### 1.5 Color and surface
+- **One accent per deck** (`--dm-accent`). `--dm-accent-2` should be a tint of it, and `--dm-warn` is for actual warnings. Never give each card or item its own color.
+- **No gradient text** (`background-clip: text`), **no neon glows** (`0 0 30px` shadows), **no dot grids or mesh blobs** as decoration. Depth comes from type scale, spacing and real imagery.
+- Keep one radius scale and one gray family per deck.
+
+### 1.6 Type and copy
+- Hierarchy through size and weight, not extra colors. Headlines balance automatically (`text-wrap: balance`); keep them to two lines.
+- **No em or en dashes** in slide text: use a period, comma or colon, and a hyphen for ranges.
+- **No filler words:** seamless, elevate, unleash, unlock, empower, next-gen, cutting-edge, game-changer, revolutionary (also *nahtlos*, *bahnbrechend*). Say concretely what changes.
+- No fake-round numbers (99.9 %, 10×) and no placeholder names (Acme, John Doe). Write in the audience's language and use its typographic conventions.
+
+### 1.7 Imagery
+- Show the real thing: screenshots and photos via `upload_asset`, or `generate_image` for illustrations and backgrounds (see section 5).
+- **Never fake a product UI out of `<div>`s** inside a `.shot` frame; put a real image in it (`check` warns on an empty `.shot`).
+- One visual style per deck: pass earlier generated images as `referenceAssets`.
+
+### 1.8 Safe zone and structure
+- Slide content lives in `<div class="content">` (1680×780, inside 160 px top / 140 px bottom / 120 px sides). Nothing may rely on scrolling; anything taller than 780 px is clipped.
+- To center a block vertically, wrap it: `<div class="content"><div class="fill">…</div></div>`.
+- Under a headline, `.split` and `.duo` should flex into the remaining height (`.split` does this automatically; for `.duo` add `.content > .duo { height: auto; flex: 1; min-height: 0; }` to `theme.css`).
+
+### 1.9 Pre-flight before handing over
+1. Read the titles alone: do they tell the story as claims?
+2. Run `check_deck` (or `deckmaster check`): zero errors, and fix every `Design:` warning or have a reason for it.
+3. No two neighbouring slides share a layout; no equal card rows; kicker on at most every third slide.
+4. One accent color; no gradient text, glows, dot grids, em dashes or filler words.
+5. Every image is real or generated, and every number has a source.
 
 ---
 
@@ -38,7 +83,7 @@ Before drafting an entire deck, establish the visual system first:
 ### Curated Themes (`data/themes/`)
 | Theme | Mood & Palette | Typography | Best For |
 |---|---|---|---|
-| `midnight-navy` | Deep navy (`#0B1830`), electric sky (`#7DD3FC`), orchid (`#E879F9`), warm amber (`#FCD34D`), radial mesh + dot grid | `Lato` + `JetBrains Mono` | Product keynotes, technical demos, dark-room pitches |
+| `midnight-navy` | Deep navy (`#0B1830`) with a single electric-sky accent (`#7DD3FC`); amber (`#FCD34D`) only for warnings; flat canvas | `Lato` + `JetBrains Mono` | Product keynotes, technical demos, dark-room pitches |
 | `editorial-light` | Warm paper (`#FAF8F4`), deep charcoal (`#141820`), cobalt (`#1D4ED8`), terracotta (`#C2410C`) | `Newsreader` display + `Inter` + `JetBrains Mono` | Strategy memos, research briefings, daytime board decks |
 | `minimal-mono` | Obsidian (`#0D0F12`), slate (`#94A3B8`), emerald (`#34D399`), crisp hairline borders | `Inter` + `JetBrains Mono` | Engineering reviews, architecture specs, benchmarks |
 
@@ -86,11 +131,23 @@ Always reference deck images relatively as `assets/<filename>` so both the live 
 ## 4. CSS Layout Primitives & `--dm-*` Tokens
 
 ### Layout Primitives
-- **Containers:** `.content` (safe `1680×780` stage box), `.fill` (vertical center via `margin: auto 0`)
-- **Typography:** `.kicker`, `.h1` (`80px`), `.h2` (`56px`), `.sub` (`30px`), `.lead` (`28px`), `.muted`, `.mono`
-- **Components:** `.card`, `.chip` (`.chip.accent`, `.chip.warn`), `.stat` (`.v`, `.l`, `.s`), `.shot` (`.bar` + `img` macOS-style browser frame)
-- **Grids:** `.grid-2`, `.grid-3`, `.grid-4`, `.duo` (`1fr 1fr` split)
-- **Slide Variants:** `.divider` (section break), `.closing` (final CTA), `[data-sec="<key>"]` (section accent)
+- **Containers:** `.content` (safe `1680×780` stage box), `.fill` (vertical center via `margin: auto 0`; wrap content in it)
+- **Typography:** `.statement` (`88px` claim; `<em>` marks the key words in the accent), `.h1` (`80px`), `.h2` (`56px`), `.sub` (`30px`), `.lead` (`28px`), `.kicker` (use sparingly), `.muted`, `.mono`
+- **Layout families:** `.split` (asymmetric `7fr 5fr`; `.reverse` = `5fr 7fr`, `.wide` = `2fr 3fr`), `.duo` (`1fr 1fr`), `.grid-2`, `.rules` (hairline-separated list: `<li><strong>Point</strong><p>Detail</p></li>`), `.figure` (image + `figcaption`), `.bleed` (full-bleed image behind the content as a direct child of the slide fragment; `.right` / `.bottom` move the scrim, `.plain` removes it), `.stat` (`.v`, `.l`, `.s`), `.shot` (browser frame around a real `img`), `.code-block`, `.callout`, `.timeline`
+- **Components:** `.card` (only for meaningful grouping), `.chip` / `.badge` (real metadata only)
+- **Slide variants:** `.divider` (section break), `.closing` (final CTA), `[data-sec="<key>"]` (section accent)
+- `.grid-3` / `.grid-4` exist for genuinely parallel content such as logos or screenshots; never fill them with equal text cards.
+
+Full-bleed image example:
+
+```html
+<div class="bleed"><img src="assets/harbor-dawn.png" alt="Harbor at dawn"></div>
+<div class="content">
+  <div class="fill" style="max-width: 900px;">
+    <h2 class="statement">The new ferry line cuts the commute to <em>14 minutes</em>.</h2>
+  </div>
+</div>
+```
 
 ### Theme Tokens (`--dm-*`)
 Override globally in `theme.css` `:root` or per-deck in `deck.json` `tokens`:
@@ -106,7 +163,7 @@ Override globally in `theme.css` `:root` or per-deck in `deck.json` `tokens`:
 ```bash
 deckmaster list                                  # List local decks
 deckmaster new q4-roadmap --theme editorial-light --title "Q4 Roadmap"
-deckmaster check q4-roadmap                      # Validate manifest, assets, scripts, word density
+deckmaster check q4-roadmap                      # Validate manifest, assets, scripts, word density, design
 deckmaster import-pptx deck.pptx --name corp     # Extract OOXML theme + media
 deckmaster import-html old.html --slug migrated  # Split standalone HTML deck
 deckmaster comments q4-roadmap                   # Print open feedback as Markdown
@@ -172,7 +229,7 @@ In the DeckMaster browser studio, reviewers enter Comment Mode (`C`) and click a
 
 ## 7. Rich Declarative Animations (Zero-JS Grammar)
 
-DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter (`body.dm-deck`) and standalone HTML exports, and auto-disable in Edit Studio, thumbnails, `?all`, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce`.
+DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter, stacked `?all` preview, Edit Studio (with `▶ Replay`), and standalone HTML exports, while keeping filmstrip thumbnails, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce` static and immediately visible.
 
 ### Entrance & Reveal (`data-anim`)
 Add `data-anim="<preset>"` to any element:
@@ -181,17 +238,16 @@ Add `data-anim="<preset>"` to any element:
 - **Timing attributes:** `data-delay="200ms"`, `data-duration="750ms"`, `data-ease="spring | smooth | snap | expo"`.
 
 ### Automatic Child Stagger (`data-stagger`)
-Put `data-stagger="90ms"` on any container (`.grid-3`, `.timeline`, `.stats`, list) to automatically animate its direct children sequentially:
+Put `data-stagger="90ms"` on any container (`.rules`, `.timeline`, a list) to automatically animate its direct children sequentially:
 ```html
-<div class="grid-3 fill" data-stagger="100ms" data-anim-children="fade-up" data-delay="120ms">
-  <div class="card" data-motion="shimmer">...</div>
-  <div class="card">...</div>
-  <div class="card">...</div>
-</div>
+<ul class="rules" data-stagger="100ms" data-anim-children="fade-up" data-delay="120ms">
+  <li><strong>Permits</strong><p>11 weeks today, 4 with parallel review.</p></li>
+  <li><strong>Staff</strong><p>Two reviewers instead of five hand-offs.</p></li>
+</ul>
 ```
 
 ### Continuous Ambient Motion (`data-motion`)
-Add `data-motion="<effect>"` for subtle living visuals (avoid combining transform-based `data-motion` with transform-based `data-anim` on the exact same node—`shimmer` uses `::after` so it combines safely with any `data-anim`):
+Add `data-motion="<effect>"` sparingly, at most one element per slide, for subtle living visuals (avoid combining transform-based `data-motion` with transform-based `data-anim` on the exact same node; `shimmer` uses `::after` so it combines safely with any `data-anim`):
 - `float`, `float-slow`, `tilt-float`, `breathe`, `pulse-glow`, `orbit`, `shimmer` (diagonal highlight sweep), `flow` (animated dashed SVG connector).
 
 ### Animated KPI Counters (`data-count`)

@@ -47,7 +47,7 @@ export async function exportDeckToPptx(
 
   const frames: SlideFrame[] = visibleSlides.map((slide, index) => {
     const frame = createSlideFrame(slide, index, visibleSlides.length, deck.manifest, token, {
-      mode: "static",
+      mode: "plain",
       active: true,
       includePptxNotes: true,
       styles,

@@ -187,8 +187,8 @@ body.stacked .frame > .slide {
 .content { position: absolute; left: 120px; right: 120px; top: 160px; bottom: 140px; display: flex; flex-direction: column; }
 .fill { margin-top: auto; margin-bottom: auto; }
 .kicker { font-weight: 700; font-size: 20px; letter-spacing: .2em; text-transform: uppercase; color: var(--dm-sec); margin: 0 0 18px; }
-.h1 { font-family: var(--dm-display-font); font-weight: 900; font-size: 80px; line-height: 1.05; letter-spacing: -.025em; margin: 0; }
-.h2 { font-family: var(--dm-display-font); font-weight: 800; font-size: 56px; line-height: 1.1; letter-spacing: -.02em; margin: 0; }
+.h1 { font-family: var(--dm-display-font); font-weight: 900; font-size: 80px; line-height: 1.05; letter-spacing: -.025em; margin: 0; text-wrap: balance; }
+.h2 { font-family: var(--dm-display-font); font-weight: 800; font-size: 56px; line-height: 1.1; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
 .sub { font-size: 30px; line-height: 1.42; color: var(--dm-ink-2); margin: 22px 0 0; max-width: 1260px; }
 .lead { font-size: 28px; line-height: 1.45; color: var(--dm-ink-2); }
 .muted { color: var(--dm-ink-3); }
@@ -199,6 +199,27 @@ body.stacked .frame > .slide {
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
 .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; height: 100%; }
+.split { display: grid; grid-template-columns: 7fr 5fr; gap: 96px; align-items: center; height: 100%; }
+.split.reverse { grid-template-columns: 5fr 7fr; }
+.split.wide { grid-template-columns: 2fr 3fr; }
+.content > * + .split { height: auto; flex: 1; min-height: 0; }
+.statement { font-family: var(--dm-display-font); font-weight: 800; font-size: 88px; line-height: 1.05; letter-spacing: -.03em; max-width: 1500px; margin: 0; color: var(--dm-ink); text-wrap: balance; }
+.statement em { font-style: normal; color: var(--dm-accent); }
+.rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rules > * { padding: 26px 0; border-top: 1px solid var(--dm-line); }
+.rules > *:last-child { border-bottom: 1px solid var(--dm-line); }
+.rules strong, .rules h3 { display: block; font-size: 34px; line-height: 1.2; font-weight: 800; color: var(--dm-ink); margin: 0 0 8px; }
+.rules p { font-size: 25px; line-height: 1.45; color: var(--dm-ink-2); margin: 0; }
+.slide > .bleed, .bleed { position: absolute; inset: 0; z-index: 0; }
+.bleed > img, .bleed > video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bleed::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--dm-bg) 0%, color-mix(in srgb, var(--dm-bg) 72%, transparent) 36%, transparent 68%); }
+.bleed.right::after { background: linear-gradient(270deg, var(--dm-bg) 0%, color-mix(in srgb, var(--dm-bg) 72%, transparent) 36%, transparent 68%); }
+.bleed.bottom::after { background: linear-gradient(0deg, var(--dm-bg) 0%, color-mix(in srgb, var(--dm-bg) 64%, transparent) 34%, transparent 62%); }
+.bleed.plain::after { display: none; }
+.figure { margin: 0; }
+.figure img, .figure video { display: block; width: 100%; max-height: 720px; object-fit: cover; border-radius: var(--dm-radius); }
+.figure figcaption { font-size: 20px; line-height: 1.4; color: var(--dm-ink-3); margin-top: 14px; }
+.figure-placeholder { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; padding: 48px; border: 2px dashed var(--dm-line); border-radius: var(--dm-radius); font-size: 24px; color: var(--dm-ink-3); text-align: center; }
 .stat .v { font-family: var(--dm-display-font); font-weight: 900; font-size: 130px; line-height: .9; letter-spacing: -.04em; color: var(--dm-accent); }
 .stat .l { font-size: 28px; font-weight: 700; margin-top: 22px; }
 .stat .s { font-size: 22px; color: var(--dm-ink-3); margin-top: 10px; line-height: 1.4; }
@@ -258,51 +279,55 @@ body.deck .slide:not(.dm-anim-play) polygon[data-anim="draw"] {
   stroke-dashoffset: var(--dm-path-len, 1000);
 }
 body.deck .slide [data-step]:not(.dm-step-visible) { opacity: 0 !important; pointer-events: none; animation: none !important; }
-body.deck .slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
   animation: dmAnimFadeUp 520ms var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) 0ms both;
 }
-body.deck .slide.active.dm-anim-play [data-anim="fade"] { animation: dmAnimFade var(--dm-anim-duration, 620ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="fade-up"] { animation: dmAnimFadeUp var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="fade-down"] { animation: dmAnimFadeDown var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="fade-left"] { animation: dmAnimFadeLeft var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="fade-right"] { animation: dmAnimFadeRight var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="scale-in"] { animation: dmAnimScaleIn var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="blur-in"] { animation: dmAnimBlurIn var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="clip-reveal"] { animation: dmAnimClipReveal var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="clip-up"] { animation: dmAnimClipUp var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="flip-in"] { animation: dmAnimFlipIn var(--dm-anim-duration, 740ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="pop"] { animation: dmAnimPop var(--dm-anim-duration, 560ms) var(--dm-anim-ease, cubic-bezier(0.22, 1.32, 0.36, 1)) var(--dm-anim-delay, 0ms) both; }
-body.deck .slide.active.dm-anim-play [data-anim="draw"] path,
-body.deck .slide.active.dm-anim-play [data-anim="draw"] line,
-body.deck .slide.active.dm-anim-play [data-anim="draw"] circle,
-body.deck .slide.active.dm-anim-play [data-anim="draw"] rect,
-body.deck .slide.active.dm-anim-play [data-anim="draw"] polyline,
-body.deck .slide.active.dm-anim-play [data-anim="draw"] polygon,
-body.deck .slide.active.dm-anim-play path[data-anim="draw"],
-body.deck .slide.active.dm-anim-play line[data-anim="draw"],
-body.deck .slide.active.dm-anim-play circle[data-anim="draw"],
-body.deck .slide.active.dm-anim-play rect[data-anim="draw"],
-body.deck .slide.active.dm-anim-play polyline[data-anim="draw"],
-body.deck .slide.active.dm-anim-play polygon[data-anim="draw"] {
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade"] { animation: dmAnimFade var(--dm-anim-duration, 620ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade-up"] { animation: dmAnimFadeUp var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade-down"] { animation: dmAnimFadeDown var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade-left"] { animation: dmAnimFadeLeft var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade-right"] { animation: dmAnimFadeRight var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="scale-in"] { animation: dmAnimScaleIn var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="blur-in"] { animation: dmAnimBlurIn var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="clip-reveal"] { animation: dmAnimClipReveal var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="clip-up"] { animation: dmAnimClipUp var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="flip-in"] { animation: dmAnimFlipIn var(--dm-anim-duration, 740ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="pop"] { animation: dmAnimPop var(--dm-anim-duration, 560ms) var(--dm-anim-ease, cubic-bezier(0.22, 1.32, 0.36, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] path,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] line,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] circle,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] rect,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] polyline,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="draw"] polygon,
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play path[data-anim="draw"],
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play line[data-anim="draw"],
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play circle[data-anim="draw"],
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play rect[data-anim="draw"],
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play polyline[data-anim="draw"],
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play polygon[data-anim="draw"] {
   stroke-dasharray: var(--dm-path-len, 1000);
   animation: dmAnimDraw var(--dm-anim-duration, 1200ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 120ms) both;
 }
-body.deck .slide.active [data-motion="float"] { animation: dmMotionFloat 6s ease-in-out infinite; }
-body.deck .slide.active [data-motion="float-slow"] { animation: dmMotionFloatSlow 9s ease-in-out infinite; }
-body.deck .slide.active [data-motion="tilt-float"] { animation: dmMotionTiltFloat 7s ease-in-out infinite; }
-body.deck .slide.active [data-motion="pulse-glow"] { animation: dmMotionPulseGlow 4.8s ease-in-out infinite; }
-body.deck .slide.active [data-motion="breathe"] { animation: dmMotionBreathe 5.5s ease-in-out infinite; }
-body.deck .slide.active [data-motion="orbit"] { animation: dmMotionOrbit 24s linear infinite; transform-box: fill-box; transform-origin: center; }
-body.deck .slide.active [data-motion="flow"] { stroke-dasharray: 12 10; animation: dmMotionFlow 1.5s linear infinite; }
-body.deck .slide.active [data-motion="shimmer"] { position: relative; overflow: hidden; }
-body.deck .slide.active [data-motion="shimmer"]::after {
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="float"] { animation: dmMotionFloat 6s ease-in-out infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="float-slow"] { animation: dmMotionFloatSlow 9s ease-in-out infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="tilt-float"] { animation: dmMotionTiltFloat 7s ease-in-out infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="pulse-glow"] { animation: dmMotionPulseGlow 4.8s ease-in-out infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="breathe"] { animation: dmMotionBreathe 5.5s ease-in-out infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="orbit"] { animation: dmMotionOrbit 24s linear infinite; transform-box: fill-box; transform-origin: center; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="flow"] { stroke-dasharray: 12 10; animation: dmMotionFlow 1.5s linear infinite; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="shimmer"] { position: relative; overflow: hidden; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="shimmer"]::after {
   content: ""; position: absolute; inset: -15% auto -15% 0; width: 38%; pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent);
   animation: dmMotionShimmer 6s ease-in-out infinite;
 }
+body.printing .slide [data-anim], body.printing .slide [data-step], body.printing .slide [data-motion], body.printing .slide [data-anim="draw"] * {
+  opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
+  animation: none !important; transition: none !important; stroke-dashoffset: 0 !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  body.deck .slide [data-anim], body.deck .slide [data-step], body.deck .slide [data-motion],
-  body.deck .slide [data-motion="shimmer"]::after, body.deck .slide [data-anim="draw"] * {
+  .slide [data-anim], .slide [data-step], .slide [data-motion],
+  .slide [data-motion="shimmer"]::after, .slide [data-anim="draw"] * {
     opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
     animation: none !important; transition: none !important; stroke-dashoffset: 0 !important; pointer-events: auto !important;
   }
@@ -446,15 +471,18 @@ ${slidesHtml}
   });
 
   const stacked = window.self !== window.top || /[?&](all|print)\\b/.test(location.search);
+  const isPrinting = /[?&]print\\b/.test(location.search);
   if (stacked) {
     document.body.classList.remove("deck");
     document.body.classList.add("stacked");
+    if (isPrinting) document.body.classList.add("printing");
     stage.style.position = "static";
     stage.style.width = "auto";
     stage.style.height = "auto";
     slides.forEach((slide) => {
       const frame = document.createElement("div");
       frame.className = "frame";
+      if (!isPrinting) prepareSlide(slide);
       stage.appendChild(frame);
       frame.appendChild(slide);
     });
@@ -463,7 +491,21 @@ ${slidesHtml}
     });
     addEventListener("resize", fitFrames);
     fitFrames();
-    if (/[?&]print\\b/.test(location.search)) setTimeout(() => print(), 600);
+    if (isPrinting) {
+      setTimeout(() => print(), 600);
+    } else if (typeof IntersectionObserver !== "undefined") {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const s = entry.target.firstElementChild;
+          if (s && !s.classList.contains("dm-anim-play")) playSlide(s, true);
+          io.unobserve(entry.target);
+        });
+      }, { threshold: 0.18 });
+      document.querySelectorAll(".frame").forEach((f) => io.observe(f));
+    } else {
+      slides.forEach((s) => playSlide(s, true));
+    }
     return;
   }
 

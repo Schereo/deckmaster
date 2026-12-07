@@ -5,104 +5,55 @@
   min-height: 0;
 }
 
-.hero-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-top: 44px;
-}
-
-.stack-list {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-
-.card-title {
-  font-size: 28px;
-  font-weight: 800;
-  margin: 0 0 10px;
-  color: var(--dm-ink);
-}
-
-.card-copy {
-  font-size: 22px;
-  line-height: 1.45;
-  color: var(--dm-ink-2);
+.tree-pre,
+.loop-block,
+.cmd-box {
   margin: 0;
-}
-
-.tree-pre {
-  font-family: var(--dm-mono);
-  font-size: 22px;
-  line-height: 1.65;
-  margin: 0;
-  color: var(--dm-ink-2);
   white-space: pre;
 }
 
-.tree-pre .dir {
+.tree-pre .dir,
+.loop-block .who {
   color: var(--dm-accent);
   font-weight: 600;
 }
 
-.tree-pre .note {
-  color: var(--dm-ink-3);
-}
-
-.cmd-box {
-  font-family: var(--dm-mono);
-  font-size: 22px;
-  line-height: 1.75;
-  color: var(--dm-accent);
-  background: rgba(7, 16, 33, 0.72);
-  border: 1px solid var(--dm-line);
-  border-radius: 14px;
-  padding: 24px 28px;
-  margin-top: 18px;
-}
-
+.tree-pre .note,
+.loop-block .note,
 .cmd-box .dim {
   color: var(--dm-ink-3);
 }
 
-.comment-pin {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
+.loop-block {
+  margin-top: 64px;
+  font-size: 26px;
+  line-height: 1.9;
 }
 
-.comment-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--dm-warn);
-  box-shadow: 0 0 16px var(--dm-warn);
+.cmd-box {
+  font-size: 26px;
+  line-height: 1.9;
+  color: var(--dm-ink);
 }
 
-.shortcut-row {
+.shortcuts li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--dm-line);
-  font-size: 23px;
+  font-size: 25px;
   color: var(--dm-ink-2);
 }
 
-.shortcut-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.shortcut-row kbd {
+.shortcuts kbd {
   font-family: var(--dm-mono);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--dm-accent);
-  background: rgba(125, 211, 252, 0.1);
-  border: 1px solid rgba(125, 211, 252, 0.28);
+  border: 1px solid var(--dm-line);
   border-radius: 8px;
   padding: 4px 14px;
+}
+
+.shortcuts > li {
+  padding: 18px 0;
 }

@@ -158,7 +158,7 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 | Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
 | Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset` (base64), `get_asset`, `delete_asset` |
 | Generate images (ChatGPT subscription via Codex) | `POST …/assets/generate` (JSON `prompt`, `aspect`, `filename`, `referenceAssets`), `GET /api/image-generation/status` | `generate_image` |
-| Validate deck | `GET …/check` | `check_deck` |
+| Validate deck (incl. design lint against generic AI-slide patterns) | `GET …/check` | `check_deck` |
 | Export single-file HTML | `GET …/export/html` | `export_html` |
 | Sync bundle (backup/copy) | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
@@ -185,7 +185,7 @@ Decks can carry **tags** such as `Work` or `Volt`. The dashboard shows them as f
 
 ## Declarative Animations & Live Collaboration
 
-- **Zero-JS Declarative Animation Engine**: Authors and AI agents can add `data-anim` (`fade-up`, `blur-in`, `clip-reveal`, `flip-in`, `pop`, `draw` for SVG paths), `data-stagger`, `data-motion` (`float-slow`, `pulse-glow`, `shimmer`, `flow`), `data-count`, and `data-step` directly in slide HTML. Animations run in the presenter and standalone HTML export, while Edit Studio, overview grids, `?all`, `?print`, PDF, PPTX, and `prefers-reduced-motion` render immediately at rest.
+- **Zero-JS Declarative Animation Engine**: Authors and AI agents can add `data-anim` (`fade-up`, `blur-in`, `clip-reveal`, `flip-in`, `pop`, `draw` for SVG paths), `data-stagger`, `data-motion` (`float-slow`, `pulse-glow`, `shimmer`, `flow`), `data-count`, and `data-step` directly in slide HTML. Animations run in the presenter, stacked `?all` preview, Edit Studio (with `▶ Replay`), and standalone HTML exports, while overview cards, `?print`, PDF, PPTX, and `prefers-reduced-motion` render cleanly at rest.
 - **Multi-User Collaboration & Bilingual Email Invites**: Invite **Editors** or **Reviewers** per deck via **Share → Invite Collaborators** (or `+ Invite` in Edit Studio) with HTML email previews in **English** or **Deutsch** and a Magic Link fallback (`?invite=<token>`). Edits, pins, and CLI/MCP pushes sync live over Server-Sent Events (SSE), and concurrent slide edits are guarded by `baseRevision` conflict detection (`409 SLIDE_CONFLICT`).
 - **Optional Mail Env Vars**: Set `RESEND_API_KEY` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`) plus `MAIL_FROM` and `DECKMASTER_INVITER_NAME` in `.env` / Coolify to deliver invite emails directly.
 - **Authentication**:

@@ -100,6 +100,7 @@ export class PlayerView {
 
   private commentsOverlay: CommentsOverlayController;
   private editorStudio: EditorStudio | null = null;
+  private stackedObserver: IntersectionObserver | null = null;
   private collabClient: DeckCollabClient | null = null;
   private presenceUsers: PresenceUser[] = [];
   private collabConnected = false;
@@ -185,6 +186,8 @@ export class PlayerView {
     this.resetAllAnimations();
     this.mediaObserver?.disconnect();
     this.mediaObserver = null;
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
     this.closeInviteModalFn?.();
     this.closeInviteModalFn = null;
     if (this.collabClient) {
@@ -199,7 +202,7 @@ export class PlayerView {
     this.closeModal();
     this.closePopover();
     clearActiveDeckStyles();
-    document.body.classList.remove("dm-deck", "dm-stacked");
+    document.body.classList.remove("dm-deck", "dm-stacked", "dm-printing");
     this.mountEl.innerHTML = "";
   }
 
@@ -292,8 +295,12 @@ export class PlayerView {
 
   private renderStackedMode(): void {
     if (!this.deck) return;
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
+    this.resetAllAnimations();
     document.body.classList.remove("dm-deck");
     document.body.classList.add("dm-stacked");
+    document.body.classList.toggle("dm-printing", this.opts.print);
     this.mountEl.innerHTML = "";
 
     const slides = this.visibleSlides;
@@ -302,6 +309,7 @@ export class PlayerView {
     this.stageEl = stage;
 
     this.slideFrames = [];
+    const frameByPage = new Map<Element, SlideFrame>();
     slides.forEach((slide, idx) => {
       const page = document.createElement("div");
       page.className = "dm-frame";
@@ -311,15 +319,50 @@ export class PlayerView {
         slides.length,
         this.deck!.manifest,
         this.effectiveToken(),
-        { mode: "static", active: true },
+        { mode: this.opts.print ? "print" : "stacked", active: true },
       );
+      if (!this.opts.print) {
+        slideFrame.onContent(() => {
+          const root = slideFrame.root;
+          if (root) prepareSlideAnimations(root);
+        });
+      }
       page.appendChild(slideFrame.el);
       stage.appendChild(page);
       this.slideFrames.push(slideFrame);
+      frameByPage.set(page, slideFrame);
     });
 
     this.mountEl.appendChild(stage);
     this.slideFrames.forEach((f) => f.ensureWritten());
+
+    if (!this.opts.print) {
+      // Each slide plays its entrance once, when it scrolls into view.
+      const play = (frame: SlideFrame): void => {
+        frame.whenReady(() => {
+          const root = frame.root;
+          if (root && !root.classList.contains("dm-anim-play")) {
+            playSlideAnimations(root, { revealAllSteps: true });
+          }
+        });
+      };
+      if (typeof IntersectionObserver !== "undefined") {
+        this.stackedObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const frame = frameByPage.get(entry.target);
+              if (frame) play(frame);
+              this.stackedObserver?.unobserve(entry.target);
+            }
+          },
+          { threshold: 0.18 },
+        );
+        frameByPage.forEach((_frame, page) => this.stackedObserver?.observe(page));
+      } else {
+        this.slideFrames.forEach(play);
+      }
+    }
 
     if (!this.opts.print) {
       this.clearThemeUnsubs();
@@ -381,7 +424,9 @@ export class PlayerView {
     this.resetAllAnimations();
     this.mediaObserver?.disconnect();
     this.guardEl = null;
-    document.body.classList.remove("dm-stacked");
+    this.stackedObserver?.disconnect();
+    this.stackedObserver = null;
+    document.body.classList.remove("dm-stacked", "dm-printing");
     document.body.classList.add("dm-deck");
     this.mountEl.innerHTML = "";
 
@@ -1276,7 +1321,7 @@ export class PlayerView {
         slides.length,
         this.deck!.manifest,
         this.effectiveToken(),
-        { mode: "static", active: true },
+        { mode: "overview", active: true },
       );
       thumbs.push(thumb);
       miniStage.appendChild(thumb.el);
