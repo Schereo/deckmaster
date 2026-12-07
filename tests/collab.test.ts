@@ -1,0 +1,363 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { namespaceSvgIds } from "../src/client/api.js";
+import { createApp } from "../src/server/app.js";
+import { renderInviteEmail } from "../src/server/mailer.js";
+import { DeckStore } from "../src/server/store.js";
+
+function seedCollabWorkspace(seedDir: string): void {
+  const themeDir = path.join(seedDir, "themes", "midnight-navy");
+  fs.mkdirSync(themeDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(themeDir, "theme.json"),
+    JSON.stringify({
+      name: "midnight-navy",
+      label: "Midnight Navy",
+      description: "Deep navy theme",
+      colorScheme: "dark",
+      tokens: { "--dm-bg": "#0B1830", "--dm-accent": "#7DD3FC" },
+      fonts: ["Lato"],
+    }),
+  );
+  fs.writeFileSync(path.join(themeDir, "theme.css"), ":root { --dm-bg: #0B1830; }\n");
+
+  const now = "2026-12-01T00:00:00.000Z";
+  const privDir = path.join(seedDir, "decks", "private-deck");
+  fs.mkdirSync(path.join(privDir, "slides"), { recursive: true });
+  fs.mkdirSync(path.join(privDir, "assets"), { recursive: true });
+  fs.writeFileSync(
+    path.join(privDir, "deck.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      slug: "private-deck",
+      title: "Private Collab Deck",
+      subtitle: "Confidential walkthrough",
+      author: "Tim",
+      theme: "midnight-navy",
+      visibility: "private",
+      slides: [
+        {
+          id: "01-intro",
+          file: "01-intro.html",
+          title: "Intro",
+          notes: "Note",
+          hidden: false,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    }),
+  );
+  fs.writeFileSync(
+    path.join(privDir, "slides", "01-intro.html"),
+    '<div class="content"><h1 class="h1">Original Heading</h1></div>',
+  );
+  fs.writeFileSync(path.join(privDir, "comments.json"), "[]");
+}
+
+function extractCookies(res: Response): Record<string, string> {
+  const getSetCookie = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
+  const rawList =
+    typeof getSetCookie === "function"
+      ? getSetCookie.call(res.headers)
+      : [res.headers.get("set-cookie")].filter((x): x is string => Boolean(x));
+  const map: Record<string, string> = {};
+  for (const line of rawList) {
+    const first = line.split(";")[0];
+    const eq = first.indexOf("=");
+    if (eq > 0) {
+      map[first.slice(0, eq).trim()] = first.slice(eq + 1).trim();
+    }
+  }
+  return map;
+}
+
+describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
+  let tmpRoot: string;
+  let seedDir: string;
+  let dataDir: string;
+  let clientDir: string;
+
+  const ADMIN_PASSWORD = "collab-admin-secret";
+  const API_TOKEN = "collab-api-token";
+  const SESSION_SECRET = "collab-session-secret";
+
+  beforeEach(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "deckmaster-collab-"));
+    seedDir = path.join(tmpRoot, "seed");
+    dataDir = path.join(tmpRoot, "data");
+    clientDir = path.join(tmpRoot, "client");
+    seedCollabWorkspace(seedDir);
+    fs.mkdirSync(clientDir, { recursive: true });
+    fs.writeFileSync(path.join(clientDir, "index.html"), "<!doctype html><html><body>SPA</body></html>");
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  function createTestApp() {
+    return createApp({
+      dataDir,
+      seedDir,
+      clientDir,
+      auth: {
+        adminPassword: ADMIN_PASSWORD,
+        apiToken: API_TOKEN,
+        sessionSecret: SESSION_SECRET,
+        allowInsecureDev: false,
+      },
+    });
+  }
+
+  it("namespaces SVG IDs and local url(#...) / href='#...' references without touching non-SVG DOM IDs", () => {
+    const html = `
+      <div id="keep-me">
+        <svg viewBox="0 0 100 100">
+          <defs>
+            <mask id="qmark"><rect width="100" height="100" fill="white" /></mask>
+            <symbol id="sym"><circle cx="10" cy="10" r="8" /></symbol>
+          </defs>
+          <rect width="100" height="100" mask="url(#qmark)" />
+          <use href="#sym" />
+        </svg>
+      </div>`;
+    const out = namespaceSvgIds(html, "thumb-1");
+    expect(out).toContain('id="keep-me"');
+    expect(out).toContain('id="thumb-1-qmark"');
+    expect(out).toContain('mask="url(#thumb-1-qmark)"');
+    expect(out).toContain('id="thumb-1-sym"');
+    expect(out).toContain('href="#thumb-1-sym"');
+  });
+
+  it("renders bilingual EN and DE invitation emails cleanly and escapes HTML/XSS inputs", () => {
+    const xssMsg = '<script>alert("xss")</script> & <img src=x onerror=alert(1)>';
+    const enEditor = renderInviteEmail({
+      locale: "en",
+      role: "editor",
+      inviterName: "Tim",
+      recipientEmail: "anna@example.com",
+      recipientName: "Anna",
+      deckTitle: 'Auditor <Retreat> "2026"',
+      deckSubtitle: "Madrid Briefing",
+      slideCount: 14,
+      inviteUrl: "https://presentations.timsigl.de/qcore-manual-audit?invite=abc123",
+      personalMessage: xssMsg,
+    });
+    expect(enEditor.subject).toContain("invited you to collaborate on");
+    expect(enEditor.html).toContain("Open Presentation in Studio");
+    expect(enEditor.html).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
+    expect(enEditor.html).not.toContain("<script>alert");
+
+    const deReviewer = renderInviteEmail({
+      locale: "de",
+      role: "reviewer",
+      inviterName: "Tim",
+      recipientEmail: "max@example.com",
+      deckTitle: "Auditor Retreat Madrid",
+      slideCount: 14,
+      inviteUrl: "https://presentations.timsigl.de/qcore-manual-audit?invite=xyz999",
+      personalMessage: "Bitte schau dir Slide 5 an.",
+    });
+    expect(deReviewer.subject).toContain("hat dich zum Review von");
+    expect(deReviewer.html).toContain("Einladung zur Zusammenarbeit");
+    expect(deReviewer.html).toContain("Reviewer");
+    expect(deReviewer.html).toContain("Bitte schau dir Slide 5 an.");
+    expect(deReviewer.text).toContain("https://presentations.timsigl.de/qcore-manual-audit?invite=xyz999");
+  });
+
+  it("enforces invite auth, Editor vs Reviewer permissions, revoke invalidation, 409 conflict checks, and excludes collaborators from SyncBundle", async () => {
+    const app = createTestApp();
+
+    // Unauthenticated viewer cannot open private deck or create invites
+    const anonRes = await app.request("/api/decks/private-deck");
+    expect(anonRes.status).toBe(401);
+
+    const loginRes = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    const adminCookie = `dm_session=${extractCookies(loginRes).dm_session}`;
+
+    // Admin invites an Editor with DE locale
+    const inviteRes = await app.request("/api/decks/private-deck/collaborators/invite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      body: JSON.stringify({
+        email: "coeditor@example.com",
+        name: "Elena",
+        role: "editor",
+        locale: "de",
+        sendEmail: false,
+      }),
+    });
+    expect(inviteRes.status).toBe(201);
+    const inviteData = (await inviteRes.json()) as {
+      collaborator: { id: string; role: string; email: string };
+      inviteUrl: string;
+      emailPreview: { subject: string };
+    };
+    expect(inviteData.emailPreview.subject).toContain("hat dich zur Bearbeitung von");
+    const inviteToken = new URL(inviteData.inviteUrl).searchParams.get("invite")!;
+    expect(inviteToken).toBeTruthy();
+
+    // Public invite preview works without auth
+    const previewRes = await app.request(
+      `/api/invites/preview?slug=private-deck&token=${encodeURIComponent(inviteToken)}`,
+    );
+    expect(previewRes.status).toBe(200);
+    const previewJson = (await previewRes.json()) as { locale: string; role: string };
+    expect(previewJson.locale).toBe("de");
+    expect(previewJson.role).toBe("editor");
+
+    // Accepting invite issues dm_collab cookie and redirects to ?edit=1 for editor
+    const acceptRes = await app.request("/api/invites/accept", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: "private-deck", token: inviteToken, name: "Elena R." }),
+    });
+    expect(acceptRes.status).toBe(200);
+    const acceptJson = (await acceptRes.json()) as { redirectUrl: string };
+    expect(acceptJson.redirectUrl).toContain("edit=1");
+    const collabCookie = `dm_collab=${extractCookies(acceptRes).dm_collab}`;
+    expect(collabCookie).not.toContain("undefined");
+
+    // Editor can read private deck, sees accessRole === "editor", and gets slide.revision
+    const deckRes = await app.request("/api/decks/private-deck", {
+      headers: { Cookie: collabCookie },
+    });
+    expect(deckRes.status).toBe(200);
+    const deckPayload = (await deckRes.json()) as {
+      accessRole: string;
+      slides: Array<{ id: string; revision: string }>;
+    };
+    expect(deckPayload.accessRole).toBe("editor");
+    const rev1 = deckPayload.slides[0].revision;
+    expect(rev1).toBeTruthy();
+
+    // Editor CANNOT change deck visibility or delete deck or list invites (admin-only)
+    const forbiddenVis = await app.request("/api/decks/private-deck", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: collabCookie },
+      body: JSON.stringify({ visibility: "public" }),
+    });
+    expect(forbiddenVis.status).toBe(403);
+
+    const forbiddenInvites = await app.request("/api/decks/private-deck/collaborators", {
+      headers: { Cookie: collabCookie },
+    });
+    expect(forbiddenInvites.status).toBe(403);
+
+    // Editor updates slide with valid baseRevision -> succeeds and increments revision
+    const editOk = await app.request("/api/decks/private-deck/slides/01-intro", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: collabCookie },
+      body: JSON.stringify({
+        html: '<div class="content"><h1 class="h1">Edited by Elena</h1></div>',
+        baseRevision: rev1,
+      }),
+    });
+    expect(editOk.status).toBe(200);
+    const editOkJson = (await editOk.json()) as { slide: { revision: string } };
+    expect(editOkJson.slide.revision).not.toBe(rev1);
+
+    // Concurrent edit using stale rev1 fails cleanly with 409 SLIDE_CONFLICT and serverSlide
+    const conflictRes = await app.request("/api/decks/private-deck/slides/01-intro", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      body: JSON.stringify({
+        html: '<div class="content"><h1 class="h1">Stale Tim Edit</h1></div>',
+        baseRevision: rev1,
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+    const conflictBody = (await conflictRes.json()) as {
+      code: string;
+      serverSlide: { html: string; revision: string };
+    };
+    expect(conflictBody.code).toBe("SLIDE_CONFLICT");
+    expect(conflictBody.serverSlide.html).toContain("Edited by Elena");
+    expect(conflictBody.serverSlide.revision).toBe(editOkJson.slide.revision);
+
+    // Admin downgrades Elena to Reviewer -> cannot edit slides (403), CAN post/resolve own comment
+    const patchRole = await app.request(
+      `/api/decks/private-deck/collaborators/${inviteData.collaborator.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: adminCookie },
+        body: JSON.stringify({ role: "reviewer" }),
+      },
+    );
+    expect(patchRole.status).toBe(200);
+
+    const reviewerEditAttempt = await app.request("/api/decks/private-deck/slides/01-intro", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: collabCookie },
+      body: JSON.stringify({ html: "<div>nope</div>" }),
+    });
+    expect(reviewerEditAttempt.status).toBe(403);
+
+    const reviewerComment = await app.request("/api/decks/private-deck/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: collabCookie },
+      body: JSON.stringify({
+        slideId: "01-intro",
+        selector: "h1",
+        textSnippet: "Edited by Elena",
+        xPct: 20,
+        yPct: 30,
+        body: "Looks good!",
+      }),
+    });
+    expect(reviewerComment.status).toBe(201);
+
+    // Admin adds a comment, Reviewer cannot delete Admin's comment (403)
+    const adminCommentRes = await app.request("/api/decks/private-deck/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      body: JSON.stringify({
+        slideId: "01-intro",
+        selector: "h1",
+        textSnippet: "Edited by Elena",
+        xPct: 10,
+        yPct: 15,
+        body: "Admin note",
+      }),
+    });
+    const adminComment = (await adminCommentRes.json()) as { id: string; comment?: { id: string } };
+    const adminCommentId = adminComment.comment?.id ?? adminComment.id;
+
+    const reviewerDeleteAdminComment = await app.request(
+      `/api/decks/private-deck/comments/${adminCommentId}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: collabCookie },
+      },
+    );
+    expect(reviewerDeleteAdminComment.status).toBe(403);
+
+    // Admin revokes collaborator -> existing dm_collab cookie immediately loses private deck access
+    const revokeRes = await app.request(
+      `/api/decks/private-deck/collaborators/${inviteData.collaborator.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: adminCookie },
+      },
+    );
+    expect(revokeRes.status).toBe(200);
+
+    const revokedDeckRes = await app.request("/api/decks/private-deck", {
+      headers: { Cookie: collabCookie },
+    });
+    expect([401, 403]).toContain(revokedDeckRes.status);
+
+    // Collaborators metadata must NEVER appear in SyncBundle export
+    const store = new DeckStore(dataDir, seedDir);
+    const bundle = store.exportSyncBundle("private-deck");
+    expect(JSON.stringify(bundle)).not.toContain("coeditor@example.com");
+    expect(JSON.stringify(bundle)).not.toContain("collaborators");
+  });
+});

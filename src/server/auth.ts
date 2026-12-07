@@ -1,10 +1,26 @@
 import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
-import type { DeckManifest } from "../shared/schema.js";
+import type { ActorInfo, DeckAccessRole, DeckManifest } from "../shared/schema.js";
+import type { DeckStore } from "./store.js";
 
 const SESSION_COOKIE_NAME = "dm_session";
 const SESSION_MAX_AGE_SECONDS = 604800; // 7 days
+const COLLAB_COOKIE_NAME = "dm_collab";
+const COLLAB_MAX_AGE_SECONDS = 1209600; // 14 days
+
+export interface CollaboratorGrant {
+  slug: string;
+  collabId: string;
+  exp: number;
+}
+
+export interface DeckAccessResult {
+  allowed: boolean;
+  role: DeckAccessRole | "none";
+  actor?: ActorInfo;
+  collaboratorId?: string;
+}
 
 export interface AuthConfigOptions {
   adminPassword?: string;
@@ -35,6 +51,15 @@ export interface AuthService {
   isAuthenticated(c: Context): boolean;
   canMcpAccess(c: Context): boolean;
   canViewDeck(manifest: Pick<DeckManifest, "visibility" | "shareToken">, c: Context): boolean;
+  getCollaboratorGrants(c: Context): CollaboratorGrant[];
+  grantCollaboratorCookie(c: Context, grant: CollaboratorGrant): void;
+  clearCollaboratorCookie(c: Context): void;
+  resolveDeckAccess(
+    slug: string,
+    manifest: Pick<DeckManifest, "visibility" | "shareToken">,
+    c: Context,
+    store: DeckStore,
+  ): Promise<DeckAccessResult>;
   getStatus(c: Context): AuthStatus;
   requireAuth: MiddlewareHandler;
   requireMcpAuth: MiddlewareHandler;
@@ -173,6 +198,84 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     c.header("Set-Cookie", parts.join("; "), { append: true });
   };
 
+  const signCollabGrants = (grants: CollaboratorGrant[]): string => {
+    const payloadObj = {
+      type: "collab",
+      grants: grants.slice(0, 20),
+    };
+    const payload = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
+    const sig = crypto.createHmac("sha256", signingKey).update(payload, "utf8").digest("base64url");
+    return `${payload}.${sig}`;
+  };
+
+  const getCollaboratorGrants = (c: Context): CollaboratorGrant[] => {
+    const raw = getCookie(c, COLLAB_COOKIE_NAME);
+    if (!raw) return [];
+    const dotIndex = raw.indexOf(".");
+    if (dotIndex <= 0 || dotIndex !== raw.lastIndexOf(".")) return [];
+    const payload = raw.slice(0, dotIndex);
+    const sig = raw.slice(dotIndex + 1);
+    if (!payload || !sig) return [];
+
+    const expectedSig = crypto
+      .createHmac("sha256", signingKey)
+      .update(payload, "utf8")
+      .digest("base64url");
+    if (!timingSafeStringEqual(sig, expectedSig)) return [];
+
+    try {
+      const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+        type?: unknown;
+        grants?: unknown;
+      };
+      if (parsed.type !== "collab" || !Array.isArray(parsed.grants)) return [];
+      const now = Date.now();
+      return parsed.grants.filter(
+        (g): g is CollaboratorGrant =>
+          Boolean(g) &&
+          typeof g === "object" &&
+          typeof (g as CollaboratorGrant).slug === "string" &&
+          typeof (g as CollaboratorGrant).collabId === "string" &&
+          typeof (g as CollaboratorGrant).exp === "number" &&
+          Number.isFinite((g as CollaboratorGrant).exp) &&
+          (g as CollaboratorGrant).exp > now,
+      );
+    } catch {
+      return [];
+    }
+  };
+
+  const grantCollaboratorCookie = (c: Context, grant: CollaboratorGrant): void => {
+    const existing = getCollaboratorGrants(c).filter((g) => g.slug !== grant.slug);
+    existing.push(grant);
+    const cookieVal = signCollabGrants(existing);
+    const parts = [
+      `${COLLAB_COOKIE_NAME}=${cookieVal}`,
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      `Max-Age=${COLLAB_MAX_AGE_SECONDS}`,
+    ];
+    if (isHttpsRequest(c)) {
+      parts.push("Secure");
+    }
+    c.header("Set-Cookie", parts.join("; "), { append: true });
+  };
+
+  const clearCollaboratorCookie = (c: Context): void => {
+    const parts = [
+      `${COLLAB_COOKIE_NAME}=`,
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      "Max-Age=0",
+    ];
+    if (isHttpsRequest(c)) {
+      parts.push("Secure");
+    }
+    c.header("Set-Cookie", parts.join("; "), { append: true });
+  };
+
   const hasValidSession = (c: Context): boolean => {
     const cookie = getCookie(c, SESSION_COOKIE_NAME);
     return verifySessionCookieValue(cookie);
@@ -235,6 +338,49 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     return false;
   };
 
+  const resolveDeckAccess = async (
+    slug: string,
+    manifest: Pick<DeckManifest, "visibility" | "shareToken">,
+    c: Context,
+    store: DeckStore,
+  ): Promise<DeckAccessResult> => {
+    if (isAuthenticated(c)) {
+      return {
+        allowed: true,
+        role: "admin",
+        actor: {
+          actorId: "admin",
+          name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim",
+          color: "#0284c7",
+        },
+      };
+    }
+
+    const grant = getCollaboratorGrants(c).find((g) => g.slug === slug);
+    if (grant) {
+      const collab = await store.findCollaboratorById(slug, grant.collabId);
+      if (collab) {
+        return {
+          allowed: true,
+          role: collab.role,
+          collaboratorId: collab.id,
+          actor: {
+            actorId: collab.id,
+            name: collab.name || collab.email.split("@")[0] || "Collaborator",
+            email: collab.email,
+            color: collab.color || "#c026d3",
+          },
+        };
+      }
+    }
+
+    if (canViewDeck(manifest, c)) {
+      return { allowed: true, role: "viewer" };
+    }
+
+    return { allowed: false, role: "none" };
+  };
+
   const getStatus = (c: Context): AuthStatus => ({
     authenticated: isAuthenticated(c),
     authConfigured,
@@ -244,6 +390,9 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
 
   const requireAuth: MiddlewareHandler = async (c, next) => {
     if (!isAuthenticated(c)) {
+      if (getCollaboratorGrants(c).length > 0) {
+        return c.json({ error: "Admin access required" }, 403);
+      }
       return c.json({ error: "Unauthorized" }, 401);
     }
     await next();
@@ -271,6 +420,10 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
     isAuthenticated,
     canMcpAccess,
     canViewDeck,
+    getCollaboratorGrants,
+    grantCollaboratorCookie,
+    clearCollaboratorCookie,
+    resolveDeckAccess,
     getStatus,
     requireAuth,
     requireMcpAuth,

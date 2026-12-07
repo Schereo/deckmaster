@@ -192,6 +192,11 @@ body:not(.dm-deck):not(.dm-stacked) {
   color: var(--dm-ui-text-1);
 }
 
+/* Component display rules would otherwise defeat the hidden attribute. */
+[class*="dm-ui-"][hidden] {
+  display: none !important;
+}
+
 .dm-ui-icon {
   flex: none;
   display: block;
@@ -2840,5 +2845,284 @@ body:not(.dm-deck):not(.dm-stacked) {
   }
   .dm-ui-notes-drawer {
     bottom: 64px;
+  }
+}
+
+/* ============================================================
+   Collaboration: presence, invites, edit conflicts
+   ============================================================ */
+.dm-ui-role {
+  color: var(--dm-ui-text-2);
+  font-weight: 500;
+}
+
+.dm-ui-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dm-ui-avatar-stack .dm-ui-avatar + .dm-ui-avatar,
+.dm-ui-thumb-presence .dm-ui-avatar + .dm-ui-avatar {
+  margin-left: -6px;
+}
+
+/* The fill is the collaborator's own color, set inline. */
+.dm-ui-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--dm-ui-text-4);
+  color: #ffffff;
+  box-shadow: 0 0 0 2px var(--dm-ui-panel);
+  font-family: var(--dm-ui-font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  user-select: none;
+}
+
+.dm-ui-avatar--sm {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+
+.dm-ui-avatar--xs {
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 0 0 1.5px var(--dm-ui-panel);
+  font-size: 8.5px;
+}
+
+.dm-ui-avatar--more {
+  background: var(--dm-ui-active);
+  color: var(--dm-ui-text-1);
+}
+
+.dm-ui-hud .dm-ui-avatar-stack {
+  padding: 0 6px 0 4px;
+}
+
+.dm-ui-studio-topbar .dm-ui-avatar-stack:not(:empty) {
+  margin-right: 6px;
+}
+
+.dm-ui-live-pill {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-radius: var(--dm-ui-r-xs);
+  border: 1px solid var(--dm-ui-ok-line);
+  background: var(--dm-ui-ok-soft);
+  color: var(--dm-ui-ok-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.dm-ui-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dm-ui-pulse 2s ease-in-out infinite;
+}
+
+.dm-ui-thumb-presence {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+/* Shown above the canvas while someone else is on the same slide. The bottom
+   border takes the collaborator's color when they are editing. */
+.dm-ui-collab-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--dm-ui-sunken);
+  border-bottom: 2px solid var(--dm-ui-line-2);
+  color: var(--dm-ui-text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.dm-ui-collab-banner b {
+  color: var(--dm-ui-text-1);
+  font-weight: 600;
+}
+
+.dm-ui-popover-sep {
+  height: 1px;
+  margin: 14px -14px;
+  background: var(--dm-ui-line-1);
+}
+
+.dm-ui-modal--md {
+  width: min(720px, 100%);
+}
+
+.dm-ui-invite-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dm-ui-invite-lang,
+.dm-ui-invite-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dm-ui-invite-status {
+  margin-top: 10px;
+}
+
+.dm-ui-banner-title {
+  margin-bottom: 8px;
+  color: var(--dm-ui-text-1);
+  font-weight: 500;
+}
+
+.dm-ui-warn-banner .dm-ui-banner-title {
+  color: inherit;
+}
+
+.dm-ui-mail-subject {
+  margin-bottom: 8px;
+  color: var(--dm-ui-text-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dm-ui-mail-subject span {
+  margin-right: 8px;
+  color: var(--dm-ui-text-3);
+  font-weight: 400;
+}
+
+/* Email clients render on white, so the preview does too in both themes. */
+.dm-ui-mail-preview-frame {
+  display: block;
+  width: 100%;
+  height: 360px;
+  border: 1px solid var(--dm-ui-line-2);
+  border-radius: var(--dm-ui-r-md);
+  background: #ffffff;
+}
+
+.dm-ui-collab-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--dm-ui-r-md);
+  border: 1px solid var(--dm-ui-line-1);
+  background: var(--dm-ui-raised);
+}
+
+.dm-ui-collab-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.dm-ui-collab-name {
+  overflow: hidden;
+  color: var(--dm-ui-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-ui-collab-name span {
+  margin-left: 8px;
+  color: var(--dm-ui-text-3);
+  font-weight: 400;
+}
+
+.dm-ui-collab-state {
+  margin-top: 1px;
+  color: var(--dm-ui-text-3);
+  font-size: 12px;
+}
+
+.dm-ui-collab-state.is-online {
+  color: var(--dm-ui-ok-text);
+  font-weight: 500;
+}
+
+.dm-ui-collab-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dm-ui-collab-actions .dm-ui-select {
+  width: 112px;
+  height: 28px;
+  margin-right: 4px;
+  font-size: 12.5px;
+}
+
+.dm-ui-invite-deck {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: var(--dm-ui-r-md);
+  border: 1px solid var(--dm-ui-line-1);
+  background: var(--dm-ui-raised);
+}
+
+.dm-ui-invite-deck-title {
+  margin-bottom: 2px;
+  color: var(--dm-ui-text-1);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.dm-ui-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.dm-ui-compare .dm-ui-label {
+  justify-content: flex-start;
+  margin-bottom: 6px;
+}
+
+.dm-ui-compare .dm-ui-code-textarea {
+  min-height: 220px;
+}
+
+@media (max-width: 760px) {
+  .dm-ui-compare {
+    grid-template-columns: 1fr;
+  }
+  .dm-ui-collab-row {
+    flex-wrap: wrap;
   }
 }

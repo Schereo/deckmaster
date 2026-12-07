@@ -1,10 +1,14 @@
 import type {
+  CollaboratorRole,
   DeckBrand,
   DeckManifest,
   DeckSummary,
   DeckVisibility,
   FullDeckPayload,
   InlineComment,
+  InviteLocale,
+  PresenceUser,
+  PublicCollaborator,
   SlideWithHtml,
   ThemeManifest,
 } from "../shared/schema.js";
@@ -61,6 +65,43 @@ export interface UpdateSlideInput {
   demoUrl?: string;
   demoLabel?: string;
   hidden?: boolean;
+  baseRevision?: string;
+}
+
+export interface MailStatus {
+  configured: boolean;
+  provider: "resend" | "smtp" | "none";
+  from: string;
+}
+
+export interface InviteEmailPreview {
+  subject: string;
+  html: string;
+  text: string;
+  mailStatus?: MailStatus;
+}
+
+export interface InviteResponse {
+  collaborator: PublicCollaborator;
+  inviteUrl: string;
+  emailSent: boolean;
+  mailProvider: "resend" | "smtp" | "none";
+  mailError?: string;
+  emailPreview: InviteEmailPreview;
+}
+
+export interface InviteTokenPreview {
+  ok: true;
+  slug: string;
+  deckTitle: string;
+  deckSubtitle: string;
+  slideCount: number;
+  role: CollaboratorRole;
+  email: string;
+  name: string;
+  invitedBy: string;
+  locale: InviteLocale;
+  expiresAt: string;
 }
 
 export interface AddCommentInput {
@@ -86,10 +127,19 @@ export class ApiError extends Error {
   }
 }
 
+let activeCollabSessionId: string | null = null;
+
+export function setActiveCollabSessionId(sessionId: string | null): void {
+  activeCollabSessionId = sessionId;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+  if (activeCollabSessionId && !headers.has("X-Collab-Session")) {
+    headers.set("X-Collab-Session", activeCollabSessionId);
   }
 
   const res = await fetch(url, {
@@ -332,6 +382,128 @@ export function uploadAsset(
   );
 }
 
+// ---------- Collaborators, Invites & Presence ----------
+
+export function listCollaborators(
+  slug: string,
+): Promise<{ collaborators: PublicCollaborator[]; mailStatus: MailStatus }> {
+  return requestJson<{ collaborators: PublicCollaborator[]; mailStatus: MailStatus }>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators`,
+  );
+}
+
+export function previewInviteEmail(
+  slug: string,
+  input: {
+    email?: string;
+    name?: string;
+    role: CollaboratorRole;
+    locale: InviteLocale;
+    message?: string;
+  },
+): Promise<InviteEmailPreview> {
+  return requestJson<InviteEmailPreview>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/preview-email`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function inviteCollaborator(
+  slug: string,
+  input: {
+    email: string;
+    name?: string;
+    role: CollaboratorRole;
+    locale: InviteLocale;
+    message?: string;
+    sendEmail?: boolean;
+  },
+): Promise<InviteResponse> {
+  return requestJson<InviteResponse>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/invite`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function resendCollaboratorInvite(
+  slug: string,
+  collabId: string,
+  input?: { locale?: InviteLocale; message?: string },
+): Promise<InviteResponse> {
+  return requestJson<InviteResponse>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/${encodeURIComponent(collabId)}/resend`,
+    {
+      method: "POST",
+      body: JSON.stringify(input ?? {}),
+    },
+  );
+}
+
+export function updateCollaboratorRole(
+  slug: string,
+  collabId: string,
+  role: CollaboratorRole,
+): Promise<{ collaborator: PublicCollaborator }> {
+  return requestJson<{ collaborator: PublicCollaborator }>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/${encodeURIComponent(collabId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    },
+  );
+}
+
+export function revokeCollaborator(slug: string, collabId: string): Promise<{ ok: true; id: string }> {
+  return requestJson<{ ok: true; id: string }>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/${encodeURIComponent(collabId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function previewInviteToken(slug: string, token: string): Promise<InviteTokenPreview> {
+  return requestJson<InviteTokenPreview>(
+    `/api/invites/preview?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`,
+  );
+}
+
+export function acceptInviteToken(
+  slug: string,
+  token: string,
+  name?: string,
+): Promise<{ ok: true; slug: string; role: CollaboratorRole; redirectUrl: string }> {
+  return requestJson<{ ok: true; slug: string; role: CollaboratorRole; redirectUrl: string }>(
+    "/api/invites/accept",
+    {
+      method: "POST",
+      body: JSON.stringify({ slug, token, ...(name ? { name } : {}) }),
+    },
+  );
+}
+
+export function sendPresence(
+  slug: string,
+  payload: {
+    sessionId: string;
+    slideId?: string | null;
+    mode?: "viewing" | "editing";
+    leave?: boolean;
+  },
+): Promise<{ ok: true; users: PresenceUser[] }> {
+  return requestJson<{ ok: true; users: PresenceUser[] }>(
+    `/api/decks/${encodeURIComponent(slug)}/collab/presence`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -458,6 +630,51 @@ export function appendSlideChrome(
   }
 }
 
+let svgNamespaceSeq = 0;
+
+/**
+ * Namespaces `id` attributes declared inside `<svg>` blocks and their local
+ * `#ref` / `url(#ref)` references so duplicate non-editable preview slides
+ * (filmstrip thumbnails, dashboard cards, overview grid) never collide with
+ * `<mask>`, `<marker>`, `<clipPath>`, or `<symbol>` IDs in the active slide.
+ */
+export function namespaceSvgIds(html: string, prefix: string): string {
+  if (!html.includes("<svg")) return html;
+  const declaredIds = new Set<string>();
+  const svgBlockRe = /<svg\b[\s\S]*?<\/svg>/gi;
+  for (const match of html.matchAll(svgBlockRe)) {
+    const svgHtml = match[0];
+    for (const idMatch of svgHtml.matchAll(/\bid\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+      const idVal = idMatch[1] ?? idMatch[2];
+      if (idVal) declaredIds.add(idVal);
+    }
+  }
+  if (declaredIds.size === 0) return html;
+
+  const idSetPattern = Array.from(declaredIds)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+
+  const rewriteBlock = (chunk: string): string => {
+    let out = chunk.replace(
+      new RegExp(`(\\bid\\s*=\\s*)(["'])(${idSetPattern})\\2`, "gi"),
+      (_m, attr: string, quote: string, idVal: string) => `${attr}${quote}${prefix}-${idVal}${quote}`,
+    );
+    out = out.replace(
+      new RegExp(`(\\b(?:xlink:)?href\\s*=\\s*)(["'])#(${idSetPattern})\\2`, "gi"),
+      (_m, attr: string, quote: string, idVal: string) => `${attr}${quote}#${prefix}-${idVal}${quote}`,
+    );
+    out = out.replace(
+      new RegExp(`url\\(\\s*(['"]?)#(${idSetPattern})\\1\\s*\\)`, "gi"),
+      (_m, quote: string, idVal: string) => `url(${quote}#${prefix}-${idVal}${quote})`,
+    );
+    return out;
+  };
+
+  return html.replace(svgBlockRe, rewriteBlock);
+}
+
 export function createSlideElement(
   slide: SlideWithHtml,
   index: number,
@@ -468,6 +685,7 @@ export function createSlideElement(
     active?: boolean;
     interactiveLive?: boolean;
     includePptxNotes?: boolean;
+    namespaceSvgIds?: boolean;
   } = {},
 ): HTMLElement {
   const el = document.createElement("section");
@@ -479,7 +697,11 @@ export function createSlideElement(
   if (slide.demoUrl) el.dataset.demo = slide.demoUrl;
   if (slide.demoLabel) el.dataset.demoLabel = slide.demoLabel;
 
-  el.innerHTML = resolveSlideAssetUrls(slide.html, manifest.slug, token);
+  let resolvedHtml = resolveSlideAssetUrls(slide.html, manifest.slug, token);
+  if (options.namespaceSvgIds) {
+    resolvedHtml = namespaceSvgIds(resolvedHtml, `dm-svg-${++svgNamespaceSeq}`);
+  }
+  el.innerHTML = resolvedHtml;
   appendSlideChrome(el, slide, index, total, manifest, options);
   return el;
 }

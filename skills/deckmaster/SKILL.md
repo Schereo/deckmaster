@@ -155,3 +155,48 @@ In the DeckMaster browser studio, reviewers enter Comment Mode (`C`) and click a
 3. Apply minimal, targeted HTML or `theme.css` edits—respecting the 1920×1080 box and word budget.
 4. Validate with `deckmaster check <slug>` locally or `check_deck` via MCP (zero errors).
 5. Push updates (`deckmaster push <slug>`) or mark comments resolved (`resolve_comment`).
+
+---
+
+## 7. Rich Declarative Animations (Zero-JS Grammar)
+
+DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter (`body.dm-deck`) and standalone HTML exports, and auto-disable in Edit Studio, thumbnails, `?all`, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce`.
+
+### Entrance & Reveal (`data-anim`)
+Add `data-anim="<preset>"` to any element:
+- **Motion entrances:** `fade`, `fade-up`, `fade-down`, `fade-left`, `fade-right`, `scale-in`, `blur-in`, `clip-reveal` (horizontal wipe), `clip-up` (vertical curtain), `flip-in` (3D perspective card entry), `pop` (spring pop).
+- **SVG line-drawing:** `data-anim="draw"` on an `<svg>` or `<path>`/`<line>`/`<circle>`/`<rect>` measures stroke path length dynamically and draws the vector line-art in on slide entry.
+- **Timing attributes:** `data-delay="200ms"`, `data-duration="750ms"`, `data-ease="spring | smooth | snap | expo"`.
+
+### Automatic Child Stagger (`data-stagger`)
+Put `data-stagger="90ms"` on any container (`.grid-3`, `.timeline`, `.stats`, list) to automatically animate its direct children sequentially:
+```html
+<div class="grid-3 fill" data-stagger="100ms" data-anim-children="fade-up" data-delay="120ms">
+  <div class="card" data-motion="shimmer">...</div>
+  <div class="card">...</div>
+  <div class="card">...</div>
+</div>
+```
+
+### Continuous Ambient Motion (`data-motion`)
+Add `data-motion="<effect>"` for subtle living visuals (avoid combining transform-based `data-motion` with transform-based `data-anim` on the exact same node—`shimmer` uses `::after` so it combines safely with any `data-anim`):
+- `float`, `float-slow`, `tilt-float`, `breathe`, `pulse-glow`, `orbit`, `shimmer` (diagonal highlight sweep), `flow` (animated dashed SVG connector).
+
+### Animated KPI Counters (`data-count`)
+Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`, `data-count-decimals`) while keeping the final text inside the element so static/PDF views show the real number:
+```html
+<div class="v" data-count="83" data-count-suffix="%">83%</div>
+<div class="v" data-count="7068">7,068</div>
+```
+
+### Progressive Click Reveals (`data-step`) & Transitions (`data-transition`)
+- Add `data-step="1"`, `data-step="2"`, … to reveal elements sequentially on `→` / `Space` / click before moving to the next slide.
+- Set `data-transition="zoom | blur | slide | none"` on the slide's inner wrapper or `<section>` when an alternate stage transition fits best.
+
+---
+
+## 8. Collaboration & Live Updates
+
+- **Roles:** Admins can invite per-deck **Editors** (live Studio editing, slide edits, pins) and **Reviewers** (live view & comment pins only) via **Share → Invite Collaborators** or `+ Invite` in Edit Studio.
+- **Bilingual Email Invites & Magic Links:** Invites render HTML + plain-text emails in **English** or **Deutsch** (via `RESEND_API_KEY` or `SMTP_*`), with an always-available copyable Magic Link fallback (`?invite=<token>`).
+- **Live Presence & Conflict Protection:** Connected viewers/editors stream updates in real time over SSE (`/collab/stream`)—including `deckmaster push` and MCP edits—while slide saves send `baseRevision` and open a 3-way conflict resolver on `409 SLIDE_CONFLICT`.

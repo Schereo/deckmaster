@@ -37,6 +37,57 @@ export const ThemeNameSchema = z
 export const DeckVisibilitySchema = z.enum(["public", "unlisted", "private"]);
 export type DeckVisibility = z.infer<typeof DeckVisibilitySchema>;
 
+export const CollaboratorRoleSchema = z.enum(["editor", "reviewer"]);
+export type CollaboratorRole = z.infer<typeof CollaboratorRoleSchema>;
+
+export const DeckAccessRoleSchema = z.enum(["admin", "editor", "reviewer", "viewer"]);
+export type DeckAccessRole = z.infer<typeof DeckAccessRoleSchema>;
+
+export const InviteLocaleSchema = z.enum(["en", "de"]);
+export type InviteLocale = z.infer<typeof InviteLocaleSchema>;
+
+export const CollaboratorRecordSchema = z.object({
+  id: z.string().min(1).max(80),
+  email: z.string().email().max(240),
+  name: z.string().max(120).default(""),
+  role: CollaboratorRoleSchema,
+  color: z.string().max(32).default("#c026d3"),
+  tokenHash: z.string().min(16).max(128),
+  invitedBy: z.string().max(120).default("Tim"),
+  locale: InviteLocaleSchema.default("en"),
+  message: z.string().max(1000).default(""),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  acceptedAt: z.string().optional(),
+  lastSeenAt: z.string().optional(),
+  revokedAt: z.string().optional(),
+});
+export type CollaboratorRecord = z.infer<typeof CollaboratorRecordSchema>;
+
+export const PublicCollaboratorSchema = CollaboratorRecordSchema.omit({ tokenHash: true });
+export type PublicCollaborator = z.infer<typeof PublicCollaboratorSchema>;
+
+export const ActorInfoSchema = z.object({
+  actorId: z.string().min(1).max(100),
+  name: z.string().min(1).max(120),
+  email: z.string().max(240).optional(),
+  color: z.string().max(32).default("#0284c7"),
+});
+export type ActorInfo = z.infer<typeof ActorInfoSchema>;
+
+export const PresenceUserSchema = z.object({
+  sessionId: z.string().min(1).max(120),
+  actorId: z.string().min(1).max(100),
+  name: z.string().min(1).max(120),
+  email: z.string().max(240).optional(),
+  role: z.enum(["admin", "editor", "reviewer"]),
+  color: z.string().max(32),
+  slideId: SlideIdSchema.nullable().default(null),
+  mode: z.enum(["viewing", "editing"]).default("viewing"),
+  updatedAt: z.string(),
+});
+export type PresenceUser = z.infer<typeof PresenceUserSchema>;
+
 export const SlideEntrySchema = z.object({
   id: SlideIdSchema,
   file: SlideFilenameSchema,
@@ -118,6 +169,7 @@ export const DeckSummarySchema = z.object({
   brand: DeckBrandSchema,
   slideCount: z.number().int().nonnegative(),
   openCommentCount: z.number().int().nonnegative(),
+  accessRole: DeckAccessRoleSchema.optional(),
   firstSlideHtml: z.string().optional(),
   themeCss: z.string().optional(),
   deckCss: z.string().optional(),
@@ -129,6 +181,7 @@ export type DeckSummary = z.infer<typeof DeckSummarySchema>;
 
 export const SlideWithHtmlSchema = SlideEntrySchema.extend({
   html: z.string(),
+  revision: z.string().optional(),
 });
 export type SlideWithHtml = z.infer<typeof SlideWithHtmlSchema>;
 
@@ -139,6 +192,8 @@ export const FullDeckPayloadSchema = z.object({
   deckCss: z.string(),
   slides: z.array(SlideWithHtmlSchema),
   comments: z.array(InlineCommentSchema),
+  accessRole: DeckAccessRoleSchema.optional(),
+  currentActor: ActorInfoSchema.optional(),
 });
 export type FullDeckPayload = z.infer<typeof FullDeckPayloadSchema>;
 

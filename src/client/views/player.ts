@@ -1,5 +1,18 @@
-import type { FullDeckPayload, InlineComment, SlideWithHtml } from "../../shared/schema.js";
+import type {
+  DeckManifest,
+  FullDeckPayload,
+  InlineComment,
+  PresenceUser,
+  SlideWithHtml,
+} from "../../shared/schema.js";
 import { escapeHtml } from "../../shared/utils.js";
+import {
+  applySlideStep,
+  getSlideStepCount,
+  playSlideAnimations,
+  prepareSlideAnimations,
+  resetSlideAnimations,
+} from "../animations.js";
 import {
   addComment,
   ApiError,
@@ -14,6 +27,11 @@ import {
   updateComment,
   updateDeck,
 } from "../api.js";
+import {
+  DeckCollabClient,
+  getInitials,
+  openCollaboratorsModal,
+} from "../collab.js";
 import {
   CommentsOverlayController,
   copyCommentsPrompt,
@@ -53,6 +71,7 @@ export class PlayerView {
 
   private deck: FullDeckPayload | null = null;
   private currentVisibleIndex = 0;
+  private currentStep = 0;
   private editMode = false;
   private pinMode = false;
   private notesOpen = false;
@@ -71,6 +90,10 @@ export class PlayerView {
 
   private commentsOverlay: CommentsOverlayController;
   private editorStudio: EditorStudio | null = null;
+  private collabClient: DeckCollabClient | null = null;
+  private presenceUsers: PresenceUser[] = [];
+  private collabConnected = false;
+  private closeInviteModalFn: (() => void) | null = null;
   private themeUnsubs: Array<() => void> = [];
 
   constructor(mountEl: HTMLElement, opts: PlayerViewOptions) {
@@ -80,11 +103,18 @@ export class PlayerView {
     this.commentsOverlay = new CommentsOverlayController({
       onCreateComment: async (draft) => {
         if (!this.deck) return;
+        const payloadDraft = {
+          ...draft,
+          author:
+            draft.author?.trim() ||
+            this.deck.currentActor?.name ||
+            this.deck.currentActor?.email,
+        };
         let created: InlineComment;
         try {
           created = await addComment(
             this.deck.manifest.slug,
-            draft,
+            payloadDraft,
             this.effectiveToken(),
           );
         } catch (err) {
@@ -93,14 +123,16 @@ export class PlayerView {
             if (!ok) throw err;
             created = await addComment(
               this.deck.manifest.slug,
-              draft,
+              payloadDraft,
               this.effectiveToken(),
             );
           } else {
             throw err;
           }
         }
-        this.deck.comments.push(created);
+        if (!this.deck.comments.some((c) => c.id === created.id)) {
+          this.deck.comments.push(created);
+        }
         this.commentsOverlay.highlightElementTemporarily(created);
         this.editorStudio?.refreshComments(this.deck.comments, created.id);
         this.syncCommentsOverlay();
@@ -140,6 +172,13 @@ export class PlayerView {
     window.removeEventListener("click", this.handleDocumentClick);
 
     this.clearThemeUnsubs();
+    this.slideElements.forEach(resetSlideAnimations);
+    this.closeInviteModalFn?.();
+    this.closeInviteModalFn = null;
+    if (this.collabClient) {
+      this.collabClient.destroy();
+      this.collabClient = null;
+    }
     if (this.editorStudio) {
       await this.editorStudio.flushAndDestroy();
       this.editorStudio = null;
@@ -192,9 +231,17 @@ export class PlayerView {
         this.renderStackedMode();
       } else {
         this.renderPlayerMode();
-        if (this.opts.startInEdit) {
+        if (this.opts.startInEdit && this.deck.accessRole !== "reviewer") {
           await this.enterEditMode();
+        } else if (this.opts.startInEdit && this.deck.accessRole === "reviewer") {
+          this.opts.onNotify(
+            "Reviewer access: view slides and pin comments. Admin can grant Editor access.",
+            "info",
+          );
         }
+      }
+      if (!this.opts.print && this.deck.accessRole && this.deck.accessRole !== "viewer") {
+        this.startCollabClient();
       }
     } catch (err) {
       if (this.destroyed) return;
@@ -346,6 +393,7 @@ export class PlayerView {
 
   private renderPlayerMode(): void {
     if (!this.deck) return;
+    this.slideElements.forEach(resetSlideAnimations);
     document.body.classList.remove("dm-stacked");
     document.body.classList.add("dm-deck");
     this.mountEl.innerHTML = "";
@@ -393,6 +441,7 @@ export class PlayerView {
             interactiveLive: true,
           },
         );
+        prepareSlideAnimations(slideEl);
         stage.appendChild(slideEl);
         this.slideElements.push(slideEl);
       });
@@ -402,17 +451,21 @@ export class PlayerView {
         if (this.editMode || this.pinMode) return;
         const target = e.target as Element | null;
         if (target?.closest(".dm-live, a, button, input, textarea, video, audio")) return;
-        this.showSlide(
-          e.clientX > window.innerWidth / 3
-            ? this.currentVisibleIndex + 1
-            : this.currentVisibleIndex - 1,
-        );
+        if (e.clientX > window.innerWidth / 3) {
+          this.stepForward();
+        } else {
+          this.stepBackward();
+        }
       });
     }
 
     this.buildNotesDrawer();
     this.buildHud();
 
+    window.removeEventListener("resize", this.handleResize);
+    window.removeEventListener("keydown", this.handleKeyDown);
+    window.removeEventListener("mousemove", this.bumpHudActivity);
+    window.removeEventListener("click", this.handleDocumentClick);
     window.addEventListener("resize", this.handleResize);
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("mousemove", this.bumpHudActivity);
@@ -444,16 +497,31 @@ export class PlayerView {
     this.syncCommentsOverlay();
   };
 
-  private showSlide(index: number): void {
+  private showSlide(index: number, options: { revealAllSteps?: boolean } = {}): void {
     const slides = this.visibleSlides;
     if (slides.length === 0) return;
 
-    this.currentVisibleIndex = Math.max(0, Math.min(slides.length - 1, index));
+    const prevIndex = this.currentVisibleIndex;
+    const nextIndex = Math.max(0, Math.min(slides.length - 1, index));
+    const prevEl = this.slideElements[prevIndex];
+
+    this.currentVisibleIndex = nextIndex;
     this.slideElements.forEach((el, idx) => {
-      el.classList.toggle("active", idx === this.currentVisibleIndex);
+      el.classList.toggle("active", idx === nextIndex);
     });
 
+    const activeEl = this.slideElements[nextIndex];
+    if (prevEl && prevEl !== activeEl) {
+      resetSlideAnimations(prevEl);
+    }
+    if (activeEl) {
+      this.currentStep = playSlideAnimations(activeEl, options);
+    } else {
+      this.currentStep = 0;
+    }
+
     const slide = slides[this.currentVisibleIndex];
+    this.collabClient?.updateState(slide?.id ?? null, "viewing");
     this.updateNotesDrawer(slide, this.currentVisibleIndex, slides.length);
     this.updateHudState();
     this.syncCommentsOverlay();
@@ -464,6 +532,31 @@ export class PlayerView {
       "",
       `${window.location.pathname}${search}#${this.currentVisibleIndex + 1}`,
     );
+  }
+
+  private stepForward(): void {
+    const activeEl = this.slideElements[this.currentVisibleIndex];
+    if (activeEl) {
+      const maxStep = getSlideStepCount(activeEl);
+      if (this.currentStep < maxStep) {
+        this.currentStep++;
+        applySlideStep(activeEl, this.currentStep);
+        return;
+      }
+    }
+    this.showSlide(this.currentVisibleIndex + 1);
+  }
+
+  private stepBackward(): void {
+    const activeEl = this.slideElements[this.currentVisibleIndex];
+    if (activeEl && this.currentStep > 0) {
+      this.currentStep--;
+      applySlideStep(activeEl, this.currentStep);
+      return;
+    }
+    if (this.currentVisibleIndex > 0) {
+      this.showSlide(this.currentVisibleIndex - 1, { revealAllSteps: true });
+    }
   }
 
   private buildNotesDrawer(): void {
@@ -521,6 +614,7 @@ export class PlayerView {
 
   private buildHud(): void {
     this.clearThemeUnsubs();
+    const isReviewer = this.deck?.accessRole === "reviewer";
     const hud = document.createElement("div");
     hud.className = "dm-ui-hud";
     hud.setAttribute("role", "toolbar");
@@ -537,12 +631,14 @@ export class PlayerView {
       <span class="dm-ui-hud-sep"></span>
       ${hudButton("notes", icon("notes"), "Speaker notes · N")}
       ${hudButton("comments", icon("comment"), "Comment · C", `<span class="dm-ui-hud-badge" data-hud="comment-count" hidden>0</span>`)}
-      ${hudButton("edit", icon("pencil"), "Edit · E")}
+      ${isReviewer ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
       <span class="dm-ui-hud-sep"></span>
       ${hudButton("share", icon("share"), "Share")}
       ${hudButton("export", icon("download"), "Export")}
       ${hudButton("fullscreen", icon("expand"), "Fullscreen · F")}
       <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-hud="theme"></button>
+      <span class="dm-ui-hud-sep" data-hud="collab-sep" style="display:none"></span>
+      <div class="dm-ui-avatar-stack" data-hud="avatars" style="display:none"></div>
       <div class="dm-ui-hud-progress" aria-hidden="true"><i data-hud="progress"></i></div>
     `;
 
@@ -555,10 +651,10 @@ export class PlayerView {
       this.opts.onNavigate("/");
     });
     hud.querySelector("[data-hud='prev']")?.addEventListener("click", () => {
-      this.showSlide(this.currentVisibleIndex - 1);
+      this.stepBackward();
     });
     hud.querySelector("[data-hud='next']")?.addEventListener("click", () => {
-      this.showSlide(this.currentVisibleIndex + 1);
+      this.stepForward();
     });
     hud.querySelector("[data-hud='grid']")?.addEventListener("click", () => {
       this.toggleGridOverview();
@@ -619,6 +715,42 @@ export class PlayerView {
     const pinned = this.pinMode || this.notesOpen || this.activePopover !== null || this.gridOpen;
     this.hudEl.classList.toggle("is-pinned", pinned);
     if (pinned) this.hudEl.classList.remove("is-idle");
+    this.renderHudAvatars();
+  }
+
+  private renderHudAvatars(): void {
+    if (!this.hudEl) return;
+    const sepEl = this.hudEl.querySelector("[data-hud='collab-sep']") as HTMLElement | null;
+    const stackEl = this.hudEl.querySelector("[data-hud='avatars']") as HTMLElement | null;
+    if (!sepEl || !stackEl) return;
+    const others = this.collabClient
+      ? this.presenceUsers.filter((u) => u.sessionId !== this.collabClient?.sessionId)
+      : [];
+    if (others.length === 0) {
+      sepEl.style.display = "none";
+      stackEl.style.display = "none";
+      stackEl.innerHTML = "";
+      return;
+    }
+    sepEl.style.display = "";
+    stackEl.style.display = "inline-flex";
+    const visible = others.slice(0, 4);
+    const extra = others.length - visible.length;
+    stackEl.innerHTML =
+      visible
+        .map((u) => {
+          const slideIdx = u.slideId
+            ? (this.deck?.slides.findIndex((s) => s.id === u.slideId) ?? -1) + 1
+            : 0;
+          const tip = `${u.name} (${u.role})${slideIdx > 0 ? ` · Slide ${slideIdx}` : ""}`;
+          return `<span class="dm-ui-avatar dm-ui-avatar--sm" style="background:${escapeHtml(
+            u.color,
+          )}" title="${escapeHtml(tip)}">${escapeHtml(getInitials(u.name || u.email || u.role))}</span>`;
+        })
+        .join("") +
+      (extra > 0
+        ? `<span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--more" title="${extra} more">+${extra}</span>`
+        : "");
   }
 
   private bumpHudActivity = (): void => {
@@ -723,6 +855,7 @@ export class PlayerView {
   private renderSharePopover(pop: HTMLElement): void {
     if (!this.deck) return;
     const m = this.deck.manifest;
+    const isAdmin = this.deck.accessRole === "admin" || !this.deck.accessRole;
     const buildShareUrl = (): string => {
       const origin = window.location.origin;
       const base = `${origin}/${encodeURIComponent(m.slug)}`;
@@ -736,8 +869,8 @@ export class PlayerView {
       <h3 class="dm-ui-popover-title">Share</h3>
       <div class="dm-ui-field">
         <label class="dm-ui-label" for="dm-ui-share-vis">Who can view</label>
-        <select class="dm-ui-select" id="dm-ui-share-vis" data-share="vis">
-          <option value="private" ${m.visibility === "private" ? "selected" : ""}>Private · signed-in only</option>
+        <select class="dm-ui-select" id="dm-ui-share-vis" data-share="vis" ${isAdmin ? "" : "disabled"}>
+          <option value="private" ${m.visibility === "private" ? "selected" : ""}>Private · signed-in or invited</option>
           <option value="unlisted" ${m.visibility === "unlisted" ? "selected" : ""}>Unlisted · anyone with the link</option>
           <option value="public" ${m.visibility === "public" ? "selected" : ""}>Public · anyone</option>
         </select>
@@ -750,14 +883,22 @@ export class PlayerView {
         </div>
       </div>
       ${
-        m.visibility === "unlisted"
+        isAdmin && m.visibility === "unlisted"
           ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--block" data-share="regen">Generate a new link</button>
              <p class="dm-ui-hint">A new link stops the current one from working.</p>`
           : `<p class="dm-ui-hint">${
-              m.visibility === "private"
-                ? "Only signed-in users can open this deck."
-                : "Anyone with the link can view the deck and pin review comments."
+              !isAdmin
+                ? "Only the deck admin can change who can view."
+                : m.visibility === "private"
+                  ? "Only signed-in admins and invited collaborators can open this deck."
+                  : "Anyone with the link can view the deck and pin review comments."
             }</p>`
+      }
+      ${
+        isAdmin
+          ? `<div class="dm-ui-popover-sep"></div>
+             <button type="button" class="dm-ui-btn dm-ui-btn--block" data-share="invite">${icon("plus", 15)}Invite people</button>`
+          : ""
       }
     `;
 
@@ -809,6 +950,153 @@ export class PlayerView {
           "error",
         );
       }
+    });
+
+    pop.querySelector("[data-share='invite']")?.addEventListener("click", () => {
+      this.closePopover();
+      void this.openInviteModal();
+    });
+  }
+
+  private startCollabClient(): void {
+    if (!this.deck || this.collabClient || this.destroyed) return;
+    this.collabClient = new DeckCollabClient(this.deck.manifest.slug, {
+      onConnectionChange: (connected) => {
+        this.collabConnected = connected;
+        this.editorStudio?.setCollabConnected(connected);
+      },
+      onPresence: (users) => {
+        this.presenceUsers = users;
+        this.renderHudAvatars();
+        this.editorStudio?.setPresenceUsers(users, this.collabClient?.sessionId ?? null);
+      },
+      onSlideUpdated: ({ slide, manifest }) => {
+        if (!this.deck) return;
+        const idx = this.deck.slides.findIndex((s) => s.id === slide.id);
+        if (idx >= 0) {
+          this.deck.slides[idx] = slide;
+        }
+        if (manifest) this.deck.manifest = manifest;
+        if (this.editMode && this.editorStudio) {
+          this.editorStudio.applyRemoteSlideUpdate(slide, manifest);
+        } else if (!this.opts.print) {
+          this.renderPlayerMode();
+        }
+      },
+      onSlideCreated: () => {
+        void this.reloadDeckFromRemote();
+      },
+      onSlideDeleted: () => {
+        void this.reloadDeckFromRemote();
+      },
+      onSlidesReordered: () => {
+        void this.reloadDeckFromRemote();
+      },
+      onDeckUpdated: ({ manifest, deckCss, themeCss }) => {
+        if (!this.deck) return;
+        this.deck.manifest = manifest;
+        if (deckCss !== undefined) this.deck.deckCss = deckCss;
+        if (themeCss !== undefined) this.deck.themeCss = themeCss;
+        document.title = `${manifest.title} · DeckMaster`;
+        applyDeckStylesToDocument(
+          this.deck.themeCss,
+          this.deck.manifest.tokens,
+          this.deck.deckCss,
+        );
+        if (this.editMode && this.editorStudio) {
+          this.editorStudio.applyRemoteDeckState(this.deck);
+        } else if (!this.opts.print) {
+          this.renderPlayerMode();
+        }
+      },
+      onCommentAdded: ({ comment }) => {
+        if (!this.deck) return;
+        if (!this.deck.comments.some((c) => c.id === comment.id)) {
+          this.deck.comments.push(comment);
+        }
+        this.editorStudio?.refreshComments(this.deck.comments);
+        this.syncCommentsOverlay();
+        this.updateHudState();
+      },
+      onCommentUpdated: ({ comment }) => {
+        if (!this.deck) return;
+        const exists = this.deck.comments.some((c) => c.id === comment.id);
+        this.deck.comments = exists
+          ? this.deck.comments.map((c) => (c.id === comment.id ? comment : c))
+          : [...this.deck.comments, comment];
+        this.editorStudio?.refreshComments(this.deck.comments);
+        this.syncCommentsOverlay();
+        this.updateHudState();
+      },
+      onCommentDeleted: ({ id }) => {
+        if (!this.deck) return;
+        this.deck.comments = this.deck.comments.filter((c) => c.id !== id);
+        this.editorStudio?.refreshComments(this.deck.comments);
+        this.syncCommentsOverlay();
+        this.updateHudState();
+      },
+      onSyncImported: () => {
+        void this.reloadDeckFromRemote().then((fresh) => {
+          if (fresh) {
+            this.opts.onNotify("Presentation updated live", "info");
+          }
+        });
+      },
+      onCollaboratorRevoked: ({ collaboratorId }) => {
+        if (this.deck?.currentActor?.actorId === collaboratorId) {
+          this.opts.onNotify("Your collaborator access to this deck was revoked.", "error");
+          this.opts.onNavigate("/");
+        }
+      },
+    });
+    this.collabClient.start();
+    const initialSlide = this.visibleSlides[this.currentVisibleIndex];
+    this.collabClient.updateState(
+      initialSlide?.id ?? null,
+      this.editMode ? "editing" : "viewing",
+    );
+  }
+
+  private async reloadDeckFromRemote(): Promise<FullDeckPayload | null> {
+    if (!this.deck || this.destroyed) return null;
+    try {
+      const fresh = await getDeck(this.opts.slug, this.opts.token);
+      if (this.destroyed) return null;
+      this.deck = fresh;
+      document.title = `${fresh.manifest.title} · DeckMaster`;
+      applyDeckStylesToDocument(fresh.themeCss, fresh.manifest.tokens, fresh.deckCss);
+      if (this.editMode && this.editorStudio) {
+        this.editorStudio.applyRemoteDeckState(fresh);
+      } else if (!this.opts.print) {
+        this.renderPlayerMode();
+      }
+      return fresh;
+    } catch {
+      return null;
+    }
+  }
+
+  private async openInviteModal(): Promise<void> {
+    if (!this.deck) return;
+    if (this.deck.accessRole !== "admin") {
+      const auth = await this.opts.getAuthStatus();
+      if (!auth.authenticated && auth.authConfigured && !auth.allowInsecureDev) {
+        const ok = await this.opts.onRequireAuth();
+        if (!ok) return;
+        await this.reloadDeckFromRemote();
+      }
+    }
+    if (!this.deck || this.deck.accessRole !== "admin") {
+      this.opts.onNotify("Admin access required to manage collaborators.", "info");
+      return;
+    }
+    this.closeInviteModalFn?.();
+    this.closeInviteModalFn = openCollaboratorsModal({
+      slug: this.deck.manifest.slug,
+      deckTitle: this.deck.manifest.title,
+      slides: this.deck.manifest.slides,
+      presenceUsers: this.presenceUsers,
+      onNotify: this.opts.onNotify,
     });
   }
 
@@ -917,7 +1205,7 @@ export class PlayerView {
           slides.length,
           this.deck!.manifest,
           this.effectiveToken(),
-          { active: true },
+          { active: true, namespaceSvgIds: true },
         ),
       );
       box.appendChild(miniStage);
@@ -1010,10 +1298,22 @@ export class PlayerView {
 
   private async enterEditMode(): Promise<void> {
     if (!this.deck || this.editMode) return;
-    const auth = await this.opts.getAuthStatus();
-    if (!auth.authenticated && auth.authConfigured && !auth.allowInsecureDev) {
-      const loggedIn = await this.opts.onRequireAuth();
-      if (!loggedIn) return;
+    const role = this.deck.accessRole;
+    if (role === "reviewer") {
+      this.opts.onNotify(
+        "Reviewer access: view slides and pin comments. Ask an admin for Editor access to edit.",
+        "info",
+      );
+      return;
+    }
+    if (role !== "admin" && role !== "editor") {
+      const auth = await this.opts.getAuthStatus();
+      if (!auth.authenticated && auth.authConfigured && !auth.allowInsecureDev) {
+        const loggedIn = await this.opts.onRequireAuth();
+        if (!loggedIn) return;
+        await this.reloadDeckFromRemote();
+        if (!this.deck) return;
+      }
     }
 
     this.closeModal();
@@ -1028,6 +1328,7 @@ export class PlayerView {
           this.deck.slides.findIndex((s) => s.id === currentVisible.id),
         )
       : 0;
+    this.collabClient?.updateState(currentVisible?.id ?? null, "editing");
 
     if (this.hudEl) this.hudEl.style.display = "none";
     if (this.notesEl) this.notesEl.style.display = "none";
@@ -1041,6 +1342,16 @@ export class PlayerView {
       initialSlideIndex: fullIndex,
       commentsOverlay: this.commentsOverlay,
       pinMode: this.pinMode,
+      isAdmin: this.deck.accessRole === "admin",
+      presenceUsers: this.presenceUsers,
+      collabSessionId: this.collabClient?.sessionId ?? null,
+      collabConnected: this.collabConnected,
+      onActiveSlideChange: (slideId) => {
+        this.collabClient?.updateState(slideId, "editing");
+      },
+      onOpenInvite: () => {
+        void this.openInviteModal();
+      },
       onPinModeToggle: () => this.togglePinMode(),
       onExitEdit: () => {
         void this.exitEditMode();
@@ -1051,6 +1362,7 @@ export class PlayerView {
         const slide = updatedDeck.slides[idx];
         const visIdx = this.visibleSlides.findIndex((s) => s.id === slide?.id);
         if (visIdx >= 0) this.currentVisibleIndex = visIdx;
+        this.collabClient?.updateState(slide?.id ?? null, "editing");
       },
       onExportPptx: () => this.handleExportPptx(),
       onExportPdf: () => this.handleExportPdf(),
@@ -1224,10 +1536,10 @@ export class PlayerView {
 
     if (["ArrowRight", "PageDown", " "].includes(e.key) || (e.key === "Enter" && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement))) {
       e.preventDefault();
-      this.showSlide(this.currentVisibleIndex + 1);
+      this.stepForward();
     } else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) {
       e.preventDefault();
-      this.showSlide(this.currentVisibleIndex - 1);
+      this.stepBackward();
     } else if (e.key === "Home") {
       e.preventDefault();
       this.showSlide(0);

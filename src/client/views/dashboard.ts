@@ -12,12 +12,13 @@ import {
   listDecks,
   listThemes,
   logout,
+  namespaceSvgIds,
   resolveSlideAssetUrls,
   scopeCss,
 } from "../api.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import { brandMark, icon, type IconName } from "../ui/icons.js";
-import { toggleMenu } from "../ui/menu.js";
+import { toggleMenu, type MenuItem } from "../ui/menu.js";
 import { enhanceModal } from "../ui/modal.js";
 
 export interface DashboardViewOptions {
@@ -404,16 +405,19 @@ export class DashboardView {
       stage.className = "dm-ui-card-preview-stage";
       const slide = document.createElement("section");
       slide.className = "dm-slide slide active";
-      slide.innerHTML = resolveSlideAssetUrls(
-        deck.firstSlideHtml,
-        deck.slug,
-        deck.shareToken,
+      slide.innerHTML = namespaceSvgIds(
+        resolveSlideAssetUrls(
+          deck.firstSlideHtml,
+          deck.slug,
+          deck.shareToken,
+        ),
+        `dm-card-${idx}`,
       );
 
       if (deck.brand?.name || deck.brand?.sublabel || deck.brand?.logoSvg) {
         const brand = document.createElement("div");
         brand.className = "dm-brand";
-        if (deck.brand.logoSvg) brand.innerHTML = deck.brand.logoSvg;
+        if (deck.brand.logoSvg) brand.innerHTML = namespaceSvgIds(deck.brand.logoSvg, `dm-card-brand-${idx}`);
         if (deck.brand.name) brand.appendChild(document.createTextNode(deck.brand.name));
         if (deck.brand.sublabel) {
           const div = document.createElement("span");
@@ -448,6 +452,13 @@ export class DashboardView {
     play.innerHTML = `${icon("play", 13)}Present`;
     preview.appendChild(play);
 
+    // Signed-in admins get every action. Invited collaborators see their role;
+    // reviewers cannot edit, and only admins may duplicate or delete.
+    const role = deck.accessRole;
+    const canEdit = role !== "reviewer";
+    const canManage = !role || role === "admin";
+    const roleLabel = role === "editor" ? "Editor access" : role === "reviewer" ? "Reviewer access" : "";
+
     const body = document.createElement("div");
     body.className = "dm-ui-card-body";
     body.innerHTML = `
@@ -456,34 +467,53 @@ export class DashboardView {
         ${deck.subtitle ? `<p class="dm-ui-card-subtitle">${escapeHtml(deck.subtitle)}</p>` : ""}
         <p class="dm-ui-card-meta">
           <span class="dm-ui-vis dm-ui-vis--${escapeHtml(deck.visibility)}"><i></i>${escapeHtml(VISIBILITY_LABELS[deck.visibility] ?? deck.visibility)}</span>
+          ${roleLabel ? `<span class="dm-ui-role">${roleLabel}</span>` : ""}
           <span>${plural(deck.slideCount, "slide")}</span>
           ${deck.openCommentCount > 0 ? `<span class="is-open">${plural(deck.openCommentCount, "comment")}</span>` : ""}
           <span>${escapeHtml(formatRelativeTime(deck.updatedAt))}</span>
         </p>
       </div>
       <div class="dm-ui-card-actions">
-        <a class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Edit ${escapeHtml(deck.title)}" data-tip="Edit" data-edit>${icon("pencil")}</a>
+        ${
+          canEdit
+            ? `<a class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Edit ${escapeHtml(deck.title)}" data-tip="Edit" data-edit>${icon("pencil")}</a>`
+            : ""
+        }
         <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="More actions for ${escapeHtml(deck.title)}" data-more>${icon("dots")}</button>
       </div>
     `;
 
     this.bindLink(body.querySelector("[data-open]") as HTMLAnchorElement, this.deckRoute(deck));
-    this.bindLink(body.querySelector("[data-edit]") as HTMLAnchorElement, this.deckRoute(deck, "edit"));
+    const editLink = body.querySelector<HTMLAnchorElement>("[data-edit]");
+    if (editLink) this.bindLink(editLink, this.deckRoute(deck, "edit"));
 
     const moreBtn = body.querySelector("[data-more]") as HTMLButtonElement;
     moreBtn.addEventListener("click", () => {
-      toggleMenu(
-        moreBtn,
-        [
-          { label: "Present", icon: "play", onSelect: () => this.opts.onNavigate(this.deckRoute(deck)) },
-          { label: "Edit", icon: "pencil", onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "edit")) },
-          { label: "All slides", icon: "stack", onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "all")) },
-          { separator: true },
-          { label: "Copy link", icon: "link", onSelect: () => void this.copyDeckLink(deck) },
+      const items: MenuItem[] = [
+        { label: "Present", icon: "play", onSelect: () => this.opts.onNavigate(this.deckRoute(deck)) },
+      ];
+      if (canEdit) {
+        items.push({
+          label: "Edit",
+          icon: "pencil",
+          onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "edit")),
+        });
+      }
+      items.push(
+        { label: "All slides", icon: "stack", onSelect: () => this.opts.onNavigate(this.deckRoute(deck, "all")) },
+        { separator: true },
+        { label: "Copy link", icon: "link", onSelect: () => void this.copyDeckLink(deck) },
+      );
+      if (canManage) {
+        items.push(
           { label: "Duplicate…", icon: "copy", onSelect: () => void this.startDuplicate(deck) },
           { separator: true },
           { label: "Delete…", icon: "trash", danger: true, onSelect: () => void this.startDelete(deck) },
-        ],
+        );
+      }
+      toggleMenu(
+        moreBtn,
+        items,
         { align: "end" },
       );
     });

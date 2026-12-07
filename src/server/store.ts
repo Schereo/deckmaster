@@ -4,6 +4,10 @@ import path from "node:path";
 import { z } from "zod";
 import {
   AssetFilenameSchema,
+  type CollaboratorRecord,
+  CollaboratorRecordSchema,
+  type CollaboratorRole,
+  CollaboratorRoleSchema,
   type DeckBrand,
   type DeckManifest,
   DeckManifestSchema,
@@ -13,6 +17,10 @@ import {
   type FullDeckPayload,
   type InlineComment,
   InlineCommentSchema,
+  type InviteLocale,
+  InviteLocaleSchema,
+  type PublicCollaborator,
+  PublicCollaboratorSchema,
   type SlideEntry,
   SlideEntrySchema,
   SlideFilenameSchema,
@@ -35,6 +43,74 @@ export class StoreError extends Error {
     this.name = "StoreError";
     this.statusCode = statusCode;
   }
+}
+
+export class SlideConflictError extends StoreError {
+  readonly serverSlide: SlideWithHtml;
+
+  constructor(serverSlide: SlideWithHtml) {
+    super(409, `Slide "${serverSlide.id}" was updated by another collaborator`);
+    this.name = "SlideConflictError";
+    this.serverSlide = serverSlide;
+  }
+}
+
+export function computeSlideRevision(
+  entry: Pick<SlideEntry, "title" | "section" | "notes" | "demoUrl" | "demoLabel" | "hidden">,
+  html: string,
+): string {
+  const payload = JSON.stringify({
+    title: entry.title,
+    section: entry.section ?? "",
+    notes: entry.notes ?? "",
+    demoUrl: entry.demoUrl ?? "",
+    demoLabel: entry.demoLabel ?? "",
+    hidden: Boolean(entry.hidden),
+    html,
+  });
+  return crypto.createHash("sha256").update(payload, "utf8").digest("hex").slice(0, 12);
+}
+
+const COLLAB_COLORS = [
+  "#c026d3",
+  "#059669",
+  "#d97706",
+  "#7c3aed",
+  "#db2777",
+  "#0891b2",
+  "#ea580c",
+  "#4f46e5",
+];
+
+function hashInviteToken(token: string): string {
+  return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function toPublicCollaborator(rec: CollaboratorRecord): PublicCollaborator {
+  return PublicCollaboratorSchema.parse({
+    id: rec.id,
+    email: rec.email,
+    name: rec.name,
+    role: rec.role,
+    color: rec.color,
+    invitedBy: rec.invitedBy,
+    locale: rec.locale,
+    message: rec.message,
+    createdAt: rec.createdAt,
+    expiresAt: rec.expiresAt,
+    acceptedAt: rec.acceptedAt,
+    lastSeenAt: rec.lastSeenAt,
+    revokedAt: rec.revokedAt,
+  });
+}
+
+function defaultNameFromEmail(email: string): string {
+  const local = email.split("@")[0] || "Collaborator";
+  return local
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim()
+    .slice(0, 60) || "Collaborator";
 }
 
 export interface CreateDeckInput {
@@ -87,6 +163,17 @@ export interface UpsertSlidePatch {
   demoUrl?: string;
   demoLabel?: string;
   hidden?: boolean;
+  baseRevision?: string;
+}
+
+export interface CreateCollaboratorInviteInput {
+  email: string;
+  name?: string;
+  role?: CollaboratorRole;
+  invitedBy?: string;
+  locale?: InviteLocale;
+  message?: string;
+  expiresInDays?: number;
 }
 
 export interface AddCommentInput {
@@ -389,6 +476,25 @@ export class DeckStore {
     }
   }
 
+  private async readCollaboratorsUnsafe(slug: string): Promise<CollaboratorRecord[]> {
+    const collabPath = safeResolve(this.decksDir, slug, "collaborators.json");
+    try {
+      const raw = await fs.readFile(collabPath, "utf8");
+      const parsed = JSON.parse(raw);
+      return parseOrThrow(CollaboratorRecordSchema.array(), parsed, "collaborators");
+    } catch (err) {
+      if (isEnoent(err)) return [];
+      throw err;
+    }
+  }
+
+  private async writeCollaboratorsUnsafe(slug: string, records: CollaboratorRecord[]): Promise<void> {
+    await writeAtomicFile(
+      safeResolve(this.decksDir, slug, "collaborators.json"),
+      JSON.stringify(records, null, 2) + "\n",
+    );
+  }
+
   private async readDeckCssUnsafe(slug: string): Promise<string> {
     const cssPath = safeResolve(this.decksDir, slug, "theme.css");
     try {
@@ -485,10 +591,14 @@ export class DeckStore {
       this.readDeckCssUnsafe(manifest.slug),
       this.readCommentsUnsafe(manifest.slug),
       Promise.all(
-        manifest.slides.map(async (slide): Promise<SlideWithHtml> => ({
-          ...slide,
-          html: await this.readSlideHtmlUnsafe(manifest.slug, slide.file),
-        })),
+        manifest.slides.map(async (slide): Promise<SlideWithHtml> => {
+          const html = await this.readSlideHtmlUnsafe(manifest.slug, slide.file);
+          return {
+            ...slide,
+            html,
+            revision: computeSlideRevision(slide, html),
+          };
+        }),
       ),
     ]);
 
@@ -715,7 +825,7 @@ export class DeckStore {
     if (!entry) return null;
 
     const html = await this.readSlideHtmlUnsafe(validSlug, entry.file);
-    return { ...entry, html };
+    return { ...entry, html, revision: computeSlideRevision(entry, html) };
   }
 
   async createSlide(slug: string, input: CreateSlideInput): Promise<SlideWithHtml | null> {
@@ -807,7 +917,7 @@ export class DeckStore {
         JSON.stringify(nextManifest, null, 2) + "\n",
       );
 
-      return { ...entry, html };
+      return { ...entry, html, revision: computeSlideRevision(entry, html) };
     });
   }
 
@@ -871,10 +981,20 @@ export class DeckStore {
           safeResolve(this.decksDir, validSlug, "deck.json"),
           JSON.stringify(nextManifest, null, 2) + "\n",
         );
-        return { ...entry, html };
+        return { ...entry, html, revision: computeSlideRevision(entry, html) };
       }
 
       const existing = manifest.slides[idx];
+      const existingHtml = await this.readSlideHtmlUnsafe(validSlug, existing.file);
+      const currentRevision = computeSlideRevision(existing, existingHtml);
+      if (patch.baseRevision && patch.baseRevision !== currentRevision) {
+        throw new SlideConflictError({
+          ...existing,
+          html: existingHtml,
+          revision: currentRevision,
+        });
+      }
+
       const nextEntry = parseOrThrow(
         SlideEntrySchema,
         {
@@ -894,7 +1014,7 @@ export class DeckStore {
         html = patch.html;
         await writeAtomicFile(safeResolve(slidesDir, nextEntry.file), html);
       } else {
-        html = await this.readSlideHtmlUnsafe(validSlug, nextEntry.file);
+        html = existingHtml;
       }
 
       const nextSlides = [...manifest.slides];
@@ -915,7 +1035,7 @@ export class DeckStore {
         JSON.stringify(nextManifest, null, 2) + "\n",
       );
 
-      return { ...nextEntry, html };
+      return { ...nextEntry, html, revision: computeSlideRevision(nextEntry, html) };
     });
   }
 
@@ -1321,6 +1441,236 @@ export class DeckStore {
         throw new StoreError(500, "Failed to load imported deck");
       }
       return full;
+    });
+  }
+
+  // ---------- Collaborators & Invites (never exported in SyncBundle) ----------
+
+  async listCollaborators(slug: string): Promise<PublicCollaborator[] | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const manifest = await this.getDeckManifest(validSlug);
+    if (!manifest) return null;
+    const records = await this.readCollaboratorsUnsafe(validSlug);
+    return records
+      .filter((rec) => !rec.revokedAt)
+      .map(toPublicCollaborator);
+  }
+
+  async createCollaboratorInvite(
+    slug: string,
+    input: CreateCollaboratorInviteInput,
+  ): Promise<{ collaborator: PublicCollaborator; inviteToken: string } | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const email = parseOrThrow(z.string().trim().email().max(240), input.email, "email").toLowerCase();
+    const role = parseOrThrow(CollaboratorRoleSchema, input.role ?? "editor", "role");
+    const locale = parseOrThrow(InviteLocaleSchema, input.locale ?? "en", "locale");
+    const message = parseOrThrow(z.string().max(1000), (input.message ?? "").trim(), "message");
+    const invitedBy = parseOrThrow(z.string().trim().min(1).max(120), input.invitedBy || "Tim", "invitedBy");
+    const expiresInDays = Math.max(1, Math.min(90, Math.round(input.expiresInDays ?? 14)));
+
+    return this.withDeckLock(validSlug, async () => {
+      const manifest = await this.getDeckManifest(validSlug);
+      if (!manifest) return null;
+
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const inviteToken = `dm_inv_${crypto.randomBytes(24).toString("base64url")}`;
+      const tokenHash = hashInviteToken(inviteToken);
+      const now = new Date();
+      const createdAt = now.toISOString();
+      const expiresAt = new Date(now.getTime() + expiresInDays * 86_400_000).toISOString();
+
+      const existingIdx = records.findIndex((r) => r.email.toLowerCase() === email && !r.revokedAt);
+      const displayName = (input.name ?? "").trim() || (existingIdx >= 0 ? records[existingIdx].name : "") || defaultNameFromEmail(email);
+
+      let nextRecord: CollaboratorRecord;
+      if (existingIdx >= 0) {
+        nextRecord = parseOrThrow(
+          CollaboratorRecordSchema,
+          {
+            ...records[existingIdx],
+            name: displayName,
+            role,
+            locale,
+            message,
+            invitedBy,
+            tokenHash,
+            expiresAt,
+          },
+          "collaborator",
+        );
+        records[existingIdx] = nextRecord;
+      } else {
+        const color = COLLAB_COLORS[records.length % COLLAB_COLORS.length];
+        nextRecord = parseOrThrow(
+          CollaboratorRecordSchema,
+          {
+            id: `col_${crypto.randomBytes(6).toString("hex")}`,
+            email,
+            name: displayName,
+            role,
+            color,
+            tokenHash,
+            invitedBy,
+            locale,
+            message,
+            createdAt,
+            expiresAt,
+          },
+          "collaborator",
+        );
+        records.push(nextRecord);
+      }
+
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return {
+        collaborator: toPublicCollaborator(nextRecord),
+        inviteToken,
+      };
+    });
+  }
+
+  async resendCollaboratorInvite(
+    slug: string,
+    collabId: string,
+    patch?: { locale?: InviteLocale; message?: string; expiresInDays?: number },
+  ): Promise<{ collaborator: PublicCollaborator; inviteToken: string } | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+
+    return this.withDeckLock(validSlug, async () => {
+      const manifest = await this.getDeckManifest(validSlug);
+      if (!manifest) return null;
+
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1) return null;
+
+      const inviteToken = `dm_inv_${crypto.randomBytes(24).toString("base64url")}`;
+      const expiresInDays = Math.max(1, Math.min(90, Math.round(patch?.expiresInDays ?? 14)));
+      const nextRecord = parseOrThrow(
+        CollaboratorRecordSchema,
+        {
+          ...records[idx],
+          ...(patch?.locale ? { locale: patch.locale } : {}),
+          ...(patch?.message !== undefined ? { message: patch.message.trim() } : {}),
+          tokenHash: hashInviteToken(inviteToken),
+          expiresAt: new Date(Date.now() + expiresInDays * 86_400_000).toISOString(),
+        },
+        "collaborator",
+      );
+      records[idx] = nextRecord;
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return {
+        collaborator: toPublicCollaborator(nextRecord),
+        inviteToken,
+      };
+    });
+  }
+
+  async findCollaboratorByToken(slug: string, token: string): Promise<PublicCollaborator | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    if (!token || !token.trim()) return null;
+
+    const manifest = await this.getDeckManifest(validSlug);
+    if (!manifest) return null;
+
+    const candidateHash = Buffer.from(hashInviteToken(token.trim()), "hex");
+    const records = await this.readCollaboratorsUnsafe(validSlug);
+    const now = Date.now();
+
+    for (const rec of records) {
+      if (rec.revokedAt) continue;
+      if (Date.parse(rec.expiresAt) <= now) continue;
+      const storedHash = Buffer.from(rec.tokenHash, "hex");
+      if (storedHash.length === candidateHash.length && crypto.timingSafeEqual(storedHash, candidateHash)) {
+        return toPublicCollaborator(rec);
+      }
+    }
+    return null;
+  }
+
+  async findCollaboratorById(slug: string, collabId: string): Promise<PublicCollaborator | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    if (!collabId) return null;
+
+    const records = await this.readCollaboratorsUnsafe(validSlug);
+    const rec = records.find((r) => r.id === collabId && !r.revokedAt);
+    if (!rec) return null;
+    if (Date.parse(rec.expiresAt) <= Date.now()) return null;
+    return toPublicCollaborator(rec);
+  }
+
+  async markCollaboratorAccepted(
+    slug: string,
+    collabId: string,
+    name?: string,
+  ): Promise<PublicCollaborator | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const trimmedName = name !== undefined ? name.trim().slice(0, 120) : undefined;
+
+    return this.withDeckLock(validSlug, async () => {
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1) return null;
+      const now = new Date().toISOString();
+      const updated = parseOrThrow(
+        CollaboratorRecordSchema,
+        {
+          ...records[idx],
+          ...(trimmedName ? { name: trimmedName } : {}),
+          acceptedAt: records[idx].acceptedAt ?? now,
+          lastSeenAt: now,
+        },
+        "collaborator",
+      );
+      records[idx] = updated;
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return toPublicCollaborator(updated);
+    });
+  }
+
+  async updateCollaboratorRole(
+    slug: string,
+    collabId: string,
+    role: CollaboratorRole,
+  ): Promise<PublicCollaborator | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    const validRole = parseOrThrow(CollaboratorRoleSchema, role, "role");
+
+    return this.withDeckLock(validSlug, async () => {
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1) return null;
+      const updated = parseOrThrow(
+        CollaboratorRecordSchema,
+        {
+          ...records[idx],
+          role: validRole,
+        },
+        "collaborator",
+      );
+      records[idx] = updated;
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return toPublicCollaborator(updated);
+    });
+  }
+
+  async revokeCollaborator(slug: string, collabId: string): Promise<boolean> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+
+    return this.withDeckLock(validSlug, async () => {
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1) return false;
+      records[idx] = parseOrThrow(
+        CollaboratorRecordSchema,
+        {
+          ...records[idx],
+          revokedAt: new Date().toISOString(),
+        },
+        "collaborator",
+      );
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return true;
     });
   }
 }

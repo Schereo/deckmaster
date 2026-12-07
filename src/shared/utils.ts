@@ -195,6 +195,100 @@ body.stacked .frame > .slide {
   display: none; z-index: 40;
 }
 .notes.show { display: block; }
+body.deck .slide[data-transition="zoom"] { transform: scale(0.95); }
+body.deck .slide[data-transition="zoom"].active { transform: none; }
+body.deck .slide[data-transition="blur"] { filter: blur(10px); transform: scale(1.015); }
+body.deck .slide[data-transition="blur"].active { filter: blur(0); transform: none; }
+body.deck .slide[data-transition="slide"] { transform: translateX(48px); }
+body.deck .slide[data-transition="slide"].active { transform: none; }
+body.deck .slide[data-transition="none"],
+body.deck .slide[data-transition="none"].active { transform: none !important; transition: none !important; }
+@keyframes dmAnimFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dmAnimFadeUp { from { opacity: 0; transform: translate3d(0, 32px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes dmAnimFadeDown { from { opacity: 0; transform: translate3d(0, -32px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes dmAnimFadeLeft { from { opacity: 0; transform: translate3d(42px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes dmAnimFadeRight { from { opacity: 0; transform: translate3d(-42px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes dmAnimScaleIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+@keyframes dmAnimBlurIn { from { opacity: 0; filter: blur(14px); transform: scale(0.98); } to { opacity: 1; filter: blur(0); transform: scale(1); } }
+@keyframes dmAnimClipReveal { from { opacity: 0.2; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes dmAnimClipUp { from { opacity: 0.2; clip-path: inset(100% 0 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes dmAnimFlipIn { from { opacity: 0; transform: perspective(1000px) rotateX(16deg) translateY(20px); } to { opacity: 1; transform: perspective(1000px) rotateX(0) translateY(0); } }
+@keyframes dmAnimPop { 0% { opacity: 0; transform: scale(0.84); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes dmAnimDraw { from { stroke-dashoffset: var(--dm-path-len, 1000); } to { stroke-dashoffset: 0; } }
+@keyframes dmMotionFloat { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -10px, 0); } }
+@keyframes dmMotionFloatSlow { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -6px, 0); } }
+@keyframes dmMotionTiltFloat { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); } 50% { transform: translate3d(0, -8px, 0) rotate(-0.7deg); } }
+@keyframes dmMotionPulseGlow { 0%, 100% { opacity: 0.78; transform: scale(1); } 50% { opacity: 1; transform: scale(1.045); } }
+@keyframes dmMotionBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes dmMotionShimmer { 0%, 60% { transform: translateX(-140%) skewX(-18deg); opacity: 0; } 72% { opacity: 0.55; } 100% { transform: translateX(260%) skewX(-18deg); opacity: 0; } }
+@keyframes dmMotionFlow { from { stroke-dashoffset: 44; } to { stroke-dashoffset: 0; } }
+@keyframes dmMotionOrbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+body.deck .slide:not(.dm-anim-play) [data-anim]:not([data-anim="draw"]) { opacity: 0; }
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] path,
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] line,
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] circle,
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] rect,
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] polyline,
+body.deck .slide:not(.dm-anim-play) [data-anim="draw"] polygon,
+body.deck .slide:not(.dm-anim-play) path[data-anim="draw"],
+body.deck .slide:not(.dm-anim-play) line[data-anim="draw"],
+body.deck .slide:not(.dm-anim-play) circle[data-anim="draw"],
+body.deck .slide:not(.dm-anim-play) rect[data-anim="draw"],
+body.deck .slide:not(.dm-anim-play) polyline[data-anim="draw"],
+body.deck .slide:not(.dm-anim-play) polygon[data-anim="draw"] {
+  stroke-dasharray: var(--dm-path-len, 1000);
+  stroke-dashoffset: var(--dm-path-len, 1000);
+}
+body.deck .slide [data-step]:not(.dm-step-visible) { opacity: 0 !important; pointer-events: none; animation: none !important; }
+body.deck .slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
+  animation: dmAnimFadeUp 520ms var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) 0ms both;
+}
+body.deck .slide.active.dm-anim-play [data-anim="fade"] { animation: dmAnimFade var(--dm-anim-duration, 620ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="fade-up"] { animation: dmAnimFadeUp var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="fade-down"] { animation: dmAnimFadeDown var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="fade-left"] { animation: dmAnimFadeLeft var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="fade-right"] { animation: dmAnimFadeRight var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="scale-in"] { animation: dmAnimScaleIn var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="blur-in"] { animation: dmAnimBlurIn var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="clip-reveal"] { animation: dmAnimClipReveal var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="clip-up"] { animation: dmAnimClipUp var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="flip-in"] { animation: dmAnimFlipIn var(--dm-anim-duration, 740ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="pop"] { animation: dmAnimPop var(--dm-anim-duration, 560ms) var(--dm-anim-ease, cubic-bezier(0.22, 1.32, 0.36, 1)) var(--dm-anim-delay, 0ms) both; }
+body.deck .slide.active.dm-anim-play [data-anim="draw"] path,
+body.deck .slide.active.dm-anim-play [data-anim="draw"] line,
+body.deck .slide.active.dm-anim-play [data-anim="draw"] circle,
+body.deck .slide.active.dm-anim-play [data-anim="draw"] rect,
+body.deck .slide.active.dm-anim-play [data-anim="draw"] polyline,
+body.deck .slide.active.dm-anim-play [data-anim="draw"] polygon,
+body.deck .slide.active.dm-anim-play path[data-anim="draw"],
+body.deck .slide.active.dm-anim-play line[data-anim="draw"],
+body.deck .slide.active.dm-anim-play circle[data-anim="draw"],
+body.deck .slide.active.dm-anim-play rect[data-anim="draw"],
+body.deck .slide.active.dm-anim-play polyline[data-anim="draw"],
+body.deck .slide.active.dm-anim-play polygon[data-anim="draw"] {
+  stroke-dasharray: var(--dm-path-len, 1000);
+  animation: dmAnimDraw var(--dm-anim-duration, 1200ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 120ms) both;
+}
+body.deck .slide.active [data-motion="float"] { animation: dmMotionFloat 6s ease-in-out infinite; }
+body.deck .slide.active [data-motion="float-slow"] { animation: dmMotionFloatSlow 9s ease-in-out infinite; }
+body.deck .slide.active [data-motion="tilt-float"] { animation: dmMotionTiltFloat 7s ease-in-out infinite; }
+body.deck .slide.active [data-motion="pulse-glow"] { animation: dmMotionPulseGlow 4.8s ease-in-out infinite; }
+body.deck .slide.active [data-motion="breathe"] { animation: dmMotionBreathe 5.5s ease-in-out infinite; }
+body.deck .slide.active [data-motion="orbit"] { animation: dmMotionOrbit 24s linear infinite; transform-box: fill-box; transform-origin: center; }
+body.deck .slide.active [data-motion="flow"] { stroke-dasharray: 12 10; animation: dmMotionFlow 1.5s linear infinite; }
+body.deck .slide.active [data-motion="shimmer"] { position: relative; overflow: hidden; }
+body.deck .slide.active [data-motion="shimmer"]::after {
+  content: ""; position: absolute; inset: -15% auto -15% 0; width: 38%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent);
+  animation: dmMotionShimmer 6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.deck .slide [data-anim], body.deck .slide [data-step], body.deck .slide [data-motion],
+  body.deck .slide [data-motion="shimmer"]::after, body.deck .slide [data-anim="draw"] * {
+    opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
+    animation: none !important; transition: none !important; stroke-dashoffset: 0 !important; pointer-events: auto !important;
+  }
+}
 @media print {
   @page { size: 1920px 1080px; margin: 0; }
   html, body, body.stacked { background: var(--dm-bg) !important; padding: 0 !important; gap: 0 !important; display: block !important; }
@@ -204,6 +298,10 @@ body.stacked .frame > .slide {
     box-shadow: none !important; page-break-after: always; break-after: page;
   }
   body.stacked .frame > .slide { transform: none !important; }
+  .slide [data-anim], .slide [data-step], .slide [data-motion], .slide [data-anim="draw"] * {
+    opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
+    animation: none !important; transition: none !important; stroke-dashoffset: 0 !important;
+  }
 }
 `;
 
@@ -351,6 +449,122 @@ ${slidesHtml}
     return;
   }
 
+  const easeMap = {
+    spring: "cubic-bezier(0.22, 1.32, 0.36, 1)",
+    smooth: "cubic-bezier(0.16, 1, 0.3, 1)",
+    snap: "cubic-bezier(0.2, 0.9, 0.25, 1)",
+    expo: "cubic-bezier(0.16, 1, 0.3, 1)",
+  };
+  const parseMs = (raw, fallback) => {
+    if (!raw) return fallback;
+    const t = String(raw).trim().toLowerCase();
+    if (!t) return fallback;
+    const v = t.endsWith("ms") ? parseFloat(t.slice(0, -2)) : t.endsWith("s") ? parseFloat(t.slice(0, -1)) * 1000 : parseFloat(t);
+    return Number.isFinite(v) && v >= 0 ? Math.round(v) : fallback;
+  };
+  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const activeRafs = new WeakMap();
+  const clearSlideRafs = (slide) => {
+    const s = activeRafs.get(slide);
+    if (s) { s.forEach((id) => cancelAnimationFrame(id)); s.clear(); }
+  };
+  const prepareSlide = (slide) => {
+    slide.querySelectorAll("[data-stagger]").forEach((c) => {
+      const step = parseMs(c.getAttribute("data-stagger"), 90);
+      const base = parseMs(c.getAttribute("data-delay"), 0);
+      const childAnim = c.getAttribute("data-anim-children") || "fade-up";
+      let i = 0;
+      Array.from(c.children).forEach((ch) => {
+        if (!(ch instanceof HTMLElement) || ch.matches(".dm-brand,.dm-secchip,.dm-pageno,.dm-live")) return;
+        if (!ch.hasAttribute("data-anim")) ch.setAttribute("data-anim", childAnim);
+        if (!ch.hasAttribute("data-delay") && !ch.style.getPropertyValue("--dm-anim-delay")) {
+          ch.style.setProperty("--dm-anim-delay", (base + i * step) + "ms");
+        }
+        i++;
+      });
+    });
+    slide.querySelectorAll("[data-anim], [data-step]").forEach((el) => {
+      if (el.hasAttribute("data-delay")) el.style.setProperty("--dm-anim-delay", parseMs(el.getAttribute("data-delay"), 0) + "ms");
+      if (el.hasAttribute("data-duration")) el.style.setProperty("--dm-anim-duration", parseMs(el.getAttribute("data-duration"), 680) + "ms");
+      if (el.hasAttribute("data-ease")) {
+        const k = (el.getAttribute("data-ease") || "").trim().toLowerCase();
+        el.style.setProperty("--dm-anim-ease", easeMap[k] || el.getAttribute("data-ease"));
+      }
+    });
+    slide.querySelectorAll('[data-anim="draw"] path, [data-anim="draw"] line, [data-anim="draw"] circle, [data-anim="draw"] rect, [data-anim="draw"] polyline, [data-anim="draw"] polygon, path[data-anim="draw"], line[data-anim="draw"], circle[data-anim="draw"], rect[data-anim="draw"], polyline[data-anim="draw"], polygon[data-anim="draw"]').forEach((g) => {
+      if (typeof g.getTotalLength === "function") {
+        try {
+          const len = Math.ceil(g.getTotalLength());
+          if (len > 0) g.style.setProperty("--dm-path-len", String(len));
+        } catch {}
+      }
+    });
+  };
+  const animateCounts = (root, slide, skipStepped) => {
+    root.querySelectorAll("[data-count]").forEach((el) => {
+      if (skipStepped && el.closest("[data-step]") && root !== el.closest("[data-step]")) return;
+      if (!el.hasAttribute("data-count-orig")) el.setAttribute("data-count-orig", el.textContent || "");
+      const orig = el.getAttribute("data-count-orig") || "";
+      const raw = el.getAttribute("data-count") || orig;
+      const target = parseFloat(raw.replace(/,/g, ""));
+      if (!Number.isFinite(target) || reducedMotion) { el.textContent = orig; return; }
+      const prefix = el.getAttribute("data-count-prefix") || "";
+      const suffix = el.getAttribute("data-count-suffix") || "";
+      const dec = raw.includes(".") ? (raw.split(".")[1] || "").replace(/[^0-9]/g, "").length : 0;
+      const grp = orig.includes(",") || el.hasAttribute("data-count-group");
+      const fmt = (v) => prefix + (grp ? v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec)) + suffix;
+      const delay = parseMs(el.getAttribute("data-delay") || el.style.getPropertyValue("--dm-anim-delay"), 0);
+      const dur = Math.max(200, parseMs(el.getAttribute("data-duration"), 950));
+      const startTs = performance.now() + delay;
+      let set = activeRafs.get(slide);
+      if (!set) { set = new Set(); activeRafs.set(slide, set); }
+      el.textContent = fmt(0);
+      const tick = (now) => {
+        if (now < startTs) { set.add(requestAnimationFrame(tick)); return; }
+        const t = Math.min(1, (now - startTs) / dur);
+        if (t >= 1) { el.textContent = orig || fmt(target); return; }
+        el.textContent = fmt(target * (1 - Math.pow(2, -10 * t)));
+        set.add(requestAnimationFrame(tick));
+      };
+      set.add(requestAnimationFrame(tick));
+    });
+  };
+  const maxSteps = (slide) => {
+    let m = 0;
+    slide.querySelectorAll("[data-step]").forEach((el) => {
+      const n = parseInt(el.getAttribute("data-step") || "", 10);
+      if (Number.isFinite(n) && n > m) m = n;
+    });
+    return m;
+  };
+  const applyStep = (slide, stepNum) => {
+    slide.querySelectorAll("[data-step]").forEach((el) => {
+      const n = parseInt(el.getAttribute("data-step") || "", 10);
+      if (!Number.isFinite(n) || n <= 0) return;
+      const was = el.classList.contains("dm-step-visible");
+      const vis = n <= stepNum;
+      el.classList.toggle("dm-step-visible", vis);
+      if (vis && !was) animateCounts(el, slide, false);
+    });
+  };
+  const resetSlide = (slide) => {
+    clearSlideRafs(slide);
+    slide.classList.remove("dm-anim-play");
+    slide.querySelectorAll("[data-step]").forEach((el) => el.classList.remove("dm-step-visible"));
+    slide.querySelectorAll("[data-count-orig]").forEach((el) => { el.textContent = el.getAttribute("data-count-orig") || ""; });
+  };
+  const playSlide = (slide, revealAll) => {
+    resetSlide(slide);
+    prepareSlide(slide);
+    const step = revealAll ? maxSteps(slide) : 0;
+    void slide.offsetWidth;
+    slide.classList.add("dm-anim-play");
+    applyStep(slide, step);
+    animateCounts(slide, slide, true);
+    return step;
+  };
+  slides.forEach(prepareSlide);
+
   const fit = () => {
     const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
     stage.style.transform = "scale(" + scale + ")";
@@ -361,20 +575,42 @@ ${slidesHtml}
   fit();
 
   let current = 0;
-  const show = (n) => {
+  let currentStep = 0;
+  const show = (n, revealAll) => {
     if (total === 0) return;
+    const prev = slides[current];
     current = Math.max(0, Math.min(total - 1, n));
     slides.forEach((s, i) => s.classList.toggle("active", i === current));
     const slide = slides[current];
+    if (prev && prev !== slide) resetSlide(prev);
+    currentStep = playSlide(slide, Boolean(revealAll));
     const url = resolveDemoUrl(slide);
     notes.innerHTML = "<b>" + (current + 1) + " / " + total + "</b> · " + (slide.dataset.notes || "(no speaker notes)")
       + (url ? '<div style="opacity:.75;margin-top:6px">LIVE: ' + url + '</div>' : "");
     history.replaceState(null, "", "#" + (current + 1));
   };
+  const stepForward = () => {
+    const slide = slides[current];
+    if (slide && currentStep < maxSteps(slide)) {
+      currentStep++;
+      applyStep(slide, currentStep);
+      return;
+    }
+    show(current + 1);
+  };
+  const stepBackward = () => {
+    const slide = slides[current];
+    if (slide && currentStep > 0) {
+      currentStep--;
+      applyStep(slide, currentStep);
+      return;
+    }
+    if (current > 0) show(current - 1, true);
+  };
 
   addEventListener("keydown", (e) => {
-    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); show(current + 1); }
-    else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); show(current - 1); }
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); stepForward(); }
+    else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); stepBackward(); }
     else if (e.key === "Home") show(0);
     else if (e.key === "End") show(total - 1);
     else if (e.key === "n" || e.key === "N") notes.classList.toggle("show");
@@ -383,7 +619,8 @@ ${slidesHtml}
   });
   stage.addEventListener("click", (e) => {
     if (e.target.closest(".dm-live, a, button, video, audio")) return;
-    show(e.clientX > innerWidth / 3 ? current + 1 : current - 1);
+    if (e.clientX > innerWidth / 3) stepForward();
+    else stepBackward();
   });
   show((parseInt(location.hash.slice(1), 10) || 1) - 1);
 })();
