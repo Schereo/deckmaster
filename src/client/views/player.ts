@@ -38,6 +38,7 @@ import { EditorStudio } from "../editor/editor.js";
 import {
   exportDeckToHtml,
   exportDeckToPdf,
+  exportDeckToPdfFile,
   exportDeckToPptx,
 } from "../export/exporter.js";
 import {
@@ -1257,9 +1258,15 @@ export class PlayerView {
             ]),
         {
           label: "PDF",
-          description: "Opens the 16:9 print layout",
+          description: "16:9 pages without margins, straight to Downloads",
           icon: "file",
-          onSelect: () => this.handleExportPdf(),
+          onSelect: () => void this.handleExportPdf(),
+        },
+        {
+          label: "Print layout",
+          description: "Browser print dialog, with selectable text",
+          icon: "file",
+          onSelect: () => this.handlePrintLayout(),
         },
         {
           label: "PowerPoint",
@@ -1604,7 +1611,22 @@ export class PlayerView {
     this.opts.onNotify("Review prompt copied", "success");
   }
 
-  private handleExportPdf(): void {
+  private async handleExportPdf(): Promise<void> {
+    if (!this.deck) return;
+    const slug = this.deck.manifest.slug;
+    const fileName = this.opts.shareVariant ? `${slug}-share.pdf` : `${slug}.pdf`;
+    try {
+      await exportDeckToPdfFile(this.deck, this.effectiveToken(), {
+        fileName,
+        onProgress: (msg) => this.opts.onNotify(msg, "info"),
+      });
+      this.opts.onNotify(`Exported ${fileName}`, "success");
+    } catch (err) {
+      this.opts.onNotify(err instanceof Error ? err.message : "PDF export failed", "error");
+    }
+  }
+
+  private handlePrintLayout(): void {
     if (!this.deck) return;
     exportDeckToPdf(this.deck.manifest.slug, this.effectiveToken(), this.opts.shareVariant);
   }
