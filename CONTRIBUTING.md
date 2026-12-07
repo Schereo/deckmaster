@@ -15,8 +15,8 @@ Thanks for your interest in contributing to **Decktron**! Whether you are fixing
 ### Run Locally
 
 ```bash
-git clone https://github.com/<your-username>/deckmaster.git
-cd deckmaster
+git clone https://github.com/<your-username>/decktron.git
+cd decktron
 cp .env.example .env
 
 # Install dependencies without downloading headless Chromium

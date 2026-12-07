@@ -24,8 +24,8 @@ Decktron runs as a lightweight Node.js 22 container (~150–250 MB image, zero h
 SSH into your server and clone Decktron into your preferred directory (for example `/opt/deckmaster` or `~/deckmaster`):
 
 ```bash
-git clone https://github.com/Schereo/deckmaster.git
-cd deckmaster
+git clone https://github.com/Schereo/decktron.git
+cd decktron
 ```
 
 ---
