@@ -21,6 +21,7 @@ import {
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, type DeckAccessResult, createAuthService } from "./auth.js";
 import { CollabHub } from "./collab.js";
+import { readDecktronEnv } from "./env.js";
 import { buildStandaloneHtmlChunks, streamChunks } from "./export-html.js";
 import {
   FailureThrottle,
@@ -65,7 +66,7 @@ export interface CreateAppOptions {
   wording?: WordingService;
   /**
    * Reverse proxies in front of the server that append the client address to
-   * X-Forwarded-For. Default: DECKMASTER_TRUST_PROXY (0, i.e. use the socket
+   * X-Forwarded-For. Default: DECKTRON_TRUST_PROXY (0, i.e. use the socket
    * address and ignore X-Forwarded-For).
    */
   trustProxyHops?: number;
@@ -406,7 +407,7 @@ async function tryServeFile(absPath: string): Promise<Response | null> {
 }
 
 function resolvePublicBaseUrl(c: Context): string {
-  const configured = process.env.DECKMASTER_PUBLIC_URL?.trim();
+  const configured = readDecktronEnv("PUBLIC_URL")?.trim();
   if (configured) return configured.replace(/\/$/, "");
   const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
   const host = c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || c.req.header("host")?.trim();
@@ -434,7 +435,7 @@ export function manifestForRole<T extends DeckManifest | null | undefined>(
 }
 
 /**
- * Builds the configured Hono application for DeckMaster's REST API, MCP
+ * Builds the configured Hono application for Decktron's REST API, MCP
  * endpoint, collaboration SSE/invites, binary assets, and SPA client delivery.
  */
 export function createApp(options: CreateAppOptions): Hono {
@@ -445,7 +446,10 @@ export function createApp(options: CreateAppOptions): Hono {
   const codex = createCodexRunnerFromEnv();
   const imageGen = options.imageGen ?? createImageGenerator(codex);
   const wording =
-    options.wording ?? createWordingService(codex, { model: process.env[CODEX_TEXT_MODEL_ENV]?.trim() || undefined });
+    options.wording ??
+    createWordingService(codex, {
+      model: (process.env[CODEX_TEXT_MODEL_ENV] || readDecktronEnv("CODEX_TEXT_MODEL"))?.trim() || undefined,
+    });
   const clientDir = options.clientDir ? path.resolve(options.clientDir) : undefined;
   const trustProxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
   const loginThrottle = new FailureThrottle({ ...LOGIN_THROTTLE, ...options.loginThrottle });
@@ -819,7 +823,7 @@ export function createApp(options: CreateAppOptions): Hono {
     }
     const body = parseBody(PreviewInviteEmailBodySchema, await readJsonBody(c));
     const baseUrl = resolvePublicBaseUrl(c);
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
+    const inviterName = readDecktronEnv("INVITER_NAME")?.trim() || "Admin";
     const previewUrl = `${baseUrl}/${encodeURIComponent(deck.slug)}?invite=dm_inv_preview_token`;
     const rendered = renderInviteEmail({
       locale: body.locale,
@@ -847,7 +851,7 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Deck not found" }, 404);
     }
     const body = parseBody(InviteCollaboratorBodySchema, await readJsonBody(c));
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
+    const inviterName = readDecktronEnv("INVITER_NAME")?.trim() || "Admin";
     const created = await store.createCollaboratorInvite(slug, {
       email: body.email,
       name: body.name,
@@ -915,7 +919,7 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Collaborator not found" }, 404);
     }
 
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
+    const inviterName = readDecktronEnv("INVITER_NAME")?.trim() || "Admin";
     const baseUrl = resolvePublicBaseUrl(c);
     const inviteUrl = `${baseUrl}/${encodeURIComponent(manifest.slug)}?invite=${encodeURIComponent(rotated.inviteToken)}`;
     const rendered = renderInviteEmail({
@@ -1087,7 +1091,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const actor = gate.access.actor ?? {
       actorId: "admin",
-      name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin",
+      name: readDecktronEnv("INVITER_NAME")?.trim() || "Admin",
       color: "#0284c7",
     };
 
@@ -1635,7 +1639,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
   app.get("*", async (c) => {
     if (!clientDir) {
-      return c.text("DeckMaster API server running. Build client with `npm run build:client`.", 404);
+      return c.text("Decktron API server running. Build client with `npm run build:client`.", 404);
     }
     let decodedPath: string;
     try {

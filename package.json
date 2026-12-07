@@ -1,7 +1,7 @@
 {
-  "name": "deckmaster",
+  "name": "decktron",
   "version": "0.1.0",
-  "description": "AI-first HTML presentation engine with live web presenting, manual browser editing, inline review comments, MCP/CLI workflows, and PDF/PPTX export",
+  "description": "HTML decks in disguise — AI-first HTML presentation studio with live web presenting, manual browser editing, inline review comments, MCP/CLI workflows, and PDF/PPTX export",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -28,6 +28,7 @@
     "node": ">=22.0.0"
   },
   "bin": {
+    "decktron": "./dist/cli/index.js",
     "deckmaster": "./dist/cli/index.js"
   },
   "scripts": {

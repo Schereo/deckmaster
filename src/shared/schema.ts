@@ -102,7 +102,7 @@ export const SlideEntrySchema = z.object({
 export type SlideEntry = z.infer<typeof SlideEntrySchema>;
 
 export const DeckBrandSchema = z.object({
-  name: z.string().max(100).default("DeckMaster"),
+  name: z.string().max(100).default("Decktron"),
   sublabel: z.string().max(120).default(""),
   logoSvg: z.string().max(20000).optional(),
 });
@@ -137,7 +137,7 @@ export const DeckManifestSchema = z.object({
       height: z.number().int().positive().default(1080),
     })
     .default({ width: 1920, height: 1080 }),
-  brand: DeckBrandSchema.default({ name: "DeckMaster", sublabel: "" }),
+  brand: DeckBrandSchema.default({ name: "Decktron", sublabel: "" }),
   sections: z.record(z.string(), z.string()).default({}),
   demoBaseUrl: z.string().max(500).default(""),
   tokens: z.record(z.string(), z.string()).default({}),

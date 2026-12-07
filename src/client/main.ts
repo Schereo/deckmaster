@@ -71,10 +71,10 @@ function openLoginModal(): Promise<boolean> {
     const feedbackBanner = !auth.authConfigured
       ? auth.allowInsecureDev
         ? `<div class="dm-ui-info-banner">
-             No admin password is set (<code class="dm-ui-mono">DECKMASTER_ADMIN_PASSWORD</code>). Local dev mode is on, so you can edit without signing in.
+             No admin password is set (<code class="dm-ui-mono">DECKTRON_ADMIN_PASSWORD</code>). Local dev mode is on, so you can edit without signing in.
            </div>`
         : `<div class="dm-ui-warn-banner">
-             The server has no admin password. Set <code class="dm-ui-mono">DECKMASTER_ADMIN_PASSWORD</code> (or enable dev mode) before signing in.
+             The server has no admin password. Set <code class="dm-ui-mono">DECKTRON_ADMIN_PASSWORD</code> (or enable dev mode) before signing in.
            </div>`
       : "";
 

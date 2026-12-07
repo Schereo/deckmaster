@@ -5,14 +5,14 @@ import { type CodexRunner, type CodexStatus, CodexError } from "./codex.js";
 
 /**
  * Wording over a ChatGPT subscription: Codex rewrites slide copy (titles,
- * visible text, optionally speaker notes) following DeckMaster's writing rules
+ * visible text, optionally speaker notes) following Decktron's writing rules
  * and returns one proposal per slide through a JSON schema. Runs through the
  * shared, locked-down runner in codex.ts. Proposals keep the HTML structure:
  * callers apply a proposal only when its tag skeleton matches the original.
  */
 
 /** Optional model override for wording runs (default: Codex's default model). */
-export const CODEX_TEXT_MODEL_ENV = "DECKMASTER_CODEX_TEXT_MODEL";
+export const CODEX_TEXT_MODEL_ENV = "DECKTRON_CODEX_TEXT_MODEL";
 
 export const WORDING_LIMITS = Object.freeze({
   maxSlides: 30,
@@ -23,7 +23,7 @@ export const WORDING_LIMITS = Object.freeze({
   instructionsMax: 1_000,
 });
 
-/** The writing rules Codex follows; the deckmaster skill documents the same rules. */
+/** The writing rules Codex follows; the decktron skill documents the same rules. */
 export const WRITING_RULES = [
   "Keep the language of the original (German stays German, English stays English) and its form of address (du or Sie) unless the author's instructions say otherwise.",
   "Keep every fact, number, name, date, URL, product term and source. Never invent facts, figures, quotes, names or examples. If a passage is unclear, keep its meaning and only tighten it.",

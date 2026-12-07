@@ -30,12 +30,12 @@ async function main(): Promise<void> {
       hostname,
     },
     (info) => {
-      console.log(`DeckMaster server listening on http://${hostname}:${info.port}`);
+      console.log(`Decktron server listening on http://${hostname}:${info.port}`);
     },
   );
 }
 
 main().catch((err) => {
-  console.error("Failed to start DeckMaster server:", err);
+  console.error("Failed to start Decktron server:", err);
   process.exit(1);
 });

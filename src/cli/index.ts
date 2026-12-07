@@ -48,8 +48,18 @@ export function parseEnvContent(content: string): Record<string, string> {
   return parsed;
 }
 
-const REMOTE_URL_KEYS = ["DECKMASTER_REMOTE_URL", "DECKMASTER_REMOTE"] as const;
-const REMOTE_TOKEN_KEYS = ["DECKMASTER_API_TOKEN", "DECKMASTER_TOKEN"] as const;
+const REMOTE_URL_KEYS = [
+  "DECKTRON_REMOTE_URL",
+  "DECKTRON_REMOTE",
+  "DECKMASTER_REMOTE_URL",
+  "DECKMASTER_REMOTE",
+] as const;
+const REMOTE_TOKEN_KEYS = [
+  "DECKTRON_API_TOKEN",
+  "DECKTRON_TOKEN",
+  "DECKMASTER_API_TOKEN",
+  "DECKMASTER_TOKEN",
+] as const;
 const REMOTE_KEYS: ReadonlySet<string> = new Set([...REMOTE_URL_KEYS, ...REMOTE_TOKEN_KEYS]);
 
 /** Where push and pull send the deck, and the token they send with it. */
@@ -86,8 +96,8 @@ export function remoteSettingsFrom(
  *
  * The remote URL and the API token are different: they are taken as a pair
  * from one place, never one from here and the other from there. Otherwise a
- * `.env` in the working directory that sets only DECKMASTER_REMOTE_URL would
- * send the token stored in the DeckMaster checkout to whatever server it names.
+ * `.env` in the working directory that sets only DECKTRON_REMOTE_URL would
+ * send the token stored in the Decktron checkout to whatever server it names.
  * The pair comes from the first place that sets both (shell, then the files in
  * order); if none does, from the first place that sets either. The chosen pair
  * replaces the four keys in `env`, so nothing else can mix them up later.
@@ -125,8 +135,14 @@ export function loadEnvFiles(dirs: string[], env: NodeJS.ProcessEnv = process.en
   const chosen = candidates.find((c) => c.remote && c.token) ?? candidates[0];
   for (const key of REMOTE_KEYS) delete env[key];
   if (!chosen) return { notUsed: [] };
-  if (chosen.remote) env.DECKMASTER_REMOTE_URL = chosen.remote;
-  if (chosen.token) env.DECKMASTER_API_TOKEN = chosen.token;
+  if (chosen.remote) {
+    env.DECKTRON_REMOTE_URL = chosen.remote;
+    env.DECKMASTER_REMOTE_URL = chosen.remote;
+  }
+  if (chosen.token) {
+    env.DECKTRON_API_TOKEN = chosen.token;
+    env.DECKMASTER_API_TOKEN = chosen.token;
+  }
 
   const chosenIndex = candidates.indexOf(chosen);
   const notUsed = candidates
@@ -141,10 +157,10 @@ export function loadEnvFiles(dirs: string[], env: NodeJS.ProcessEnv = process.en
 }
 
 function printHelp(): void {
-  console.log(`DeckMaster CLI v${CLI_VERSION}
+  console.log(`Decktron CLI v${CLI_VERSION}
 
 Usage:
-  deckmaster <command> [arguments] [options]
+  decktron <command> [arguments] [options]
 
 Commands:
   list                                   List local decks
@@ -154,11 +170,11 @@ Commands:
   import-html <file.html> --slug <slug>  Import standalone HTML presentation into deck folder
   export-html <slug> [-o <out.html>]     Export self-contained standalone HTML deck
   comments <slug>                        Print open review comments as Markdown
-  push <slug>                            Upload deck bundle to remote DeckMaster server
-  pull <slug>                            Download deck bundle from remote DeckMaster server
+  push <slug>                            Upload deck bundle to remote Decktron server
+  pull <slug>                            Download deck bundle from remote Decktron server
 
 Options:
-  --data-dir <dir>       Data directory (default: $DECKMASTER_DATA_DIR or ./data)
+  --data-dir <dir>       Data directory (default: $DECKTRON_DATA_DIR or ./data)
   --title <text>         Deck title (new, import-html)
   --theme <name>         Theme name (new, import-html; default: midnight-navy)
   --visibility <mode>    public | unlisted | private (default: private)
@@ -168,15 +184,15 @@ Options:
   --label <text>         Human-readable theme label (import-pptx)
   --slug <slug>          Target deck slug (import-html)
   -o, --out <file>       Output path for export-html (use '-' for stdout)
-  --remote <url>         Remote server URL (default: $DECKMASTER_REMOTE_URL / $DECKMASTER_REMOTE or http://127.0.0.1:3000)
-  --token <token>        Bearer token (default: $DECKMASTER_API_TOKEN / $DECKMASTER_TOKEN)
+  --remote <url>         Remote server URL (default: $DECKTRON_REMOTE_URL / $DECKTRON_REMOTE or http://127.0.0.1:3000)
+  --token <token>        Bearer token (default: $DECKTRON_API_TOKEN / $DECKTRON_TOKEN)
   -h, --help             Show this help
   -v, --version          Show version
 
 The remote URL and token are read as a pair from one place: the shell
 environment, or one .env.local / .env file (working directory first, then the
-DeckMaster checkout). A URL from one place is never combined with a token from
-another.`);
+Decktron checkout). A URL from one place is never combined with a token from
+another. Legacy DECKMASTER_* variable names are also accepted.`);
 }
 
 /** Output goes through terminalSafe: titles, comments and file names in it come from deck files. */
@@ -206,7 +222,7 @@ function resolveRemote(
   if (values.remote === undefined || values.token === undefined) {
     for (const place of settings.notUsed) {
       printWarning(
-        `Note: remote settings in ${place} were not used. DECKMASTER_REMOTE_URL and DECKMASTER_API_TOKEN are read together from one place (${settings.source}).`,
+        `Note: remote settings in ${place} were not used. DECKTRON_REMOTE_URL and DECKTRON_API_TOKEN are read together from one place (${settings.source}).`,
       );
     }
   }
@@ -217,7 +233,9 @@ function resolveRemote(
 }
 
 function resolveDataDir(flagValue?: string): string {
-  return path.resolve(flagValue ?? process.env.DECKMASTER_DATA_DIR ?? path.join(process.cwd(), "data"));
+  return path.resolve(
+    flagValue ?? process.env.DECKTRON_DATA_DIR ?? process.env.DECKMASTER_DATA_DIR ?? path.join(process.cwd(), "data"),
+  );
 }
 
 function requireArg(value: string | undefined, message: string): string {
@@ -276,7 +294,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "new": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster new <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron new <slug>");
       const visibility = values.visibility
         ? DeckVisibilitySchema.parse(values.visibility)
         : "private";
@@ -294,7 +312,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "check": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster check <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron check <slug>");
       const result = await checkDeck(slug, dataDir);
       for (const warning of result.warnings) {
         printWarning(`WARN: ${warning}`);
@@ -315,7 +333,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     case "import-pptx": {
       const filePath = requireArg(
         positionals[1],
-        "Missing input .pptx file: deckmaster import-pptx <file.pptx> --name <theme-name>",
+        "Missing input .pptx file: decktron import-pptx <file.pptx> --name <theme-name>",
       );
       const name = requireArg(values.name, "Missing --name <theme-name> flag");
       const result = await importPptxTheme({
@@ -333,7 +351,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     case "import-html": {
       const filePath = requireArg(
         positionals[1],
-        "Missing input .html file: deckmaster import-html <file.html> --slug <slug>",
+        "Missing input .html file: decktron import-html <file.html> --slug <slug>",
       );
       const slug = requireArg(values.slug, "Missing --slug <slug> flag");
       const visibility = values.visibility
@@ -354,7 +372,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "export-html": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster export-html <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron export-html <slug>");
       const outTarget = values.out ?? path.resolve(process.cwd(), `${slug}.html`);
       const result = await exportStandaloneHtml({
         slug,
@@ -371,7 +389,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "comments": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster comments <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron comments <slug>");
       const markdown = await getDeckCommentsMarkdown(slug, dataDir);
       // Comment bodies and authors are written by reviewers.
       print(markdown);
@@ -379,7 +397,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "push": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster push <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron push <slug>");
       const { remote, token } = resolveRemote(values, options);
       const result = await pushDeck({
         slug,
@@ -392,7 +410,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     case "pull": {
-      const slug = requireArg(positionals[1], "Missing deck slug: deckmaster pull <slug>");
+      const slug = requireArg(positionals[1], "Missing deck slug: decktron pull <slug>");
       const { remote, token } = resolveRemote(values, options);
       const result = await pullDeck({
         slug,
@@ -405,7 +423,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
     }
 
     default:
-      throw new Error(`Unknown command "${command}". Run "deckmaster --help" for usage.`);
+      throw new Error(`Unknown command "${command}". Run "decktron --help" for usage.`);
   }
 }
 

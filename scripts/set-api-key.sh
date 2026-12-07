@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# DeckMaster remote API token setup script.
-# Stores DECKMASTER_REMOTE_URL / DECKMASTER_API_TOKEN safely in .env (chmod 600)
+# Decktron remote API token setup script.
+# Stores DECKTRON_REMOTE_URL / DECKTRON_API_TOKEN safely in .env (chmod 600)
 # and verifies authentication against /api/auth/status.
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${DECKMASTER_ENV_FILE:-$REPO_DIR/.env}"
+ENV_FILE="${DECKTRON_ENV_FILE:-${DECKMASTER_ENV_FILE:-$REPO_DIR/.env}}"
 REMOTE_URL=""
 VERIFY=true
 
@@ -96,7 +96,7 @@ read_existing_env_var() {
 
 DEFAULT_URL="https://slides.example.com"
 if [[ -f "$ENV_FILE" ]]; then
-  EXISTING_URL="$(read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE_URL" || read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE" || true)"
+  EXISTING_URL="$(read_existing_env_var "$ENV_FILE" "DECKTRON_REMOTE_URL" || read_existing_env_var "$ENV_FILE" "DECKTRON_REMOTE" || read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE_URL" || read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE" || true)"
   if [[ -n "${EXISTING_URL:-}" ]]; then
     DEFAULT_URL="$EXISTING_URL"
   fi
@@ -122,7 +122,7 @@ fi
 
 TOKEN=""
 if [[ -t 0 ]]; then
-  read -r -s -p "DECKMASTER_API_TOKEN (Eingabe unsichtbar): " TOKEN
+  read -r -s -p "DECKTRON_API_TOKEN (Eingabe unsichtbar): " TOKEN
   printf '\n'
 else
   IFS= read -r TOKEN || TOKEN=""
@@ -148,7 +148,7 @@ TMP_FILE="$(mktemp "$(dirname "$ENV_FILE")/.env.tmp.XXXXXX")"
 trap 'rm -f "$TMP_FILE"' EXIT
 
 if [[ -f "$ENV_FILE" ]]; then
-  grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DECKMASTER_REMOTE_URL|DECKMASTER_REMOTE|DECKMASTER_API_TOKEN|DECKMASTER_TOKEN)=' "$ENV_FILE" > "$TMP_FILE" || true
+  grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DECKTRON_REMOTE_URL|DECKTRON_REMOTE|DECKTRON_API_TOKEN|DECKTRON_TOKEN|DECKMASTER_REMOTE_URL|DECKMASTER_REMOTE|DECKMASTER_API_TOKEN|DECKMASTER_TOKEN)=' "$ENV_FILE" > "$TMP_FILE" || true
   if [[ -s "$TMP_FILE" ]]; then
     # Ensure trailing newline before appending managed entries
     [[ "$(tail -c 1 "$TMP_FILE" | wc -l)" -eq 0 ]] && printf '\n' >> "$TMP_FILE"
@@ -156,10 +156,10 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 {
-  printf "DECKMASTER_REMOTE_URL='%s'\n" "$(sq_escape "$REMOTE_URL")"
-  printf "DECKMASTER_REMOTE='%s'\n" "$(sq_escape "$REMOTE_URL")"
-  printf "DECKMASTER_API_TOKEN='%s'\n" "$(sq_escape "$TOKEN")"
-  printf "DECKMASTER_TOKEN='%s'\n" "$(sq_escape "$TOKEN")"
+  printf "DECKTRON_REMOTE_URL='%s'\n" "$(sq_escape "$REMOTE_URL")"
+  printf "DECKTRON_REMOTE='%s'\n" "$(sq_escape "$REMOTE_URL")"
+  printf "DECKTRON_API_TOKEN='%s'\n" "$(sq_escape "$TOKEN")"
+  printf "DECKTRON_TOKEN='%s'\n" "$(sq_escape "$TOKEN")"
 } >> "$TMP_FILE"
 
 chmod 600 "$TMP_FILE"
@@ -193,7 +193,7 @@ if [[ "$VERIFY" == "true" ]]; then
   else
     echo "Warnung: Token wurde lokal in $ENV_FILE gespeichert, aber vom Server abgewiesen." >&2
     echo "Antwort von $REMOTE_URL/api/auth/status: $AUTH_RESP" >&2
-    echo "Bitte prüfe, ob DECKMASTER_API_TOKEN in der Server-.env / Docker-Compose-Konfiguration übereinstimmt." >&2
+    echo "Bitte prüfe, ob DECKTRON_API_TOKEN (oder DECKMASTER_API_TOKEN) in der Server-.env / Docker-Compose-Konfiguration übereinstimmt." >&2
     exit 1
   fi
 fi

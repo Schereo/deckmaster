@@ -7,7 +7,7 @@
 - [ ] `npm run typecheck`
 - [ ] `npm run build`
 - [ ] `npm test`
-- [ ] Updated docs (`README.md`, `DEPLOYMENT.md`, or `skills/deckmaster/SKILL.md`) if behavior changed
+- [ ] Updated docs (`README.md`, `DEPLOYMENT.md`, or `skills/decktron/SKILL.md`) if behavior changed
 
 ## Screenshots / Notes
 

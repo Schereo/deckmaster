@@ -540,7 +540,7 @@ ${deckCss}
 }
 
 function standaloneTail(manifest: DeckManifest): string {
-  const brandName = escapeHtml(manifest.brand.name || "DeckMaster");
+  const brandName = escapeHtml(manifest.brand.name || "Decktron");
   const brandSub = escapeHtml(manifest.brand.sublabel || "");
   const logoSvg = manifest.brand.logoSvg || "";
   const sectionsJson = JSON.stringify(manifest.sections || {});
@@ -594,7 +594,7 @@ function standaloneTail(manifest: DeckManifest): string {
       live.addEventListener("click", (e) => {
         e.stopPropagation();
         const url = resolveDemoUrl(slide);
-        if (url) window.open(url, "deckmaster-demo");
+        if (url) window.open(url, "decktron-demo");
       });
       slide.appendChild(live);
     }
@@ -804,7 +804,7 @@ function standaloneTail(manifest: DeckManifest): string {
     else if (e.key === "Home") show(0);
     else if (e.key === "End") show(total - 1);
     else if (e.key === "n" || e.key === "N") notes.classList.toggle("show");
-    else if (e.key === "d" || e.key === "D") { const u = resolveDemoUrl(slides[current]); if (u) window.open(u, "deckmaster-demo"); }
+    else if (e.key === "d" || e.key === "D") { const u = resolveDemoUrl(slides[current]); if (u) window.open(u, "decktron-demo"); }
     else if (e.key === "f" || e.key === "F") (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
   });
   stage.addEventListener("click", (e) => {

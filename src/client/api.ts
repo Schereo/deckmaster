@@ -554,7 +554,7 @@ export function normalizeSlideAssetUrls(html: string, slug: string): string {
  *
  * The result is the parsed, absolute URL, so window.open receives exactly the
  * address that was checked and does not parse the raw text a second time.
- * Callers keep opening it in the named "deckmaster-demo" window without
+ * Callers keep opening it in the named "decktron-demo" window without
  * `noopener`: with it, browsers put each demo in a new browsing context group
  * where the name is not found, and every press of D would open another tab.
  */
@@ -596,7 +596,7 @@ function appendSlideChrome(
   // Elements are created in the slide's own document. That is an inert one
   // while the markup is built, so nothing here ever touches the app document.
   const document = slideEl.ownerDocument;
-  const brandCfg = manifest.brand || { name: "DeckMaster", sublabel: "" };
+  const brandCfg = manifest.brand || { name: "Decktron", sublabel: "" };
   if (brandCfg.name || brandCfg.sublabel || brandCfg.logoSvg) {
     const brand = document.createElement("div");
     brand.className = "dm-brand";

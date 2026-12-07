@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import type { CollaboratorRole, InviteLocale } from "../shared/schema.js";
 import { escapeHtml } from "../shared/utils.js";
+import { readDecktronEnv } from "./env.js";
 
 export type MailProvider = "resend" | "smtp" | "none";
 
@@ -42,7 +43,7 @@ export interface SendMailResult {
 export function getMailStatus(): MailStatus {
   const defaultHost = (() => {
     try {
-      const u = new URL(process.env.DECKMASTER_PUBLIC_URL || "https://slides.example.com");
+      const u = new URL(readDecktronEnv("PUBLIC_URL") || "https://slides.example.com");
       return u.hostname;
     } catch {
       return "localhost";
@@ -50,7 +51,7 @@ export function getMailStatus(): MailStatus {
   })();
   const from =
     process.env.MAIL_FROM?.trim() ||
-    `DeckMaster <noreply@${defaultHost === "localhost" ? "slides.example.com" : defaultHost}>`;
+    `Decktron <noreply@${defaultHost === "localhost" ? "slides.example.com" : defaultHost}>`;
 
   if (process.env.RESEND_API_KEY?.trim()) {
     return { configured: true, provider: "resend", from };
@@ -167,8 +168,8 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
     : "If the button does not work in your email client, open this personal link directly in your browser:";
 
   const footerNote = isDe
-    ? `Gesendet über DeckMaster (${hostLabel}) an ${recipientEmail}.`
-    : `Sent via DeckMaster (${hostLabel}) to ${recipientEmail}.`;
+    ? `Gesendet über Decktron (${hostLabel}) an ${recipientEmail}.`
+    : `Sent via Decktron (${hostLabel}) to ${recipientEmail}.`;
 
   const textLines = [
     subject,
@@ -205,7 +206,7 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="color:#FFFFFF;font-size:16px;font-weight:800;letter-spacing:-0.02em;">
-                    DeckMaster
+                    Decktron
                   </td>
                   <td align="right" style="color:#89D0E3;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
                     ${escapeHtml(hostLabel)}
@@ -243,7 +244,7 @@ export function renderInviteEmail(params: RenderInviteEmailParams): RenderedInvi
                       <tr>
                         <td width="152" valign="middle" style="width:152px;padding-right:14px;">
                           <div style="background:radial-gradient(circle at 80% 15%,rgba(46,96,196,0.5),transparent 65%),#0C1E3C;background-color:#0C1E3C;border-radius:8px;padding:12px 14px;color:#FFFFFF;border:1px solid #1E3A5F;">
-                            <div style="font-size:8px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#89D0E3;margin-bottom:4px;">DECKMASTER</div>
+                            <div style="font-size:8px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#89D0E3;margin-bottom:4px;">DECKTRON</div>
                             <div style="font-size:13px;font-weight:800;line-height:1.2;color:#FFFFFF;">${escapeHtml(cleanDeck.slice(0, 36))}</div>
                           </div>
                         </td>

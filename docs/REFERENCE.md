@@ -1,12 +1,12 @@
-# DeckMaster Reference
+# Decktron Reference
 
-Complete reference for DeckMaster's MCP tools, REST API, local CLI, presenter keyboard shortcuts, file format, security model, and comparison against other presentation tools.
+Complete reference for Decktron's MCP tools, REST API, local CLI, presenter keyboard shortcuts, file format, security model, and comparison against other presentation tools.
 
 ---
 
 ## MCP Tools & REST API Parity
 
-DeckMaster serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `Authorization: Bearer <DECKMASTER_API_TOKEN>`. The REST API and MCP tools share `src/server/operations.ts`:
+Decktron serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `Authorization: Bearer <DECKTRON_API_TOKEN>` (legacy `DECKMASTER_API_TOKEN` is also supported). The REST API and MCP tools share `src/server/operations.ts`:
 
 | Capability | REST API | MCP Tool |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp` authenticated with 
 
 ## Local CLI Commands
 
-Run with `npm run cli -- <command>` during development, or `deckmaster <command>` after `npm run build && npm link`:
+Run with `npm run cli -- <command>` during development, or `decktron <command>` after `npm run build && npm link`:
 
 | Command | Description |
 | --- | --- |
@@ -37,16 +37,16 @@ Run with `npm run cli -- <command>` during development, or `deckmaster <command>
 | `list` | List local decks with slide counts and open comment counts |
 | `check` | Validate manifest, slide HTML fragments, script bans, design lint, word density, and asset references |
 | `import-pptx` | Extract OOXML theme tokens, fonts, slides, and media assets from a `.pptx` file |
-| `import-html` | Convert a standalone single-file HTML deck into DeckMaster's file-per-slide layout |
+| `import-html` | Convert a standalone single-file HTML deck into Decktron's file-per-slide layout |
 | `export-html` | Bundle a self-contained single-file HTML presentation with base64-embedded assets |
 | `comments` | Print open inline review comments as structured Markdown for AI agents |
-| `push` | Push a local deck bundle to `DECKMASTER_REMOTE_URL` using `DECKMASTER_API_TOKEN` |
+| `push` | Push a local deck bundle to `DECKTRON_REMOTE_URL` using `DECKTRON_API_TOKEN` |
 | `pull` | Pull a remote deck bundle (slides, assets, edits, comments) into local `DATA_DIR` |
 
 Example remote sync workflow:
 
 ```bash
-./scripts/set-api-key.sh          # Stores DECKMASTER_REMOTE_URL & DECKMASTER_API_TOKEN in .env (chmod 600)
+./scripts/set-api-key.sh          # Stores DECKTRON_REMOTE_URL & DECKTRON_API_TOKEN in .env (chmod 600)
 npm run cli -- pull my-deck
 npm run cli -- comments my-deck
 npm run cli -- check my-deck
@@ -77,12 +77,12 @@ npm run cli -- push my-deck
 ## Architecture & Directory Structure
 
 ```text
-deckmaster/
+decktron/
 ├── src/
 │   ├── client/        # Vanilla TypeScript + Vite web app: library, presenter, studio, pins, PPTX export
 │   ├── server/        # Hono Node.js server: REST API, auth, store, Streamable HTTP /mcp, SSE collab, git sync
 │   ├── shared/        # Zod schemas, design lint, shared utilities
-│   └── cli/           # Local CLI (`deckmaster` / `npm run cli`)
+│   └── cli/           # Local CLI (`decktron` / `npm run cli`)
 ├── data/              # Runtime decks & themes (copied to /app/seed-data in Docker)
 │   ├── themes/        # Built-in themes: midnight-navy, editorial-light, minimal-mono
 │   └── decks/
@@ -93,7 +93,7 @@ deckmaster/
 │           ├── slides/        # One HTML fragment per slide (01-title.html, ...)
 │           └── assets/        # Local images, SVGs, videos
 ├── skills/
-│   └── deckmaster/
+│   └── decktron/
 │       └── SKILL.md   # Authoring & review playbook for AI coding agents
 ├── Dockerfile
 ├── docker-compose.yml
@@ -102,9 +102,9 @@ deckmaster/
 
 ---
 
-## How DeckMaster Compares
+## How Decktron Compares
 
-| Capability | **DeckMaster** | **Presenton** | **Slidev / Marp / Reveal.js** | **Gamma / Pitch** |
+| Capability | **Decktron** | **Presenton** | **Slidev / Marp / Reveal.js** | **Gamma / Pitch** |
 | --- | :---: | :---: | :---: | :---: |
 | Open Source & Self-Hosted | MIT | Apache 2.0 | MIT | Closed SaaS |
 | Git-Friendly File-Per-Slide HTML | Yes | Templates only | Yes (Markdown/HTML) | No |
@@ -121,6 +121,6 @@ deckmaster/
 
 - **Sandboxed Slides:** Every slide renders inside an `<iframe sandbox="allow-same-origin">` so authored HTML/CSS cannot execute scripts or leak styles into the app shell. Uploaded assets and HTML exports are served with `Content-Security-Policy: sandbox`.
 - **Deck Visibility:** `public` (listed & readable by anyone), `unlisted` (accessible only via `shareToken`), or `private` (accessible only to admins, invited collaborators, or Bearer API token holders). Tags and `shareToken` are stripped from non-admin payloads.
-- **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKMASTER_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKMASTER_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`).
+- **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKTRON_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKTRON_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`). Legacy `DECKMASTER_*` variable names are also accepted as fallbacks.
 
 See **[SECURITY.md](../SECURITY.md)** for full details and vulnerability reporting.

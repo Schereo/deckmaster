@@ -2,6 +2,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readDecktronEnv } from "./env.js";
 
 /**
  * Shared runner for the Codex CLI on a ChatGPT subscription. Image generation
@@ -10,7 +11,7 @@ import path from "node:path";
  *
  * Codex is an agent, so it runs locked down: no shell, browser, apps or
  * plugins, a read-only sandbox, `--ephemeral`, no user config or rules, and a
- * minimal environment (no DeckMaster secrets). Every run gets a fresh
+ * minimal environment (no Decktron secrets). Every run gets a fresh
  * CODEX_HOME in a temp directory holding a copy of auth.json; Codex writes its
  * databases, logs and outputs there, and the directory is deleted afterwards.
  * Only a renewed auth.json goes back to the persistent login directory.
@@ -22,11 +23,11 @@ import path from "node:path";
  */
 
 /** Path of the Codex binary (Docker image: /opt/codex/codex). */
-export const CODEX_BIN_ENV = "DECKMASTER_CODEX_BIN";
+export const CODEX_BIN_ENV = "DECKTRON_CODEX_BIN";
 /** Persistent directory holding the Codex login (auth.json), e.g. a Docker volume. */
-export const CODEX_HOME_ENV = "DECKMASTER_CODEX_HOME";
+export const CODEX_HOME_ENV = "DECKTRON_CODEX_HOME";
 /** Where per-run temp directories go (defaults to the OS temp dir). */
-export const CODEX_RUN_DIR_ENV = "DECKMASTER_CODEX_RUN_DIR";
+export const CODEX_RUN_DIR_ENV = "DECKTRON_CODEX_RUN_DIR";
 
 export const CODEX_LIMITS = Object.freeze({
   /** Measured 30–60 s per image; text runs are faster. */
@@ -52,12 +53,12 @@ export type CodexErrorCode = (typeof CODEX_ERROR_CODES)[number];
 const ERROR_INFO: Record<CodexErrorCode, { status: 400 | 429 | 499 | 502 | 503 | 504; message: string }> = {
   not_installed: {
     status: 503,
-    message: "Codex is not set up on this server (DECKMASTER_CODEX_BIN / DECKMASTER_CODEX_HOME).",
+    message: "Codex is not set up on this server (DECKTRON_CODEX_BIN / DECKTRON_CODEX_HOME).",
   },
   not_logged_in: {
     status: 503,
     message:
-      "Codex is not logged in on this server. An admin has to run `codex login --device-auth` in the DeckMaster container (see DEPLOYMENT.md).",
+      "Codex is not logged in on this server. An admin has to run `codex login --device-auth` in the Decktron container (see DEPLOYMENT.md).",
   },
   invalid_input: { status: 400, message: "Invalid Codex request." },
   busy: { status: 429, message: "Too many Codex requests are queued. Try again in a few minutes." },
@@ -113,7 +114,7 @@ export function baseExecArgs(): string[] {
   ];
 }
 
-/** Environment for Codex: only these values, nothing from the DeckMaster process. */
+/** Environment for Codex: only these values, nothing from the Decktron process. */
 export function codexEnv(home: string, codexHome: string): Record<string, string> {
   return {
     HOME: home,
@@ -298,7 +299,7 @@ export function createCodexRunner(o: CodexRunnerOptions = {}): CodexRunner {
   async function runOnce<T>(job: CodexJob<T>): Promise<T> {
     const started = Date.now();
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
-    const tmp = fs.mkdtempSync(path.join(runDir, `deckmaster-codex-${job.kind}-`));
+    const tmp = fs.mkdtempSync(path.join(runDir, `decktron-codex-${job.kind}-`));
     const dirs: CodexRunDirs = { home: path.join(tmp, "codex"), work: path.join(tmp, "work") };
     try {
       fs.mkdirSync(dirs.home, { mode: 0o700 });
@@ -357,11 +358,11 @@ export function createCodexRunner(o: CodexRunnerOptions = {}): CodexRunner {
   };
 }
 
-/** Reads DECKMASTER_CODEX_BIN / DECKMASTER_CODEX_HOME / DECKMASTER_CODEX_RUN_DIR. */
+/** Reads DECKTRON_CODEX_BIN / DECKTRON_CODEX_HOME / DECKTRON_CODEX_RUN_DIR (with legacy DECKMASTER_* fallback). */
 export function createCodexRunnerFromEnv(env: NodeJS.ProcessEnv = process.env): CodexRunner {
   return createCodexRunner({
-    codexBin: env[CODEX_BIN_ENV]?.trim() || null,
-    codexHome: env[CODEX_HOME_ENV]?.trim() || null,
-    runDir: env[CODEX_RUN_DIR_ENV]?.trim() || undefined,
+    codexBin: readDecktronEnv("CODEX_BIN", env)?.trim() || null,
+    codexHome: readDecktronEnv("CODEX_HOME", env)?.trim() || null,
+    runDir: readDecktronEnv("CODEX_RUN_DIR", env)?.trim() || undefined,
   });
 }

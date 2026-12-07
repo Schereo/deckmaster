@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { readDecktronEnv } from "./env.js";
 import {
   AssetFilenameSchema,
   type CollaboratorRecord,
@@ -302,7 +303,7 @@ const MAX_THEME_CSS_BYTES = 2 * 1024 * 1024;
 const MiB = 1024 * 1024;
 
 /**
- * Storage limits. Each is far above what DeckMaster's editor, MCP agents, the
+ * Storage limits. Each is far above what Decktron's editor, MCP agents, the
  * CLI and imports produce; they exist so that one invited collaborator cannot
  * fill the disk or make every visitor's request load hundreds of megabytes.
  */
@@ -335,7 +336,7 @@ export interface DeckStoreLimits {
 }
 
 function minFreeDiskBytesFromEnv(): number {
-  const raw = process.env.DECKMASTER_MIN_FREE_DISK_MB?.trim();
+  const raw = readDecktronEnv("MIN_FREE_DISK_MB")?.trim();
   const mb = raw ? Number(raw) : NaN;
   return (Number.isFinite(mb) && mb >= 0 ? mb : 256) * MiB;
 }
@@ -394,7 +395,7 @@ export interface ListDecksOptions {
 }
 
 /**
- * File-backed storage engine for DeckMaster themes, decks, slides, comments,
+ * File-backed storage engine for Decktron themes, decks, slides, comments,
  * and binary assets.
  */
 export class DeckStore {
@@ -821,7 +822,7 @@ export class DeckStore {
           visibility,
           shareToken: visibility === "unlisted" ? generateShareToken() : undefined,
           tags,
-          brand: input.brand ? { name: "DeckMaster", sublabel: "", ...input.brand } : undefined,
+          brand: input.brand ? { name: "Decktron", sublabel: "", ...input.brand } : undefined,
           demoBaseUrl: input.demoBaseUrl ?? "",
           tokens: input.tokens ?? {},
           slides,

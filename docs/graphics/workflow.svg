@@ -1,87 +1,96 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 272" width="860" height="272" fill="none">
   <defs>
     <linearGradient id="wf-bg" x1="0" y1="0" x2="860" y2="272" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#141412"/>
-      <stop offset="100%" stop-color="#0d0d0c"/>
+      <stop offset="0%" stop-color="#11121a"/>
+      <stop offset="100%" stop-color="#0b0c12"/>
     </linearGradient>
     <radialGradient id="wf-glow-c" cx="50%" cy="40%" r="36%">
-      <stop offset="0%" stop-color="#ee7b4a" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#ee7b4a" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="wf-glow-l" cx="16%" cy="40%" r="28%">
-      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wf-glow-r" cx="84%" cy="40%" r="28%">
+      <stop offset="0%" stop-color="#ee7b4a" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ee7b4a" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="wf-card-c" x1="312" y1="20" x2="548" y2="184" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#221e1a"/>
-      <stop offset="100%" stop-color="#151412"/>
+      <stop offset="0%" stop-color="#1c1d2b"/>
+      <stop offset="100%" stop-color="#12131d"/>
     </linearGradient>
     <linearGradient id="wf-a1" x1="244" y1="102" x2="306" y2="102" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#7dd3fc"/>
-      <stop offset="100%" stop-color="#ee7b4a"/>
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
     </linearGradient>
     <linearGradient id="wf-a2" x1="554" y1="102" x2="616" y2="102" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ee7b4a"/>
-      <stop offset="100%" stop-color="#fbbf24"/>
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#ee7b4a"/>
     </linearGradient>
     <linearGradient id="wf-loop" x1="728" y1="232" x2="132" y2="232" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#ee7b4a"/>
-      <stop offset="50%" stop-color="#f59e6c"/>
-      <stop offset="100%" stop-color="#7dd3fc"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
     </linearGradient>
     <pattern id="wf-dots" width="24" height="24" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.06"/>
     </pattern>
   </defs>
 
-  <rect x="0.5" y="0.5" width="859" height="271" rx="20" fill="url(#wf-bg)" stroke="#2b2b27"/>
-  <rect x="1" y="1" width="858" height="270" rx="19.5" fill="url(#wf-dots)"/>
-  <rect x="1" y="1" width="858" height="270" rx="19.5" fill="url(#wf-glow-l)"/>
-  <rect x="1" y="1" width="858" height="270" rx="19.5" fill="url(#wf-glow-c)"/>
+  <!-- Outer Mecha Chamfered Frame -->
+  <path d="M18 1H842L859 18V254L842 271H18L1 254V18L18 1Z" fill="url(#wf-bg)" stroke="#27293b" stroke-width="1.3"/>
+  <path d="M18 1H842L859 18V254L842 271H18L1 254V18L18 1Z" fill="url(#wf-dots)"/>
+  <path d="M18 1H842L859 18V254L842 271H18L1 254V18L18 1Z" fill="url(#wf-glow-l)"/>
+  <path d="M18 1H842L859 18V254L842 271H18L1 254V18L18 1Z" fill="url(#wf-glow-c)"/>
+  <path d="M18 1H842L859 18V254L842 271H18L1 254V18L18 1Z" fill="url(#wf-glow-r)"/>
+  <!-- Corner Armor Ticks -->
+  <path d="M22 9H46M814 9H838M22 263H46M814 263H838" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="square"/>
 
   <!-- CARD 1: AI AGENT -->
-  <rect x="26" y="26" width="212" height="152" rx="16" fill="#171715" stroke="#2d3644" stroke-width="1.3"/>
-  <rect x="105" y="46" width="54" height="54" rx="14" fill="#7dd3fc" fill-opacity="0.14" stroke="#7dd3fc" stroke-opacity="0.4" stroke-width="1.4"/>
+  <path d="M38 26H226L238 38V166L226 178H38L26 166V38L38 26Z" fill="#141621" stroke="#283548" stroke-width="1.3"/>
+  <path d="M113 46H151L159 54V92L151 100H113L105 92V54L113 46Z" fill="#38bdf8" fill-opacity="0.14" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.3"/>
   <path d="M132 58.5L135.5 69.5L146.5 73L135.5 76.5L132 87.5L128.5 76.5L117.5 73L128.5 69.5L132 58.5Z" fill="#7dd3fc"/>
-  <text x="132" y="129" text-anchor="middle" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="21" font-weight="750" letter-spacing="-0.3">AI Agent</text>
+  <text x="132" y="129" text-anchor="middle" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="21" font-weight="750" letter-spacing="-0.3">AI Agent</text>
   <text x="132" y="155" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" font-weight="600">MCP · CLI</text>
 
   <!-- ARROW 1 -> 2 -->
-  <line x1="244" y1="102" x2="300" y2="102" stroke="url(#wf-a1)" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M294 93.5L306 102L294 110.5" stroke="#ee7b4a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="244" y1="102" x2="300" y2="102" stroke="url(#wf-a1)" stroke-width="2.8" stroke-linecap="square"/>
+  <path d="M294 93.5L306 102L294 110.5" stroke="#818cf8" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter"/>
 
-  <!-- CARD 2: DECKMASTER -->
-  <rect x="312" y="20" width="236" height="164" rx="18" fill="url(#wf-card-c)" stroke="#ee7b4a" stroke-opacity="0.65" stroke-width="1.6"/>
-  <!-- Centered Kinetic Stage & Play emblem aligned with sibling icons -->
-  <g transform="translate(396.5, 42) scale(0.7)">
-    <g transform="rotate(8 54 34)">
-      <rect x="26" y="14" width="54" height="37" rx="9" fill="#7dd3fc" fill-opacity="0.28" stroke="#7dd3fc" stroke-width="3"/>
-    </g>
-    <g transform="rotate(3 48 45)">
-      <rect x="19" y="23" width="56" height="39" rx="9.5" fill="#23221f" stroke="#f6f5f0" stroke-opacity="0.26" stroke-width="2"/>
-    </g>
-    <rect x="11" y="34" width="60" height="44" rx="10.5" fill="#ee7b4a"/>
-    <path d="M35.2 46.8L52.6 55.2L35.2 63.6V46.8Z" fill="#161412"/>
-    <path d="M77 12L78.8 17.7L84.5 19.5L78.8 21.3L77 27L75.2 21.3L69.5 19.5L75.2 17.7L77 12Z" fill="#f5b865"/>
+  <!-- CARD 2: DECKTRON (APEX WING EMBLEM) -->
+  <path d="M326 20H534L548 34V170L534 184H326L312 170V34L326 20Z" fill="url(#wf-card-c)" stroke="#818cf8" stroke-opacity="0.72" stroke-width="1.6"/>
+  <!-- Centered D3 Apex Wing emblem aligned with sibling icons -->
+  <g transform="translate(399, 41) scale(0.485)">
+    <path d="M12 16L48 30L64 12L80 30L116 16L106 68L64 120L22 68L12 16Z" fill="#0d0e15"/>
+    <path d="M16 21L47 34L44 54L24 44L16 21Z" fill="#818cf8"/>
+    <path d="M112 21L81 34L84 54L104 44L112 21Z" fill="#818cf8"/>
+    <path d="M64 15L75 31L71 48H57L53 31L64 15Z" fill="#f1f5f9"/>
+    <path d="M27 51L60 61V70L34 64L27 51Z" fill="#ee7b4a"/>
+    <path d="M101 51L68 61V70L94 64L101 51Z" fill="#ee7b4a"/>
+    <path d="M26 68L57 76L57 104L32 82L26 68Z" fill="#cbd5e1"/>
+    <path d="M102 68L71 76L71 104L96 82L102 68Z" fill="#cbd5e1"/>
+    <path d="M64 74L70 84L64 115L58 84L64 74Z" fill="#818cf8"/>
+    <path d="M64 26L68 34L64 41L60 34L64 26Z" fill="#38bdf8"/>
   </g>
-  <text x="430" y="131" text-anchor="middle" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.4">DeckMaster</text>
-  <text x="430" y="157" text-anchor="middle" fill="#ee7b4a" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" font-weight="600">slides/*.html</text>
+  <text x="430" y="131" text-anchor="middle" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="22.5" font-weight="800" letter-spacing="0.4">DECKTRON</text>
+  <text x="430" y="157" text-anchor="middle" fill="#a5b4fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" font-weight="600">slides/*.html</text>
 
   <!-- ARROW 2 -> 3 -->
-  <line x1="554" y1="102" x2="610" y2="102" stroke="url(#wf-a2)" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M604 93.5L616 102L604 110.5" stroke="#fbbf24" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="554" y1="102" x2="610" y2="102" stroke="url(#wf-a2)" stroke-width="2.8" stroke-linecap="square"/>
+  <path d="M604 93.5L616 102L604 110.5" stroke="#ee7b4a" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter"/>
 
   <!-- CARD 3: BROWSER STUDIO -->
-  <rect x="622" y="26" width="212" height="152" rx="16" fill="#171715" stroke="#383026" stroke-width="1.3"/>
-  <rect x="701" y="46" width="54" height="54" rx="14" fill="#ee7b4a" fill-opacity="0.16" stroke="#ee7b4a" stroke-opacity="0.44" stroke-width="1.4"/>
-  <path d="M722 62.5C722 61 723.7 60.1 725 60.9L739.5 70.1C740.7 70.9 740.7 72.7 739.5 73.5L725 82.7C723.7 83.5 722 82.6 722 81.1V62.5Z" fill="#ee7b4a"/>
-  <text x="728" y="129" text-anchor="middle" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="21" font-weight="750" letter-spacing="-0.3">Browser Studio</text>
-  <text x="728" y="155" text-anchor="middle" fill="#f5b865" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" font-weight="600">Web · PDF · .pptx</text>
+  <path d="M634 26H822L834 38V166L822 178H634L622 166V38L634 26Z" fill="#141621" stroke="#3b2c27" stroke-width="1.3"/>
+  <path d="M709 46H747L755 54V92L747 100H709L701 92V54L709 46Z" fill="#ee7b4a" fill-opacity="0.16" stroke="#ee7b4a" stroke-opacity="0.48" stroke-width="1.3"/>
+  <path d="M722 62.5L740.5 73L722 83.5V62.5Z" fill="#ee7b4a"/>
+  <text x="728" y="129" text-anchor="middle" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="21" font-weight="750" letter-spacing="-0.3">Browser Studio</text>
+  <text x="728" y="155" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" font-weight="600">Web · PDF · .pptx</text>
 
   <!-- BOTTOM FEEDBACK LOOP -->
-  <path d="M728 184V210C728 222 718 232 706 232H154C142 232 132 222 132 210V188" stroke="url(#wf-loop)" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round"/>
-  <path d="M124 195L132 183L140 195" stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="292" y="213" width="276" height="38" rx="19" fill="#181715" stroke="#3a342e" stroke-width="1.3"/>
-  <circle cx="318" cy="232" r="5.5" fill="#ee7b4a"/>
-  <text x="440" y="237" text-anchor="middle" fill="#f0eee8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="15" font-weight="650">Pin Feedback  →  Agent Fixes</text>
+  <path d="M728 184V220L716 232H144L132 220V188" stroke="url(#wf-loop)" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="square"/>
+  <path d="M124 195L132 183L140 195" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <path d="M302 213H558L568 223V241L558 251H302L292 241V223L302 213Z" fill="#151722" stroke="#353852" stroke-width="1.3"/>
+  <path d="M317 226L323 232L317 238L311 232L317 226Z" fill="#ee7b4a"/>
+  <text x="440" y="237" text-anchor="middle" fill="#f1f5f9" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="15" font-weight="650">Pin Feedback  →  Agent Fixes</text>
 </svg>

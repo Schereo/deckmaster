@@ -365,7 +365,7 @@ async function withTempFile<T>(
   data: string | Uint8Array,
   fn: (filePath: string) => Promise<T>,
 ): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "deckmaster-import-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "decktron-import-"));
   try {
     const filePath = path.join(dir, filename);
     await fs.writeFile(filePath, data);

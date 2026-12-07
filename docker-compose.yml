@@ -1,8 +1,8 @@
 services:
-  deckmaster:
+  decktron:
     build: .
-    image: deckmaster:latest
-    container_name: deckmaster
+    image: decktron:latest
+    container_name: decktron
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
@@ -18,7 +18,7 @@ services:
       - ./data:/app/data
       # Codex login for image generation (outside DATA_DIR, so git sync never sees it).
       - codex-login:/app/codex
-    # DeckMaster runs in Node.js without headless Chromium (~150-250 MB image, low RSS).
+    # Decktron runs in Node.js without headless Chromium (~150-250 MB image, low RSS).
     # Uncomment to enforce a hard memory limit on small VPS hosts:
     # mem_limit: 512m
 
