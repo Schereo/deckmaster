@@ -7,6 +7,7 @@ import JSZip from "jszip";
 import { createApp } from "../src/server/app.js";
 import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
 import { DeckStore, safeResolve } from "../src/server/store.js";
+import { assertPptxWithinLimits } from "../src/server/operations.js";
 import { FullDeckPayloadSchema, SyncBundleSchema } from "../src/shared/schema.js";
 
 const TINY_PNG = Buffer.from(
@@ -1189,5 +1190,27 @@ describe("DeckMaster Backend Server", () => {
 
     expect(mcpJson(await mcpCall(app, "delete_deck", { slug: "mcp-full" })).ok).toBe(true);
     expect((await mcpCall(app, "get_deck", { slug: "mcp-full" })).isError).toBe(true);
+  });
+
+  it("rejects PPTX zip bombs before importing and caps login bodies", async () => {
+    const bomb = new JSZip();
+    bomb.file("ppt/theme/theme1.xml", "<a:theme/>");
+    bomb.file("ppt/media/huge.bin", new Uint8Array(3 * 1024 * 1024), { compression: "DEFLATE" });
+    const bombBytes = new Uint8Array(await bomb.generateAsync({ type: "uint8array", compression: "DEFLATE" }));
+    expect(bombBytes.byteLength).toBeLessThan(64 * 1024);
+    await expect(assertPptxWithinLimits(bombBytes, 1024 * 1024)).rejects.toMatchObject({ statusCode: 413 });
+    await expect(assertPptxWithinLimits(new Uint8Array(await buildPptx()), 1024 * 1024)).resolves.toBeUndefined();
+    await expect(assertPptxWithinLimits(new Uint8Array(await buildPptx()), 1024 * 1024, 0)).rejects.toMatchObject({
+      statusCode: 413,
+    });
+    await expect(assertPptxWithinLimits(new Uint8Array([1, 2, 3]))).rejects.toMatchObject({ statusCode: 400 });
+
+    const app = createTestApp();
+    const res = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "x".repeat(32 * 1024) }),
+    });
+    expect(res.status).toBe(413);
   });
 });

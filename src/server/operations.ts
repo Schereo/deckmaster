@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import JSZip from "jszip";
 import { checkDeck, type CheckDeckResult } from "../cli/commands.js";
 import { importHtmlDeck, importPptxTheme } from "../cli/importers.js";
 import {
@@ -21,6 +22,69 @@ import { type DeckStore, StoreError, safeResolve } from "./store.js";
 
 export const MAX_ASSET_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024; // 25 MiB
+/** Upper bound for what a .pptx import may inflate to (theme XML + media), against zip bombs. */
+export const MAX_PPTX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024; // 100 MiB
+export const MAX_PPTX_MEDIA_FILES = 200;
+
+const PPTX_THEME_ENTRY = /^ppt\/theme\/theme\d*\.xml$/i;
+const PPTX_MEDIA_ENTRY = /^ppt\/media\/.+/i;
+
+/**
+ * Inflates every entry the PPTX importer would read, streaming with a running
+ * byte count, and rejects the archive before the importer touches it if it
+ * expands beyond the limits. Declared sizes in zip headers are not trusted.
+ */
+export async function assertPptxWithinLimits(
+  bytes: Uint8Array,
+  maxUncompressed = MAX_PPTX_UNCOMPRESSED_BYTES,
+  maxMediaFiles = MAX_PPTX_MEDIA_FILES,
+): Promise<void> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(bytes);
+  } catch {
+    throw new StoreError(400, "File is not a valid .pptx (zip) archive");
+  }
+  const entries = Object.values(zip.files).filter(
+    (f) => !f.dir && (PPTX_THEME_ENTRY.test(f.name) || PPTX_MEDIA_ENTRY.test(f.name)),
+  );
+  if (entries.filter((f) => PPTX_MEDIA_ENTRY.test(f.name)).length > maxMediaFiles) {
+    throw new StoreError(413, `PPTX contains more than ${maxMediaFiles} media files`);
+  }
+
+  let total = 0;
+  for (const entry of entries) {
+    await new Promise<void>((resolve, reject) => {
+      const stream = entry.nodeStream("nodebuffer");
+      let done = false;
+      stream
+        .on("data", (chunk: Buffer) => {
+          if (done) return;
+          total += chunk.byteLength;
+          if (total > maxUncompressed) {
+            done = true;
+            stream.pause();
+            reject(
+              new StoreError(
+                413,
+                `PPTX expands beyond ${Math.round(maxUncompressed / 1024 / 1024)}MB when unpacked`,
+              ),
+            );
+          }
+        })
+        .on("error", () => {
+          if (done) return;
+          done = true;
+          reject(new StoreError(400, `Corrupt entry in .pptx: ${entry.name}`));
+        })
+        .on("end", () => {
+          if (done) return;
+          done = true;
+          resolve();
+        });
+    });
+  }
+}
 
 /** Accepts a safe asset filename as-is, or slugifies its stem while keeping the extension. */
 export function sanitizeAssetFilename(rawName: string): string {
@@ -183,6 +247,7 @@ export async function importPptxThemeFromBytes(
   if (await store.getTheme(name)) {
     throw new StoreError(409, `Theme "${name}" already exists`);
   }
+  await assertPptxWithinLimits(input.bytes);
 
   return withTempFile("theme.pptx", input.bytes, async (filePath) => {
     try {

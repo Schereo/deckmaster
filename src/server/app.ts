@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Context } from "hono";
 import { z } from "zod";
 import {
@@ -222,6 +223,12 @@ export function createApp(options: CreateAppOptions): Hono {
   app.get("/api/health", (c) => c.json({ ok: true, version: "0.1.0" }));
 
   app.get("/api/auth/status", (c) => c.json(auth.getStatus(c)));
+
+  // Login is reachable without credentials: never buffer more than a small JSON body.
+  app.use(
+    "/api/auth/*",
+    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "Payload too large" }, 413) }),
+  );
 
   app.post("/api/auth/login", async (c) => {
     const body = (await readJsonBody(c)) as { password?: unknown; token?: unknown };
