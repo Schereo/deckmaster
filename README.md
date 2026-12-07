@@ -35,22 +35,6 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
   <img src="docs/graphics/bento.svg" alt="DeckMaster feature highlights" width="100%" />
 </div>
 
-## Visual Tour
-
-<div align="center">
-
-| Deck Library & Tag Filters | Live 1920×1080 Presenter |
-| :---: | :---: |
-| <img src="docs/screenshots/dashboard.png" alt="DeckMaster Deck Library" /> | <img src="docs/screenshots/presenter.png" alt="DeckMaster Live Presenter" /> |
-
-</div>
-
-<div align="center">
-  <img src="docs/screenshots/review-comments.png" alt="Visual element-pinned review comments with CSS selector and one-click AI prompt" width="100%" />
-  <br />
-  <sub><strong>Pin feedback directly on slides (<code>C</code>):</strong> captures exact CSS selector, text snippet &amp; computed styles for your AI agent.</sub>
-</div>
-
 ---
 
 ## Quickstart
