@@ -3,7 +3,7 @@ import { escapeHtml, slugify } from "../../shared/utils.js";
 import {
   ApiError,
   AuthStatus,
-  buildTokenOverrideCss,
+  buildSlideMarkup,
   createDeck,
   deleteDeck,
   duplicateDeck,
@@ -12,11 +12,9 @@ import {
   listDecks,
   listThemes,
   logout,
-  namespaceSvgIds,
-  resolveSlideAssetUrls,
-  scopeCss,
   updateDeck,
 } from "../api.js";
+import { createStandaloneFrame, type SlideFrame } from "../slide-frame.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import { brandMark, icon, type IconName } from "../ui/icons.js";
 import { toggleMenu, type MenuItem } from "../ui/menu.js";
@@ -83,6 +81,12 @@ export class DashboardView {
 
   private resizeObserver: ResizeObserver;
   private gridEl!: HTMLElement;
+  /** The card grid and its cards, kept between filter changes. */
+  private gridListEl: HTMLElement | null = null;
+  private gridDecks: DeckSummary[] | null = null;
+  private cards = new Map<string, HTMLElement>();
+  private newTileEl: HTMLElement | null = null;
+  private noMatchEl: HTMLElement | null = null;
   private tagBarEl!: HTMLElement;
   private navActionsEl!: HTMLElement;
   private searchInputEl!: HTMLInputElement;
@@ -386,12 +390,12 @@ export class DashboardView {
   }
 
   private renderGrid(): void {
-    this.resizeObserver.disconnect();
     const countEl = this.mountEl.querySelector("[data-deck-count]") as HTMLElement;
     this.renderTagBar();
 
     if (this.loading) {
       countEl.textContent = "";
+      this.dropGrid();
       this.gridEl.innerHTML = `
         <div class="dm-ui-deck-grid" aria-busy="true" aria-label="Loading decks">
           ${`<div><div class="dm-ui-skel-box"></div><div class="dm-ui-skel-line"></div><div class="dm-ui-skel-line"></div></div>`.repeat(3)}
@@ -402,6 +406,7 @@ export class DashboardView {
 
     if (this.loadError) {
       countEl.textContent = "";
+      this.dropGrid();
       this.gridEl.innerHTML = emptyState({
         icon: "alert",
         title: "Couldn’t load your decks",
@@ -435,6 +440,7 @@ export class DashboardView {
           : `${filtered.length} of ${plural(this.decks.length, "deck")}`;
 
     if (this.decks.length === 0) {
+      this.dropGrid();
       this.gridEl.innerHTML = emptyState({
         icon: "stack",
         title: "No decks yet",
@@ -447,8 +453,21 @@ export class DashboardView {
       return;
     }
 
+    // Filtering shows and hides cards that stay in place. Each preview is its
+    // own frame, and rebuilding them on every keystroke would reload them all.
+    const grid = this.ensureGrid();
+    const visible = new Set(filtered.map((d) => d.slug));
+    for (const [slug, card] of this.cards) {
+      card.hidden = !visible.has(slug);
+    }
+    if (this.newTileEl) this.newTileEl.hidden = Boolean(this.searchQuery);
+    grid.hidden = filtered.length === 0;
+
+    this.noMatchEl?.remove();
+    this.noMatchEl = null;
     if (filtered.length === 0) {
-      this.gridEl.innerHTML = emptyState({
+      const holder = document.createElement("div");
+      holder.innerHTML = emptyState({
         icon: "search",
         title: `Nothing matches “${escapeHtml(this.searchInputEl.value.trim())}”`,
         text:
@@ -460,101 +479,100 @@ export class DashboardView {
           ${this.activeTag !== null ? `<button type="button" class="dm-ui-btn" data-clear-tag>Search all decks</button>` : ""}
         `,
       });
-      this.gridEl.querySelector("[data-clear-search]")?.addEventListener("click", () => {
+      holder.querySelector("[data-clear-search]")?.addEventListener("click", () => {
         this.clearSearch();
         this.searchInputEl.focus();
       });
-      this.gridEl.querySelector("[data-clear-tag]")?.addEventListener("click", () => {
+      holder.querySelector("[data-clear-tag]")?.addEventListener("click", () => {
         this.setActiveTag(null);
       });
-      return;
+      this.gridEl.appendChild(holder);
+      this.noMatchEl = holder;
     }
+  }
+
+  private dropGrid(): void {
+    this.resizeObserver.disconnect();
+    this.cards.clear();
+    this.gridListEl = null;
+    this.newTileEl = null;
+    this.noMatchEl = null;
+    this.gridDecks = null;
+  }
+
+  /** Builds the card grid once per loaded deck list and reuses it afterwards. */
+  private ensureGrid(): HTMLElement {
+    if (this.gridListEl && this.gridDecks === this.decks && this.gridListEl.isConnected) {
+      return this.gridListEl;
+    }
+    this.dropGrid();
 
     const grid = document.createElement("div");
     grid.className = "dm-ui-deck-grid";
     if (this.animateNextGrid) grid.classList.add("is-entering");
     this.animateNextGrid = false;
 
-    filtered.forEach((deck, idx) => {
-      const card = this.createDeckCard(deck, idx);
+    const frames: SlideFrame[] = [];
+    this.decks.forEach((deck, idx) => {
+      const card = this.createDeckCard(deck, frames);
       card.style.setProperty("--dm-ui-i", String(Math.min(idx, 10)));
       grid.appendChild(card);
+      this.cards.set(deck.slug, card);
     });
 
-    if (!this.searchQuery) {
-      const tile = document.createElement("button");
-      tile.type = "button";
-      tile.className = "dm-ui-new-tile";
-      tile.style.setProperty("--dm-ui-i", String(Math.min(filtered.length, 11)));
-      tile.innerHTML = `<span class="dm-ui-new-tile-icon">${icon("plus", 16)}</span><span>New deck</span>`;
-      tile.addEventListener("click", () => {
-        void this.startNewDeck();
-      });
-      grid.appendChild(tile);
-    }
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "dm-ui-new-tile";
+    tile.style.setProperty("--dm-ui-i", String(Math.min(this.decks.length, 11)));
+    tile.innerHTML = `<span class="dm-ui-new-tile-icon">${icon("plus", 16)}</span><span>New deck</span>`;
+    tile.addEventListener("click", () => {
+      void this.startNewDeck();
+    });
+    grid.appendChild(tile);
 
     this.gridEl.innerHTML = "";
     this.gridEl.appendChild(grid);
+    frames.forEach((frame) => frame.ensureWritten());
+
+    this.gridListEl = grid;
+    this.newTileEl = tile;
+    this.gridDecks = this.decks;
+    return grid;
   }
 
-  private createDeckCard(deck: DeckSummary, idx: number): HTMLElement {
+  private createDeckCard(deck: DeckSummary, frames: SlideFrame[]): HTMLElement {
     const card = document.createElement("article");
     card.className = "dm-ui-deck-card";
 
-    const scopeId = `dm-card-preview-${idx}`;
     const preview = document.createElement("a");
     preview.className = "dm-ui-card-preview";
-    preview.id = scopeId;
     preview.setAttribute("aria-label", `Present ${deck.title}`);
     this.bindLink(preview, this.deckRoute(deck));
 
     if (deck.firstSlideHtml) {
-      const styleEl = document.createElement("style");
-      styleEl.textContent = [
-        scopeCss(deck.themeCss || "", `#${scopeId}`),
-        buildTokenOverrideCss(deck.tokens || {}, `#${scopeId}`),
-        scopeCss(deck.deckCss || "", `#${scopeId}`),
-      ].join("\n");
-      preview.appendChild(styleEl);
-
+      // The first slide, rendered like every slide: in a frame that cannot run
+      // scripts and whose CSS cannot reach this page.
       const stage = document.createElement("div");
       stage.className = "dm-ui-card-preview-stage";
-      const slide = document.createElement("section");
-      slide.className = "dm-slide slide active";
-      slide.innerHTML = namespaceSvgIds(
-        resolveSlideAssetUrls(
-          deck.firstSlideHtml,
-          deck.slug,
+      const frame = createStandaloneFrame({
+        markup: buildSlideMarkup(
+          { id: "preview", file: "preview.html", title: deck.title, notes: "", hidden: false, html: deck.firstSlideHtml },
+          0,
+          1,
+          { slug: deck.slug, brand: deck.brand, sections: {}, demoBaseUrl: "" },
           deck.shareToken,
         ),
-        `dm-card-${idx}`,
-      );
-
-      if (deck.brand?.name || deck.brand?.sublabel || deck.brand?.logoSvg) {
-        const brand = document.createElement("div");
-        brand.className = "dm-brand";
-        if (deck.brand.logoSvg) brand.innerHTML = namespaceSvgIds(deck.brand.logoSvg, `dm-card-brand-${idx}`);
-        if (deck.brand.name) brand.appendChild(document.createTextNode(deck.brand.name));
-        if (deck.brand.sublabel) {
-          const div = document.createElement("span");
-          div.className = "div";
-          const sub = document.createElement("span");
-          sub.className = "sub";
-          sub.textContent = deck.brand.sublabel;
-          brand.appendChild(div);
-          brand.appendChild(sub);
-        }
-        slide.appendChild(brand);
-      }
-
-      stage.appendChild(slide);
+        styles: {
+          themeCss: deck.themeCss || "",
+          tokens: deck.tokens || {},
+          deckCss: deck.deckCss || "",
+        },
+        title: `First slide of ${deck.title}`,
+      });
+      frames.push(frame);
+      stage.appendChild(frame.el);
       preview.appendChild(stage);
       this.resizeObserver.observe(preview);
-      requestAnimationFrame(() => {
-        if (preview.clientWidth > 0) {
-          stage.style.transform = `scale(${preview.clientWidth / 1920})`;
-        }
-      });
     } else {
       const empty = document.createElement("div");
       empty.className = "dm-ui-card-preview-empty";
@@ -568,6 +586,17 @@ export class DashboardView {
     play.innerHTML = `${icon("play", 13)}Present`;
     preview.appendChild(play);
 
+    const body = document.createElement("div");
+    body.className = "dm-ui-card-body";
+    this.renderCardBody(body, deck);
+
+    card.appendChild(preview);
+    card.appendChild(body);
+    return card;
+  }
+
+  /** Fills in a card's text and actions. Called again when a deck's tags change. */
+  private renderCardBody(body: HTMLElement, deck: DeckSummary): void {
     // Signed-in admins get every action. Invited collaborators see their role;
     // reviewers cannot edit, and only admins may duplicate or delete.
     const role = deck.accessRole;
@@ -575,8 +604,6 @@ export class DashboardView {
     const canManage = !role || role === "admin";
     const roleLabel = role === "editor" ? "Editor access" : role === "reviewer" ? "Reviewer access" : "";
 
-    const body = document.createElement("div");
-    body.className = "dm-ui-card-body";
     body.innerHTML = `
       <div class="dm-ui-card-main">
         <h2 class="dm-ui-card-title"><a data-open title="${escapeHtml(deck.title)}">${escapeHtml(deck.title)}</a></h2>
@@ -650,10 +677,6 @@ export class DashboardView {
         { align: "end" },
       );
     });
-
-    card.appendChild(preview);
-    card.appendChild(body);
-    return card;
   }
 
   private async copyDeckLink(deck: DeckSummary): Promise<void> {
@@ -974,6 +997,8 @@ export class DashboardView {
         deck.tags = res.manifest.tags;
         this.closeModal();
         this.opts.onNotify("Tags saved", "success");
+        const body = this.cards.get(deck.slug)?.querySelector<HTMLElement>(".dm-ui-card-body");
+        if (body) this.renderCardBody(body, deck);
         this.renderGrid();
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {

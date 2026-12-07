@@ -131,6 +131,31 @@ body.dm-stacked .dm-frame > .slide {
   z-index: 1;
 }
 
+/* ---------- Sandboxed slide frames ----------
+   In the app, a slide is a wrapper (.dm-slide--framed) around an iframe that
+   holds the authored content. The wrapper is shown, hidden and scaled like any
+   slide; the iframe paints the slide itself. */
+.dm-slide--framed {
+  background: transparent;
+}
+
+.dm-slide--framed > .dm-slide-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  background: transparent;
+  /* Previews are pictures. Live frames opt in to pointer input below. */
+  pointer-events: none;
+}
+
+.dm-slide--live > .dm-slide-frame {
+  pointer-events: auto;
+}
+
 /* ---------- Slide Auto-Chrome ---------- */
 .dm-brand {
   position: absolute;

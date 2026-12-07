@@ -25,7 +25,7 @@ Every slide must look intentional, scannable in under 5 seconds, and completely 
    - Alternate across: hero title (`.fill`), 2-column split (`.duo`), big-number anchor (`.stat`), browser screenshot frame (`.shot`), 3/4-up comparison (`.grid-3` / `.grid-4`), section `.divider`, and `.closing`.
 4. **No Generic Chrome or Scripts:**
    - Do **not** manually add `.dm-brand`, `.dm-secchip`, `.dm-pageno`, or `.dm-live` inside `slides/*.html`—the stage injects them from `deck.json`.
-   - Never put `<script>` tags inside slide fragments (`deckmaster check` rejects them).
+   - Never put `<script>` tags inside slide fragments (`deckmaster check` rejects them). The app renders slides in a sandbox without scripts, so inline handlers (`onclick=…`), `javascript:` links and script-driven embeds do nothing either.
 5. **Check `.duo` inside `.content` with headers:**
    - `.duo` defaults to `height: 100%`. If placed beneath `.kicker` + `.h2`, constrain it in `theme.css` with `.content > .duo { height: auto; flex: 1; min-height: 0; }`.
 

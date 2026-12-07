@@ -1185,6 +1185,12 @@ export function createApp(options: CreateAppOptions): Hono {
       "Content-Type": asset.mimeType,
       "Cache-Control": "private, max-age=300",
       "Accept-Ranges": "bytes",
+      // Assets are uploaded by collaborators. An SVG opened directly is a
+      // document on this origin and would run its scripts with the viewer's
+      // session. `sandbox` gives it an opaque origin and no scripts; images,
+      // fonts and video embedded in slides are unaffected by it.
+      "Content-Security-Policy": "sandbox",
+      "X-Content-Type-Options": "nosniff",
     };
     // Byte ranges: Safari only plays <video> when the server answers them.
     const range = c.req.header("range")?.match(/^bytes=(\d*)-(\d*)$/);
@@ -1234,6 +1240,11 @@ export function createApp(options: CreateAppOptions): Hono {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Disposition": `attachment; filename="${slug}.html"`,
+        // The file carries authored slide HTML and its own player script. It is
+        // a download, but should a browser ever render it from this origin, it
+        // runs without access to it.
+        "Content-Security-Policy": "sandbox allow-scripts allow-popups",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   });

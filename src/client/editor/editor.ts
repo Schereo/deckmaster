@@ -10,8 +10,6 @@ import { escapeHtml } from "../../shared/utils.js";
 import {
   addSlide,
   ApiError,
-  applyDeckStylesToDocument,
-  createSlideElement,
   deleteSlide,
   getTheme,
   listThemes,
@@ -23,6 +21,14 @@ import {
   uploadAsset,
 } from "../api.js";
 import { getInitials } from "../collab.js";
+import {
+  createSlideFrame,
+  holeClipPath,
+  isElementNode,
+  setActiveDeckStyles,
+  type SlideFrame,
+  updateSlideFrame,
+} from "../slide-frame.js";
 import { bindThemeToggleButton } from "../ui-theme.js";
 import { icon } from "../ui/icons.js";
 import { toggleMenu } from "../ui/menu.js";
@@ -261,7 +267,16 @@ export class EditorStudio {
   private canvasWrapEl!: HTMLElement;
   private canvasFrameEl!: HTMLElement;
   private stageEl!: HTMLElement;
+  /** The canvas: one sandboxed frame, updated in place as slides change. */
+  private canvasFrame: SlideFrame | null = null;
+  /** The slide's root element inside the canvas frame. */
   private currentSlideEl: HTMLElement | null = null;
+  /** Transparent layer over the canvas that turns pointer input into edits. */
+  private guardEl!: HTMLElement;
+  private editObserver: MutationObserver;
+  private editSizeObserver: ResizeObserver;
+  /** Filmstrip rows by slide id. Kept across renders so frames are not rebuilt. */
+  private thumbItems = new Map<string, { item: HTMLElement; frame: SlideFrame }>();
   private inspectorBodyEl!: HTMLElement;
   private saveStatusEl!: HTMLElement;
   private livePillEl!: HTMLElement;
@@ -305,6 +320,25 @@ export class EditorStudio {
       this.syncCommentsOverlay();
     });
     this.resizeObserver.observe(this.canvasWrapEl);
+
+    // Typing happens inside the frame, where this document hears no events.
+    // Changes to the text being edited are observed instead.
+    this.editObserver = new MutationObserver((mutations) => {
+      const active = this.activeEditableEl;
+      if (!active) return;
+      const edited = mutations.some(
+        (m) =>
+          !(
+            m.type === "attributes" &&
+            m.target === active &&
+            (m.attributeName === "class" || m.attributeName === "contenteditable")
+          ),
+      );
+      if (edited) this.markSlideHtmlDirty();
+      this.syncEditGuard();
+    });
+    this.editSizeObserver = new ResizeObserver(() => this.syncEditGuard());
+    window.addEventListener("focus", this.handleWindowFocus);
 
     // Thumbnails scale to whatever width the filmstrip gives them.
     this.thumbObserver = new ResizeObserver((entries) => {
@@ -573,7 +607,10 @@ export class EditorStudio {
     }
     this.resizeObserver.disconnect();
     this.thumbObserver.disconnect();
+    this.editObserver.disconnect();
+    this.editSizeObserver.disconnect();
     window.removeEventListener("keydown", this.handleKeyDown);
+    window.removeEventListener("focus", this.handleWindowFocus);
     this.rootEl.remove();
   }
 
@@ -790,18 +827,22 @@ export class EditorStudio {
       });
     });
     this.formatColorInputEl.addEventListener("input", () => {
-      if (!this.activeEditableEl) return;
-      document.execCommand("styleWithCSS", false, "true");
-      document.execCommand("foreColor", false, this.formatColorInputEl.value);
+      const doc = this.canvasFrame?.doc;
+      if (!this.activeEditableEl || !doc) return;
+      doc.execCommand("styleWithCSS", false, "true");
+      doc.execCommand("foreColor", false, this.formatColorInputEl.value);
       this.markSlideHtmlDirty();
     });
 
     // Stage inline editing interactions
-    this.stageEl.addEventListener("mouseover", this.handleStageMouseOver);
-    this.stageEl.addEventListener("mouseout", this.handleStageMouseOut);
-    this.stageEl.addEventListener("click", this.handleStageClick);
-    this.stageEl.addEventListener("input", this.handleStageInput);
-    this.stageEl.addEventListener("focusout", this.handleStageFocusOut);
+    // The slide sits in a frame that cannot run scripts, so pointer input over
+    // it is taken by a guard layer here and resolved by hit-testing the frame.
+    this.guardEl = document.createElement("div");
+    this.guardEl.className = "dm-ui-edit-guard";
+    this.stageEl.appendChild(this.guardEl);
+    this.guardEl.addEventListener("pointermove", this.handleGuardMove);
+    this.guardEl.addEventListener("pointerleave", this.handleGuardLeave);
+    this.guardEl.addEventListener("click", this.handleGuardClick);
 
     // Tabs
     this.rootEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
@@ -855,8 +896,6 @@ export class EditorStudio {
   }
 
   private renderFilmstrip(): void {
-    this.thumbObserver.disconnect();
-    this.filmstripListEl.innerHTML = "";
     const countEl = this.rootEl.querySelector("[data-el='slide-count']");
     if (countEl) countEl.textContent = String(this.deck.slides.length);
 
@@ -867,139 +906,215 @@ export class EditorStudio {
       }
     }
 
+    // Rows are kept and updated in place. Rebuilding them would recreate every
+    // thumbnail frame, and moving a frame in the DOM makes the browser reload it.
+    const seen = new Set<string>();
+    let cursor = this.filmstripListEl.firstElementChild;
+
     this.deck.slides.forEach((slide, index) => {
+      let entry = this.thumbItems.get(slide.id);
+      if (!entry) {
+        entry = this.createThumbItem(slide, index);
+        this.thumbItems.set(slide.id, entry);
+      } else {
+        updateSlideFrame(
+          entry.frame,
+          slide,
+          index,
+          this.deck.slides.length,
+          this.deck.manifest,
+          this.opts.token,
+        );
+      }
+      seen.add(slide.id);
+
+      const { item } = entry;
       const selected = index === this.activeIndex;
-      const item = document.createElement("div");
       item.className = `dm-ui-thumb-item${selected ? " is-selected" : ""}${
         slide.hidden ? " is-hidden-slide" : ""
       }`;
-      item.draggable = true;
-      item.tabIndex = 0;
-      item.setAttribute("role", "button");
       item.setAttribute("aria-label", `Slide ${index + 1}: ${slide.title}${slide.hidden ? " (hidden)" : ""}`);
       if (selected) item.setAttribute("aria-current", "true");
-      item.dataset.slideId = slide.id;
+      else item.removeAttribute("aria-current");
 
-      const num = document.createElement("span");
-      num.className = "dm-ui-thumb-num";
-      num.textContent = String(index + 1);
-
-      const main = document.createElement("div");
-      main.className = "dm-ui-thumb-main";
-
-      const box = document.createElement("div");
-      box.className = "dm-ui-thumb-box";
-      const miniStage = document.createElement("div");
-      miniStage.className = "dm-ui-thumb-stage";
-      const miniSlide = createSlideElement(
-        slide,
-        index,
-        this.deck.slides.length,
-        this.deck.manifest,
-        this.opts.token,
-        { active: true, namespaceSvgIds: true },
-      );
-      miniStage.appendChild(miniSlide);
-      box.appendChild(miniStage);
-      this.thumbObserver.observe(box);
-
-      const presenceBadgeWrap = document.createElement("div");
-      presenceBadgeWrap.className = "dm-ui-thumb-presence";
-      presenceBadgeWrap.dataset.slidePresence = slide.id;
-      this.populateThumbPresence(presenceBadgeWrap, slide.id);
-      box.appendChild(presenceBadgeWrap);
+      (item.querySelector(".dm-ui-thumb-num") as HTMLElement).textContent = String(index + 1);
+      const presence = item.querySelector<HTMLElement>("[data-slide-presence]");
+      if (presence) this.populateThumbPresence(presence, slide.id);
 
       const commentCount = openCountBySlide.get(slide.id) ?? 0;
-      const foot = document.createElement("div");
-      foot.className = "dm-ui-thumb-foot";
-      foot.innerHTML = `
+      (item.querySelector(".dm-ui-thumb-foot") as HTMLElement).innerHTML = `
         <span class="dm-ui-thumb-title" title="${escapeHtml(slide.title)}">${escapeHtml(slide.title)}</span>
         ${slide.hidden ? `<span class="dm-ui-thumb-flag" title="Hidden from the presentation">${icon("eye-off", 13)}</span>` : ""}
         ${commentCount > 0 ? `<span class="dm-ui-num" title="${commentCount} open comment${commentCount === 1 ? "" : "s"}">${commentCount}</span>` : ""}
       `;
 
-      main.appendChild(box);
-      main.appendChild(foot);
-      item.appendChild(num);
-      item.appendChild(main);
-
-      item.addEventListener("keydown", (e) => {
-        if (e.target !== item) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          if (index !== this.activeIndex) void this.switchSlide(index, true);
-        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          const next = index + (e.key === "ArrowDown" ? 1 : -1);
-          if (next >= 0 && next < this.deck.slides.length) void this.switchSlide(next, true);
-        }
-      });
-
-      item.addEventListener("click", () => {
-        if (index !== this.activeIndex) {
-          void this.switchSlide(index);
-        }
-      });
-
-      item.addEventListener("dragstart", (e) => {
-        this.draggedSlideId = slide.id;
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", slide.id);
-        }
-      });
-
-      item.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        if (this.draggedSlideId && this.draggedSlideId !== slide.id) {
-          item.classList.add("is-drag-over");
-        }
-      });
-
-      item.addEventListener("dragleave", () => {
-        item.classList.remove("is-drag-over");
-      });
-
-      item.addEventListener("drop", (e) => {
-        e.preventDefault();
-        item.classList.remove("is-drag-over");
-        const sourceId = this.draggedSlideId;
-        this.draggedSlideId = null;
-        if (sourceId && sourceId !== slide.id) {
-          void this.handleReorder(sourceId, slide.id);
-        }
-      });
-
-      item.addEventListener("dragend", () => {
-        this.draggedSlideId = null;
-        this.filmstripListEl
-          .querySelectorAll(".is-drag-over")
-          .forEach((n) => n.classList.remove("is-drag-over"));
-      });
-
-      this.filmstripListEl.appendChild(item);
+      if (item === cursor) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        this.filmstripListEl.insertBefore(item, cursor);
+        entry.frame.ensureWritten();
+      }
     });
+
+    for (const [slideId, entry] of this.thumbItems) {
+      if (seen.has(slideId)) continue;
+      const box = entry.item.querySelector(".dm-ui-thumb-box");
+      if (box) this.thumbObserver.unobserve(box);
+      entry.item.remove();
+      this.thumbItems.delete(slideId);
+    }
+  }
+
+  private createThumbItem(slide: SlideWithHtml, index: number): { item: HTMLElement; frame: SlideFrame } {
+    const slideId = slide.id;
+    // Rows outlive reorders, so handlers look the slide up instead of
+    // remembering the position it had when the row was built.
+    const indexNow = (): number => this.deck.slides.findIndex((s) => s.id === slideId);
+
+    const item = document.createElement("div");
+    item.draggable = true;
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    item.dataset.slideId = slideId;
+
+    const num = document.createElement("span");
+    num.className = "dm-ui-thumb-num";
+
+    const main = document.createElement("div");
+    main.className = "dm-ui-thumb-main";
+
+    const box = document.createElement("div");
+    box.className = "dm-ui-thumb-box";
+    const miniStage = document.createElement("div");
+    miniStage.className = "dm-ui-thumb-stage";
+    const frame = createSlideFrame(
+      slide,
+      index,
+      this.deck.slides.length,
+      this.deck.manifest,
+      this.opts.token,
+      { mode: "static", active: true },
+    );
+    miniStage.appendChild(frame.el);
+    box.appendChild(miniStage);
+    this.thumbObserver.observe(box);
+
+    const presenceBadgeWrap = document.createElement("div");
+    presenceBadgeWrap.className = "dm-ui-thumb-presence";
+    presenceBadgeWrap.dataset.slidePresence = slideId;
+    box.appendChild(presenceBadgeWrap);
+
+    const foot = document.createElement("div");
+    foot.className = "dm-ui-thumb-foot";
+
+    main.appendChild(box);
+    main.appendChild(foot);
+    item.appendChild(num);
+    item.appendChild(main);
+
+    item.addEventListener("keydown", (e) => {
+      if (e.target !== item) return;
+      const index = indexNow();
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (index !== this.activeIndex) void this.switchSlide(index, true);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = index + (e.key === "ArrowDown" ? 1 : -1);
+        if (next >= 0 && next < this.deck.slides.length) void this.switchSlide(next, true);
+      }
+    });
+
+    item.addEventListener("click", () => {
+      const index = indexNow();
+      if (index >= 0 && index !== this.activeIndex) {
+        void this.switchSlide(index);
+      }
+    });
+
+    item.addEventListener("dragstart", (e) => {
+      this.draggedSlideId = slideId;
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", slideId);
+      }
+    });
+
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (this.draggedSlideId && this.draggedSlideId !== slideId) {
+        item.classList.add("is-drag-over");
+      }
+    });
+
+    item.addEventListener("dragleave", () => {
+      item.classList.remove("is-drag-over");
+    });
+
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      item.classList.remove("is-drag-over");
+      const sourceId = this.draggedSlideId;
+      this.draggedSlideId = null;
+      if (sourceId && sourceId !== slideId) {
+        void this.handleReorder(sourceId, slideId);
+      }
+    });
+
+    item.addEventListener("dragend", () => {
+      this.draggedSlideId = null;
+      this.filmstripListEl
+        .querySelectorAll(".is-drag-over")
+        .forEach((n) => n.classList.remove("is-drag-over"));
+    });
+
+    return { item, frame };
   }
 
   private renderActiveSlide(): void {
     this.clearActiveEditable();
-    this.stageEl.innerHTML = "";
     const slide = this.activeSlide;
     if (!slide) {
+      this.canvasFrame?.el.remove();
+      this.canvasFrame = null;
       this.currentSlideEl = null;
       return;
     }
 
-    const slideEl = createSlideElement(
-      slide,
-      this.activeIndex,
-      this.deck.slides.length,
-      this.deck.manifest,
-      this.opts.token,
-      { active: true, interactiveLive: false },
-    );
-    this.stageEl.appendChild(slideEl);
-    this.currentSlideEl = slideEl;
+    if (!this.canvasFrame) {
+      const frame = createSlideFrame(
+        slide,
+        this.activeIndex,
+        this.deck.slides.length,
+        this.deck.manifest,
+        this.opts.token,
+        { mode: "edit", active: true },
+      );
+      frame.el.classList.add("dm-slide--live");
+      frame.onContent(() => {
+        this.currentSlideEl = frame.root;
+        // Where the browser runs it, Ctrl/Cmd+S also works while typing on the slide.
+        frame.doc?.addEventListener("keydown", this.handleKeyDown);
+        this.syncCommentsOverlay();
+      });
+      this.canvasFrame = frame;
+      this.stageEl.insertBefore(frame.el, this.guardEl);
+      frame.ensureWritten();
+    } else {
+      // Forced: typing changes the frame's DOM without touching the stored
+      // markup, so "same markup as before" does not mean "nothing to redraw".
+      updateSlideFrame(
+        this.canvasFrame,
+        slide,
+        this.activeIndex,
+        this.deck.slides.length,
+        this.deck.manifest,
+        this.opts.token,
+        {},
+        true,
+      );
+    }
+    this.currentSlideEl = this.canvasFrame.root;
     this.syncCommentsOverlay();
   }
 
@@ -1019,7 +1134,7 @@ export class EditorStudio {
   private syncCommentsOverlay(): void {
     const slide = this.activeSlide;
     this.opts.commentsOverlay.setState({
-      slideEl: this.currentSlideEl,
+      surface: this.canvasFrame,
       slideId: slide?.id || "",
       comments: this.deck.comments,
       pinMode: this.pinMode,
@@ -1044,8 +1159,10 @@ export class EditorStudio {
 
   // ---------- Inline Contenteditable Stage ----------
 
-  private resolveEditableElement(target: EventTarget | null): HTMLElement | null {
-    if (!(target instanceof HTMLElement) || !this.currentSlideEl) return null;
+  private resolveEditableElement(target: unknown): HTMLElement | null {
+    // Elements here belong to the slide frame's window, so they are recognized
+    // by shape. `instanceof HTMLElement` would be false for every one of them.
+    if (!isElementNode(target) || !this.currentSlideEl) return null;
     if (!this.currentSlideEl.contains(target) || target === this.currentSlideEl) return null;
     if (target.closest(".dm-brand, .dm-secchip, .dm-pageno, .dm-live, svg")) return null;
     if (target.tagName === "IMG" || target.tagName === "HR") return null;
@@ -1055,7 +1172,7 @@ export class EditorStudio {
       const blockParent = target.closest(
         "h1,h2,h3,h4,h5,h6,p,li,blockquote,cite,td,th,.h1,.h2,.kicker,.sub,.lead,.v,.l,.s",
       );
-      if (blockParent instanceof HTMLElement && this.currentSlideEl.contains(blockParent)) {
+      if (isElementNode(blockParent) && this.currentSlideEl.contains(blockParent)) {
         return blockParent;
       }
     }
@@ -1073,9 +1190,11 @@ export class EditorStudio {
     return null;
   }
 
-  private handleStageMouseOver = (e: MouseEvent): void => {
+  private handleGuardMove = (e: PointerEvent): void => {
     if (this.pinMode) return;
-    const candidate = this.resolveEditableElement(e.target);
+    const candidate = this.resolveEditableElement(
+      this.canvasFrame?.elementFromPoint(e.clientX, e.clientY),
+    );
     if (this.hoveredEditableEl && this.hoveredEditableEl !== candidate) {
       this.hoveredEditableEl.classList.remove("dm-ui-editable-hover");
     }
@@ -1083,58 +1202,121 @@ export class EditorStudio {
     if (candidate && candidate !== this.activeEditableEl) {
       candidate.classList.add("dm-ui-editable-hover");
     }
+    this.guardEl.style.cursor = candidate ? "text" : "";
   };
 
-  private handleStageMouseOut = (e: MouseEvent): void => {
-    if (e.target === this.hoveredEditableEl && this.hoveredEditableEl) {
+  private handleGuardLeave = (): void => {
+    if (this.hoveredEditableEl) {
       this.hoveredEditableEl.classList.remove("dm-ui-editable-hover");
       this.hoveredEditableEl = null;
     }
   };
 
-  private handleStageClick = (e: MouseEvent): void => {
+  private handleGuardClick = (e: MouseEvent): void => {
     if (this.pinMode) return;
-    const editable = this.resolveEditableElement(e.target);
-    if (!editable) {
-      this.clearActiveEditable();
-      return;
-    }
-    if (editable === this.activeEditableEl) return;
+    const frame = this.canvasFrame;
+    const editable = this.resolveEditableElement(frame?.elementFromPoint(e.clientX, e.clientY));
+    if (editable === this.activeEditableEl && editable) return;
 
-    this.clearActiveEditable();
+    this.leaveActiveEditable();
+    if (!editable || !frame) return;
+
     editable.classList.remove("dm-ui-editable-hover");
     editable.classList.add("dm-ui-editable-active");
     editable.setAttribute("contenteditable", "true");
     this.activeEditableEl = editable;
+    this.editObserver.observe(editable, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    this.editSizeObserver.observe(editable);
+
+    frame.win?.focus();
     editable.focus();
+    this.placeCaretAt(frame, e.clientX, e.clientY);
+    this.syncEditGuard();
   };
+
+  /** Puts the text cursor where the click landed, as a native click would have. */
+  private placeCaretAt(frame: SlideFrame, clientX: number, clientY: number): void {
+    const doc = frame.doc;
+    const selection = frame.win?.getSelection();
+    if (!doc || !selection) return;
+    const { x, y } = frame.toFramePoint(clientX, clientY);
+    let range: Range | null = null;
+    const legacy = doc as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+    if (typeof doc.caretPositionFromPoint === "function") {
+      const pos = doc.caretPositionFromPoint(x, y);
+      if (pos) {
+        range = doc.createRange();
+        range.setStart(pos.offsetNode, pos.offset);
+        range.collapse(true);
+      }
+    } else if (typeof legacy.caretRangeFromPoint === "function") {
+      range = legacy.caretRangeFromPoint(x, y);
+    }
+    if (!range || !this.activeEditableEl?.contains(range.startContainer)) return;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  /**
+   * Opens a hole in the guard over the text being edited, so the cursor,
+   * selection and typing there are handled natively by the frame.
+   */
+  private syncEditGuard(): void {
+    const active = this.activeEditableEl;
+    if (!active) {
+      this.guardEl.style.clipPath = "";
+      return;
+    }
+    const r = active.getBoundingClientRect();
+    const pad = 8;
+    this.guardEl.style.clipPath = holeClipPath([
+      { left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 },
+    ]);
+  }
 
   private clearActiveEditable(): void {
     if (this.hoveredEditableEl) {
       this.hoveredEditableEl.classList.remove("dm-ui-editable-hover");
       this.hoveredEditableEl = null;
     }
+    this.editObserver.disconnect();
+    this.editSizeObserver.disconnect();
     if (this.activeEditableEl) {
       this.activeEditableEl.removeAttribute("contenteditable");
       this.activeEditableEl.classList.remove("dm-ui-editable-active");
       this.activeEditableEl = null;
     }
+    this.syncEditGuard();
   }
 
-  private handleStageInput = (): void => {
-    this.markSlideHtmlDirty();
-  };
-
-  private handleStageFocusOut = (e: FocusEvent): void => {
+  /** Ends inline editing and saves what was typed. */
+  private leaveActiveEditable(): void {
     if (!this.activeEditableEl) return;
-    const related = e.relatedTarget as HTMLElement | null;
-    if (related && (this.activeEditableEl.contains(related) || related.closest("[data-el='formatbar']"))) {
-      return;
-    }
     this.clearActiveEditable();
     if (this.saveStatus === "dirty") {
       void this.flushSlideHtmlSave();
     }
+  }
+
+  /**
+   * Focus came back from the slide frame to the app: the user clicked outside
+   * the slide. The format bar and dialogs act on the text being edited, so
+   * moving to them keeps the editing session open.
+   */
+  private handleWindowFocus = (): void => {
+    if (!this.activeEditableEl) return;
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLIFrameElement) return;
+      if (focused?.closest("[data-el='formatbar'], .dm-ui-modal-backdrop")) return;
+      if (document.querySelector(".dm-ui-modal-backdrop")) return;
+      this.leaveActiveEditable();
+    });
   };
 
   private markSlideHtmlDirty(): void {
@@ -1344,16 +1526,21 @@ export class EditorStudio {
       return;
     }
 
+    const doc = this.canvasFrame?.doc;
+    const win = this.canvasFrame?.win;
+    if (!doc || !win) return;
+
+    // Commands act on the selection inside the slide frame.
     this.activeEditableEl.focus();
     if (cmd === "bold" || cmd === "italic" || cmd === "underline") {
-      document.execCommand(cmd, false);
+      doc.execCommand(cmd, false);
     } else if (cmd === "clear") {
-      document.execCommand("removeFormat", false);
+      doc.execCommand("removeFormat", false);
     } else if (cmd === "code") {
-      const sel = window.getSelection();
+      const sel = win.getSelection();
       if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
         const range = sel.getRangeAt(0);
-        const codeEl = document.createElement("code");
+        const codeEl = doc.createElement("code");
         codeEl.className = "mono";
         codeEl.appendChild(range.extractContents());
         range.insertNode(codeEl);
@@ -1362,7 +1549,7 @@ export class EditorStudio {
       this.openLinkInsertModal();
       return;
     } else if (cmd === "size-up" || cmd === "size-down") {
-      const currentSize = parseFloat(window.getComputedStyle(this.activeEditableEl).fontSize || "28");
+      const currentSize = parseFloat(win.getComputedStyle(this.activeEditableEl).fontSize || "28");
       const next = Math.max(12, Math.min(240, Math.round(currentSize + (cmd === "size-up" ? 4 : -4))));
       this.activeEditableEl.style.fontSize = `${next}px`;
     }
@@ -1371,7 +1558,7 @@ export class EditorStudio {
   }
 
   private openLinkInsertModal(): void {
-    const sel = window.getSelection();
+    const sel = this.canvasFrame?.win?.getSelection() ?? null;
     const savedRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
 
     const backdrop = document.createElement("div");
@@ -1403,13 +1590,28 @@ export class EditorStudio {
     const apply = () => {
       const url = input.value.trim();
       close();
-      if (!url || !this.activeEditableEl) return;
+      const doc = this.canvasFrame?.doc;
+      if (!url || !this.activeEditableEl || !doc) return;
+      // Only ordinary links. A javascript: URL could not run inside the slide
+      // frame, but it has no business being stored either.
+      let parsed: URL;
+      try {
+        parsed = new URL(url, window.location.href);
+      } catch {
+        this.opts.onNotify("That doesn’t look like a link", "error");
+        return;
+      }
+      if (!["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) {
+        this.opts.onNotify("Links must start with http, https, mailto or tel", "error");
+        return;
+      }
+      this.canvasFrame?.win?.focus();
       this.activeEditableEl.focus();
       if (savedRange && sel) {
         sel.removeAllRanges();
         sel.addRange(savedRange);
       }
-      document.execCommand("createLink", false, url);
+      doc.execCommand("createLink", false, url);
       this.markSlideHtmlDirty();
     };
 
@@ -1739,7 +1941,8 @@ export class EditorStudio {
         const targetContainer =
           (this.currentSlideEl.querySelector(".content") as HTMLElement | null) ||
           this.currentSlideEl;
-        const shot = document.createElement("div");
+        // Built in the slide's own document, never in the app's.
+        const shot = this.currentSlideEl.ownerDocument.createElement("div");
         shot.className = "shot";
         shot.style.maxWidth = "860px";
         shot.style.marginTop = "24px";
@@ -1955,7 +2158,7 @@ export class EditorStudio {
         this.deck.themeCss = res.css;
         this.deck.themeManifest = res.manifest;
         this.currentThemeTokens = { ...(res.manifest.tokens || {}) };
-        applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+        setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
         this.renderInspectorBody();
       } catch (err) {
         this.opts.onNotify(err instanceof Error ? err.message : "Failed to preview theme", "error");
@@ -1970,14 +2173,14 @@ export class EditorStudio {
       picker.addEventListener("input", () => {
         this.draftTokens[key] = picker.value;
         textInput.value = picker.value;
-        applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+        setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
       });
       textInput.addEventListener("input", () => {
         this.draftTokens[key] = textInput.value.trim();
         if (/^#[0-9a-fA-F]{6}$/.test(textInput.value.trim())) {
           picker.value = textInput.value.trim();
         }
-        applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+        setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
       });
     });
 
@@ -1987,18 +2190,18 @@ export class EditorStudio {
       const px = `${radiusSlider.value}px`;
       radiusLabel.textContent = px;
       this.draftTokens["--dm-radius"] = px;
-      applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+      setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
     });
 
     const deckCssInput = this.inspectorBodyEl.querySelector("[data-theme='deck-css']") as HTMLTextAreaElement;
     deckCssInput.addEventListener("input", () => {
       this.draftDeckCss = deckCssInput.value;
-      applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+      setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
     });
 
     this.inspectorBodyEl.querySelector("[data-theme='reset']")?.addEventListener("click", () => {
       this.draftTokens = {};
-      applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+      setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
       this.renderInspectorBody();
     });
 
@@ -2031,7 +2234,7 @@ export class EditorStudio {
         this.deck.themeCss = res.themeCss;
         this.deck.deckCss = res.deckCss;
         this.draftTokens = { ...(res.manifest.tokens || {}) };
-        applyDeckStylesToDocument(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
+        setActiveDeckStyles(this.deck.themeCss, this.draftTokens, this.draftDeckCss);
         this.renderAll();
         this.opts.onDeckChanged(this.deck, this.activeIndex);
         this.opts.onNotify("Design saved", "success");
