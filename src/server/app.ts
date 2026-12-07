@@ -106,6 +106,15 @@ const UpdateCommentBodySchema = z.object({
   body: z.string().min(1).max(4000).optional(),
 });
 
+const UpsertThemeBodySchema = z.object({
+  label: z.string().min(1).max(120),
+  description: z.string().max(500).optional(),
+  colorScheme: z.enum(["dark", "light"]).optional(),
+  tokens: z.record(z.string(), z.string()).optional(),
+  fonts: z.array(z.string().max(80)).max(12).optional(),
+  css: z.string(),
+});
+
 const ImportHtmlBodySchema = z.object({
   slug: z.string().min(1),
   html: z.string().min(1),
@@ -262,6 +271,25 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Theme not found" }, 404);
     }
     return c.json(theme);
+  });
+
+  app.put("/api/themes/:name", auth.requireAuth, async (c) => {
+    const name = c.req.param("name");
+    const body = parseBody(UpsertThemeBodySchema, await readJsonBody(c));
+    const { css, ...rest } = body;
+    const saved = await store.saveTheme({ ...rest, name }, css);
+    scheduleGitCommit(store.dataDir, `${saved.created ? "Create" : "Update"} theme ${name}`);
+    return c.json({ manifest: saved.manifest, css: saved.css }, saved.created ? 201 : 200);
+  });
+
+  app.delete("/api/themes/:name", auth.requireAuth, async (c) => {
+    const name = c.req.param("name");
+    const deleted = await store.deleteTheme(name);
+    if (!deleted) {
+      return c.json({ error: "Theme not found" }, 404);
+    }
+    scheduleGitCommit(store.dataDir, `Delete theme ${name}`);
+    return c.json({ ok: true, name });
   });
 
   // --- Decks ---

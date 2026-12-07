@@ -1218,4 +1218,43 @@ describe("DeckMaster Backend Server", () => {
     });
     expect(res.status).toBe(413);
   });
+
+  it("creates, updates and deletes themes over REST and MCP", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+    const body = {
+      label: "Volt",
+      colorScheme: "light",
+      tokens: { "--dm-accent": "#502379" },
+      fonts: ["Ubuntu"],
+      css: ".slide { background: #FAFAFA; }",
+    };
+
+    expect((await app.request("/api/themes/volt", { method: "PUT", body: JSON.stringify(body) })).status).toBe(401);
+    const created = await app.request("/api/themes/volt", { method: "PUT", headers: auth, body: JSON.stringify(body) });
+    expect(created.status).toBe(201);
+    const updated = await app.request("/api/themes/volt", {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ ...body, label: "Volt Europa" }),
+    });
+    expect(updated.status).toBe(200);
+    const fetched = await (await app.request("/api/themes/volt")).json();
+    expect(fetched.manifest.label).toBe("Volt Europa");
+    expect(fetched.css).toContain("#FAFAFA");
+
+    const mcpSaved = mcpJson(
+      await mcpCall(app, "upsert_theme", { name: "volt-dark", label: "Volt Dunkel", css: ".slide{}" }),
+    );
+    expect(mcpSaved.created).toBe(true);
+
+    await mcpCall(app, "create_deck", { slug: "uses-volt", title: "Uses Volt", theme: "volt" });
+    const inUse = await app.request("/api/themes/volt", { method: "DELETE", headers: auth });
+    expect(inUse.status).toBe(409);
+    expect((await mcpCall(app, "delete_theme", { name: "volt" })).isError).toBe(true);
+
+    expect(mcpJson(await mcpCall(app, "delete_theme", { name: "volt-dark" })).ok).toBe(true);
+    expect((await app.request("/api/themes/volt-dark")).status).toBe(404);
+    expect((await app.request("/api/themes/volt-dark", { method: "DELETE", headers: auth })).status).toBe(404);
+  });
 });

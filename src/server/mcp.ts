@@ -89,6 +89,46 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
   );
 
   server.registerTool(
+    "upsert_theme",
+    {
+      description:
+        "Create or replace a theme: manifest (label, description, colorScheme, --dm-* tokens, fonts) plus its full CSS. Decks pick it via their theme field.",
+      inputSchema: z.object({
+        name: ThemeNameSchema.describe("Theme name, lowercase-hyphenated"),
+        label: z.string().min(1).max(120),
+        description: z.string().max(500).optional(),
+        colorScheme: z.enum(["dark", "light"]).optional(),
+        tokens: z.record(z.string(), z.string()).optional().describe("--dm-* CSS custom properties"),
+        fonts: z.array(z.string().max(80)).max(12).optional().describe("Font family names used"),
+        css: z.string().describe("Complete theme CSS"),
+      }),
+    },
+    async ({ css, ...manifest }) =>
+      runTool(async () => {
+        const saved = await store.saveTheme(manifest, css);
+        scheduleGitCommit(store.dataDir, `mcp: ${saved.created ? "create" : "update"} theme ${manifest.name}`);
+        return jsonResult({ created: saved.created, manifest: saved.manifest });
+      }),
+  );
+
+  server.registerTool(
+    "delete_theme",
+    {
+      description: "Delete a theme. Refused while any deck still uses it.",
+      inputSchema: z.object({
+        name: ThemeNameSchema.describe("Theme name"),
+      }),
+    },
+    async ({ name }) =>
+      runTool(async () => {
+        const deleted = await store.deleteTheme(name);
+        if (!deleted) return errorResult(`Theme "${name}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: delete theme ${name}`);
+        return jsonResult({ ok: true, name });
+      }),
+  );
+
+  server.registerTool(
     "list_decks",
     {
       description: "List all decks in the DeckMaster workspace.",

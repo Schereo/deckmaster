@@ -150,7 +150,7 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 
 | Capability | REST API | MCP tool |
 |---|---|---|
-| Themes | `GET /api/themes`, `GET /api/themes/:name` | `list_themes`, `get_theme` |
+| Themes | `GET /api/themes`, `GET/PUT/DELETE /api/themes/:name` | `list_themes`, `get_theme`, `upsert_theme`, `delete_theme` |
 | Import theme from `.pptx` | `POST /api/import/pptx-theme` (multipart `file`, `name`, `label`) | `import_pptx_theme` (base64) |
 | Decks | `GET/POST /api/decks`, `GET/PATCH/DELETE /api/decks/:slug` | `list_decks`, `create_deck`, `get_deck`, `update_deck_meta`, `delete_deck` |
 | Import standalone HTML deck | `POST /api/import/html` (JSON `slug`, `html`) | `import_html_deck` |

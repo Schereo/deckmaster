@@ -210,6 +210,8 @@ function buildStarterSlideHtml(kind: "title" | "content", title: string, subtitl
 `;
 }
 
+const MAX_THEME_CSS_BYTES = 2 * 1024 * 1024;
+
 /**
  * File-backed storage engine for DeckMaster themes, decks, slides, comments,
  * and binary assets.
@@ -336,6 +338,43 @@ export class DeckStore {
     }
 
     return { manifest, css };
+  }
+
+  /** Creates or replaces a theme's manifest and CSS. */
+  async saveTheme(
+    input: unknown,
+    css: string,
+  ): Promise<{ manifest: ThemeManifest; css: string; created: boolean }> {
+    const manifest = parseOrThrow(ThemeManifestSchema, input, "theme manifest");
+    if (Buffer.byteLength(css, "utf8") > MAX_THEME_CSS_BYTES) {
+      throw new StoreError(413, "Theme CSS exceeds 2MB size limit");
+    }
+    return this.withDeckLock(`theme:${manifest.name}`, async () => {
+      const themeDir = safeResolve(this.themesDir, manifest.name);
+      const created = !(await pathExists(safeResolve(themeDir, "theme.json")));
+      await fs.mkdir(themeDir, { recursive: true });
+      await writeAtomicFile(safeResolve(themeDir, "theme.css"), css);
+      await writeAtomicFile(
+        safeResolve(themeDir, "theme.json"),
+        JSON.stringify(manifest, null, 2) + "\n",
+      );
+      return { manifest, css, created };
+    });
+  }
+
+  /** Deletes a theme; refuses while any deck still uses it. */
+  async deleteTheme(name: string): Promise<boolean> {
+    const validName = parseOrThrow(ThemeNameSchema, name, "theme name");
+    const users = (await this.listDecks()).filter((d) => d.theme === validName).map((d) => d.slug);
+    if (users.length > 0) {
+      throw new StoreError(409, `Theme "${validName}" is still used by: ${users.join(", ")}`);
+    }
+    return this.withDeckLock(`theme:${validName}`, async () => {
+      const themeDir = safeResolve(this.themesDir, validName);
+      if (!(await pathExists(safeResolve(themeDir, "theme.json")))) return false;
+      await fs.rm(themeDir, { recursive: true, force: true });
+      return true;
+    });
   }
 
   private async readCommentsUnsafe(slug: string): Promise<InlineComment[]> {
