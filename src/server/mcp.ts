@@ -217,7 +217,7 @@ export function createDeckMcpServer(
         tags: z
           .array(z.string())
           .optional()
-          .describe('Labels for filtering the deck list, e.g. ["Work", "Volt"]'),
+          .describe('Labels for filtering the deck list, e.g. ["Work", "Talk"]'),
         starterSlides: z.boolean().optional().describe("Create starter slides (default true)"),
       }),
     },

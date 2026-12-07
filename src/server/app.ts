@@ -664,7 +664,7 @@ export function createApp(options: CreateAppOptions): Hono {
     }
     const body = parseBody(PreviewInviteEmailBodySchema, await readJsonBody(c));
     const baseUrl = resolvePublicBaseUrl(c);
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
     const previewUrl = `${baseUrl}/${encodeURIComponent(deck.slug)}?invite=dm_inv_preview_token`;
     const rendered = renderInviteEmail({
       locale: body.locale,
@@ -692,7 +692,7 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Deck not found" }, 404);
     }
     const body = parseBody(InviteCollaboratorBodySchema, await readJsonBody(c));
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
     const created = await store.createCollaboratorInvite(slug, {
       email: body.email,
       name: body.name,
@@ -760,7 +760,7 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Collaborator not found" }, 404);
     }
 
-    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Tim";
+    const inviterName = process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin";
     const baseUrl = resolvePublicBaseUrl(c);
     const inviteUrl = `${baseUrl}/${encodeURIComponent(manifest.slug)}?invite=${encodeURIComponent(rotated.inviteToken)}`;
     const rendered = renderInviteEmail({
@@ -900,7 +900,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const actor = gate.access.actor ?? {
       actorId: "admin",
-      name: "Tim",
+      name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin",
       color: "#0284c7",
     };
     const role: "admin" | "editor" | "reviewer" =

@@ -53,7 +53,7 @@ export const CollaboratorRecordSchema = z.object({
   role: CollaboratorRoleSchema,
   color: z.string().max(32).default("#c026d3"),
   tokenHash: z.string().min(16).max(128),
-  invitedBy: z.string().max(120).default("Tim"),
+  invitedBy: z.string().max(120).default("Admin"),
   locale: InviteLocaleSchema.default("en"),
   message: z.string().max(1000).default(""),
   createdAt: z.string(),
@@ -107,7 +107,7 @@ export const DeckBrandSchema = z.object({
 });
 export type DeckBrand = z.infer<typeof DeckBrandSchema>;
 
-/** Deck tags are free-form labels for organizing the deck list ("Work", "Volt"). */
+/** Deck tags are free-form labels for organizing the deck list ("Work", "Talk"). */
 export const MAX_DECK_TAGS = 12;
 export const MAX_DECK_TAG_LENGTH = 32;
 export const DeckTagSchema = z
@@ -154,7 +154,7 @@ export const InlineCommentSchema = z.object({
   computedStyles: z.record(z.string(), z.string()).optional(),
   xPct: z.number().min(0).max(100).default(50),
   yPct: z.number().min(0).max(100).default(50),
-  author: z.string().max(120).default("Tim"),
+  author: z.string().max(120).default("Admin"),
   body: z.string().min(1).max(4000),
   status: z.enum(["open", "resolved"]).default("open"),
   createdAt: z.string(),

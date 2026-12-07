@@ -18,7 +18,7 @@ Speichert Remote-URL und API-Token sicher in .env (chmod 600) und prüft die
 Authentifizierung gegen /api/auth/status.
 
 Options:
-  --url <url>        Remote-Server-URL vorgeben (Default: https://presentations.timsigl.de)
+  --url <url>        Remote-Server-URL vorgeben (Default: https://slides.example.com)
   --env-file <path>  Ziel-Datei statt $REPO_DIR/.env
   --no-verify        Keine Online-Verifikation über curl durchführen
   -h, --help         Hilfe anzeigen
@@ -94,7 +94,7 @@ read_existing_env_var() {
   unquote_env "$raw"
 }
 
-DEFAULT_URL="https://presentations.timsigl.de"
+DEFAULT_URL="https://slides.example.com"
 if [[ -f "$ENV_FILE" ]]; then
   EXISTING_URL="$(read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE_URL" || read_existing_env_var "$ENV_FILE" "DECKMASTER_REMOTE" || true)"
   if [[ -n "${EXISTING_URL:-}" ]]; then
