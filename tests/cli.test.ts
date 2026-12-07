@@ -315,6 +315,17 @@ describe("DeckMaster CLI & Importers", () => {
     expect(html).toContain("background: #0B1830;");
     expect(html).toContain(`data:image/png;base64,${tinyPng.toString("base64")}`);
     expect(html).not.toContain('src="assets/diagram.png"');
+
+    // The share version leaves out private content.
+    await fsp.writeFile(
+      path.join(deckDir, "slides", "01-title.html"),
+      `<div class="content"><h1 class="h1">Portable Deck</h1><p data-private>Gesa Gerding</p><p data-share-only>Beispiel</p></div>`,
+      "utf8",
+    );
+    const shared = await exportStandaloneHtml({ slug: "portable", outPath: "-", dataDir, variant: "share" });
+    expect(shared.html).toContain("Portable Deck");
+    expect(shared.html).toContain("<p>Beispiel</p>");
+    expect(shared.html).not.toContain("Gesa");
   });
 
   it("formats open review comments as Markdown", async () => {

@@ -16,6 +16,7 @@ import {
   type InlineComment,
   type SlideWithHtml,
 } from "../shared/schema.js";
+import { shareVariantSlides, type DeckVariant } from "../shared/share-variant.js";
 import {
   buildStandaloneHtmlDocument,
   escapeHtml,
@@ -57,6 +58,8 @@ export interface ExportHtmlOptions {
   slug: string;
   outPath?: string;
   dataDir: string;
+  /** "share" leaves out private content and speaker notes. */
+  variant?: DeckVariant;
 }
 
 export interface RemoteSyncOptions {
@@ -474,11 +477,12 @@ export async function exportStandaloneHtml(
     assetDataUris[relPath] = `data:${mime};base64,${buf.toString("base64")}`;
   }
 
+  const exportedSlides = options.variant === "share" ? shareVariantSlides(slides) : slides;
   const html = buildStandaloneHtmlDocument({
     manifest,
     themeCss,
     deckCss,
-    slides,
+    slides: exportedSlides,
     assetDataUris,
   });
 
@@ -489,7 +493,7 @@ export async function exportStandaloneHtml(
     return {
       html,
       outPath: resolvedOut,
-      slideCount: slides.length,
+      slideCount: exportedSlides.length,
       assetCount: assetFiles.length,
     };
   }
@@ -497,7 +501,7 @@ export async function exportStandaloneHtml(
   return {
     html,
     outPath: options.outPath,
-    slideCount: slides.length,
+    slideCount: exportedSlides.length,
     assetCount: assetFiles.length,
   };
 }

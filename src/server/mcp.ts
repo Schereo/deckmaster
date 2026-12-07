@@ -806,14 +806,19 @@ export function createDeckMcpServer(
   server.registerTool(
     "export_html",
     {
-      description: "Export a deck as one self-contained HTML file (assets embedded as data URIs).",
+      description:
+        "Export a deck as one self-contained HTML file (assets embedded as data URIs). variant \"share\" leaves out content marked data-private, uses data-share-only and data-share-src, and drops speaker notes – for sharing without personal data.",
       inputSchema: z.object({
         slug: SlugSchema.describe("Deck slug"),
+        variant: z
+          .enum(["full", "share"])
+          .default("full")
+          .describe("full: everything; share: without private content and speaker notes"),
       }),
     },
-    async ({ slug }, extra) =>
+    async ({ slug, variant }, extra) =>
       runTool(async () => {
-        const build = () => buildStandaloneHtml(store, slug);
+        const build = () => buildStandaloneHtml(store, slug, variant);
         const html = exportQueue ? await exportQueue.run(build, extra.signal) : await build();
         if (!html) return errorResult(`Deck "${slug}" not found`);
         return { content: [{ type: "text", text: html }] };

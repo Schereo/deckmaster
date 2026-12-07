@@ -169,6 +169,7 @@ Commands:
   import-pptx <file.pptx> --name <name>  Import theme colors, fonts, and media from PPTX
   import-html <file.html> --slug <slug>  Import standalone HTML presentation into deck folder
   export-html <slug> [-o <out.html>]     Export self-contained standalone HTML deck
+                                         (--share: without private content and notes)
   comments <slug>                        Print open review comments as Markdown
   push <slug>                            Upload deck bundle to remote Decktron server
   pull <slug>                            Download deck bundle from remote Decktron server
@@ -184,6 +185,7 @@ Options:
   --label <text>         Human-readable theme label (import-pptx)
   --slug <slug>          Target deck slug (import-html)
   -o, --out <file>       Output path for export-html (use '-' for stdout)
+  --share                Export the share version (export-html)
   --remote <url>         Remote server URL (default: $DECKTRON_REMOTE_URL / $DECKTRON_REMOTE or http://127.0.0.1:3000)
   --token <token>        Bearer token (default: $DECKTRON_API_TOKEN / $DECKTRON_TOKEN)
   -h, --help             Show this help
@@ -260,6 +262,7 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
       label: { type: "string" },
       slug: { type: "string" },
       out: { type: "string", short: "o" },
+      share: { type: "boolean" },
       remote: { type: "string" },
       token: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -373,11 +376,14 @@ export async function runCli(argv: string[], options: RunCliOptions = {}): Promi
 
     case "export-html": {
       const slug = requireArg(positionals[1], "Missing deck slug: decktron export-html <slug>");
-      const outTarget = values.out ?? path.resolve(process.cwd(), `${slug}.html`);
+      const variant = values.share ? "share" : "full";
+      const outTarget =
+        values.out ?? path.resolve(process.cwd(), variant === "share" ? `${slug}-share.html` : `${slug}.html`);
       const result = await exportStandaloneHtml({
         slug,
         outPath: outTarget,
         dataDir,
+        variant,
       });
       if (outTarget === "-") {
         // The document itself, byte for byte, meant to be redirected to a file.

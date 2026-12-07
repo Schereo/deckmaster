@@ -97,6 +97,8 @@ export function mimeTypeForFilename(filename: string): string {
 }
 
 export const STANDALONE_BASE_CSS = `
+/* Share version: hidden in the normal deck; the share version removes the attribute. */
+[data-share-only] { display: none !important; }
 :root {
   --dm-bg: #0B1830;
   --dm-bg-deep: #071021;

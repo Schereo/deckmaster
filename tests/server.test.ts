@@ -1607,4 +1607,88 @@ describe("DeckMaster Backend Server", () => {
     expect(readDecktronEnv("API_TOKEN", { DECKTRON_API_TOKEN: "", DECKMASTER_API_TOKEN: "old" })).toBe("old");
     expect(readDecktronEnv("API_TOKEN", {})).toBeUndefined();
   });
+
+  it("serves a share version without private content to share links and on request", async () => {
+    const app = createTestApp();
+    const cookie = await loginAsAdmin(app);
+
+    for (const name of ["real.png", "blur.png", "face.png"]) {
+      const form = new FormData();
+      form.append("file", new File([TINY_PNG], name, { type: "image/png" }));
+      const res = await app.request("/api/decks/public-demo/assets", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const putSlide = (id: string, html: string, notes: string) =>
+      app.request(`/api/decks/public-demo/slides/${id}`, {
+        method: "PUT",
+        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ title: id, html, notes }),
+      });
+    expect(
+      (
+        await putSlide(
+          "profile",
+          `<div class="content"><p>Hallo</p><p data-private>Gesa Gerding</p><p data-share-only>Beispielprofil</p><img src="assets/real.png" data-share-src="assets/blur.png" alt=""><img data-private src="assets/face.png" alt=""></div>`,
+          "Gesa vorher fragen",
+        )
+      ).status,
+    ).toBe(200);
+    expect((await putSlide("chat", `<div class="content" data-private><p>Chat mit Dennis</p></div>`, "")).status).toBe(200);
+
+    // Anonymous viewers of the public deck get the share version.
+    const shared = await (await app.request("/api/decks/public-demo")).json();
+    expect(shared.accessRole).toBe("viewer");
+    expect(shared.manifest.author).toBe("");
+    expect(shared.comments).toEqual([]);
+    expect(shared.slides.map((s: { id: string }) => s.id)).not.toContain("chat");
+    expect(shared.manifest.slides.map((s: { id: string }) => s.id)).not.toContain("chat");
+    const profile = shared.slides.find((s: { id: string }) => s.id === "profile");
+    expect(profile.html).not.toContain("Gesa");
+    expect(profile.html).toContain(`<p>Beispielprofil</p>`);
+    expect(profile.html).toContain(`src="assets/blur.png"`);
+    expect(profile.html).not.toContain("face.png");
+    expect(shared.slides.every((s: { notes: string }) => s.notes === "")).toBe(true);
+
+    expect((await app.request("/api/decks/public-demo/slides/chat")).status).toBe(404);
+    const single = await (await app.request("/api/decks/public-demo/slides/profile")).json();
+    expect(single.html).not.toContain("Gesa");
+    expect(single.notes).toBe("");
+
+    // Assets only private content uses are not served to viewers.
+    expect((await app.request("/decks/public-demo/assets/face.png")).status).toBe(404);
+    expect((await app.request("/decks/public-demo/assets/real.png")).status).toBe(404);
+    expect((await app.request("/decks/public-demo/assets/blur.png")).status).toBe(200);
+    expect((await app.request("/decks/public-demo/assets/face.png", { headers: { Cookie: cookie } })).status).toBe(200);
+
+    // The admin sees everything, and can ask for the read-only share version.
+    const full = await (await app.request("/api/decks/public-demo", { headers: { Cookie: cookie } })).json();
+    expect(full.accessRole).toBe("admin");
+    expect(full.slides.find((s: { id: string }) => s.id === "profile").html).toContain("Gesa Gerding");
+    expect(full.slides.find((s: { id: string }) => s.id === "profile").notes).toBe("Gesa vorher fragen");
+    const preview = await (
+      await app.request("/api/decks/public-demo?variant=share", { headers: { Cookie: cookie } })
+    ).json();
+    expect(preview.accessRole).toBe("viewer");
+    expect(JSON.stringify(preview.slides)).not.toContain("Gesa");
+
+    // Standalone export of the share version.
+    const shareExport = await app.request("/api/decks/public-demo/export/html?variant=share", {
+      headers: { Cookie: cookie },
+    });
+    expect(shareExport.headers.get("content-disposition")).toBe('attachment; filename="public-demo-share.html"');
+    const shareHtml = await shareExport.text();
+    expect(shareHtml).not.toContain("Gesa");
+    expect(shareHtml).not.toContain("Chat mit Dennis");
+    expect(shareHtml).toContain("Beispielprofil");
+    const fullHtml = await (
+      await app.request("/api/decks/public-demo/export/html", { headers: { Cookie: cookie } })
+    ).text();
+    expect(fullHtml).toContain("Gesa Gerding");
+    expect(fullHtml).toContain("Chat mit Dennis");
+  });
 });
