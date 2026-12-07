@@ -40,6 +40,7 @@ const PATHS = {
   alert: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v5"/><circle cx="12" cy="16.2" r="0.7" fill="currentColor"/>`,
   info: `<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="7.8" r="0.7" fill="currentColor"/>`,
   sparkle: `<path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/>`,
+  decktron: `<path d="M3.5 5l5.5 2.8L12 3.5l3 4.3L20.5 5 18.8 13.5 12 20.5 5.2 13.5z"/><path d="M8 11.4l3 1.2M16 11.4l-3 1.2"/><path d="M12 13.8v4.2"/>`,
   "clear-format": `<path d="M6 5h11M11.5 5L9 19"/><path d="M14.5 14.5l5 5M19.5 14.5l-5 5"/>`,
 } as const;
 
