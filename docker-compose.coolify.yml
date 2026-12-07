@@ -1,0 +1,30 @@
+# Compose file for deploying DeckMaster with Coolify (Docker Compose build pack,
+# "Docker Compose Location" = /docker-compose.coolify.yml).
+#
+# network_mode: host keeps the VM firewall (ufw) in charge of the port, so only
+# the reverse proxy may reach it. Published Docker ports would bypass ufw.
+# Coolify writes the variables below into .env; the three secrets are required.
+services:
+  deckmaster:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      HOST: 0.0.0.0
+      PORT: ${PORT:-3100}
+      DATA_DIR: /app/data
+      SEED_DIR: /app/seed-data
+      CLIENT_DIR: /app/dist/client
+      DECKMASTER_ADMIN_PASSWORD: ${DECKMASTER_ADMIN_PASSWORD:?}
+      DECKMASTER_API_TOKEN: ${DECKMASTER_API_TOKEN:?}
+      DECKMASTER_SESSION_SECRET: ${DECKMASTER_SESSION_SECRET:?}
+      DECKMASTER_PUBLIC_URL: ${DECKMASTER_PUBLIC_URL:-https://presentations.timsigl.de}
+      GIT_AUTOCOMMIT: ${GIT_AUTOCOMMIT:-false}
+      GIT_AUTOPUSH: ${GIT_AUTOPUSH:-false}
+    volumes:
+      # Named volume: Docker copies ownership (node, UID 1000) from the image on first use.
+      - deckmaster-data:/app/data
+    mem_limit: 512m
+
+volumes:
+  deckmaster-data:
