@@ -32,7 +32,10 @@ services:
     volumes:
       # Named volume: Docker copies ownership (node, UID 1000) from the image on first use.
       - deckmaster-data:/app/data
+      # Codex login for image generation (outside DATA_DIR, so git sync never sees it).
+      - deckmaster-codex:/app/codex
     mem_limit: 512m
 
 volumes:
   deckmaster-data:
+  deckmaster-codex:

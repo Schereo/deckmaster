@@ -7,6 +7,7 @@ import JSZip from "jszip";
 import { createApp } from "../src/server/app.js";
 import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
 import { DeckStore, safeResolve } from "../src/server/store.js";
+import { type ImageGenerator, ImageGenError } from "../src/server/image-gen.js";
 import { assertPptxWithinLimits } from "../src/server/operations.js";
 import { FullDeckPayloadSchema, SyncBundleSchema } from "../src/shared/schema.js";
 
@@ -1313,5 +1314,103 @@ describe("DeckMaster Backend Server", () => {
 
     const beyond = await app.request("/decks/public-demo/assets/clip.png", { headers: { Range: "bytes=999999-" } });
     expect(beyond.status).toBe(416);
+  });
+
+  it("generates deck images over MCP and REST, saving them as assets", async () => {
+    const calls: Array<{ prompt: string; aspect?: string; refs: number }> = [];
+    let failNext = false;
+    const imageGen: ImageGenerator = {
+      status: () => ({ installed: true, loggedIn: true }),
+      async generate(req) {
+        calls.push({ prompt: req.prompt, aspect: req.aspect, refs: req.references?.length ?? 0 });
+        if (failNext) {
+          failNext = false;
+          throw new ImageGenError("quota");
+        }
+        return { bytes: Buffer.from(TINY_PNG), format: "png", durationMs: 1234 };
+      },
+    };
+    const app = createApp({
+      dataDir,
+      seedDir,
+      clientDir,
+      auth: { adminPassword: ADMIN_PASSWORD, apiToken: API_TOKEN, sessionSecret: SESSION_SECRET },
+      imageGen,
+    });
+
+    const tools = (
+      await (
+        await mcpPost(app, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { Authorization: `Bearer ${API_TOKEN}` })
+      ).json()
+    ).result.tools.map((t: { name: string }) => t.name);
+    expect(tools).toContain("generate_image");
+
+    const first = mcpJson(
+      await mcpCall(app, "generate_image", { slug: "public-demo", prompt: "A calm harbor at dawn, watercolor" }),
+    );
+    expect(first).toMatchObject({ ok: true, filename: "a-calm-harbor-at-dawn-watercolor.png", aspect: "16:9", mimeType: "image/png" });
+    expect(first.src).toBe("assets/a-calm-harbor-at-dawn-watercolor.png");
+    const served = await app.request("/decks/public-demo/assets/a-calm-harbor-at-dawn-watercolor.png");
+    expect(served.status).toBe(200);
+
+    // Same prompt again: no silent overwrite without an explicit filename
+    const second = mcpJson(await mcpCall(app, "generate_image", { slug: "public-demo", prompt: "A calm harbor at dawn, watercolor" }));
+    expect(second.filename).toBe("a-calm-harbor-at-dawn-watercolor-2.png");
+
+    // Explicit filename: extension follows the generated format; references are passed through
+    const named = mcpJson(
+      await mcpCall(app, "generate_image", {
+        slug: "public-demo",
+        prompt: "Same harbor at night",
+        aspect: "1:1",
+        filename: "hero.jpg",
+        referenceAssets: [first.filename],
+      }),
+    );
+    expect(named.filename).toBe("hero.png");
+    expect(calls.at(-1)).toEqual({ prompt: "Same harbor at night", aspect: "1:1", refs: 1 });
+
+    // Missing deck or reference: no generation attempt
+    const before = calls.length;
+    expect((await mcpCall(app, "generate_image", { slug: "missing-deck", prompt: "x" })).isError).toBe(true);
+    const badRef = await mcpCall(app, "generate_image", { slug: "public-demo", prompt: "x", referenceAssets: ["nope.png"] });
+    expect(badRef.isError).toBe(true);
+    expect(calls.length).toBe(before);
+
+    // Generator errors surface as tool errors / HTTP status
+    failNext = true;
+    const quota = await mcpCall(app, "generate_image", { slug: "public-demo", prompt: "x" });
+    expect(quota.isError).toBe(true);
+    expect(quota.content[0].text).toMatch(/usage limit/i);
+
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+    const rest = await app.request("/api/decks/public-demo/assets/generate", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ prompt: "Mountains", aspect: "4:3" }),
+    });
+    expect(rest.status).toBe(201);
+    expect((await rest.json()).filename).toBe("mountains.png");
+
+    failNext = true;
+    const restQuota = await app.request("/api/decks/public-demo/assets/generate", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ prompt: "Mountains" }),
+    });
+    expect(restQuota.status).toBe(429);
+    expect((await restQuota.json()).code).toBe("quota");
+
+    // Spends the server's quota: admin/API token only
+    const anon = await app.request("/api/decks/public-demo/assets/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "Mountains" }),
+    });
+    expect(anon.status).toBe(401);
+
+    const status = await app.request("/api/image-generation/status", { headers: auth });
+    expect(await status.json()).toEqual({ installed: true, loggedIn: true });
+    expect((await app.request("/api/image-generation/status")).status).toBe(401);
   });
 });

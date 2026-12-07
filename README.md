@@ -157,11 +157,14 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 | Slides | `POST /api/decks/:slug/slides`, `GET/PUT/DELETE …/slides/:id`, `PUT …/slides/reorder` | `create_slide`, `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides` |
 | Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |
 | Assets | `GET/POST …/assets`, `DELETE …/assets/:filename`, `GET /decks/:slug/assets/:filename` | `list_assets`, `upload_asset` (base64), `get_asset`, `delete_asset` |
+| Generate images (ChatGPT subscription via Codex) | `POST …/assets/generate` (JSON `prompt`, `aspect`, `filename`, `referenceAssets`), `GET /api/image-generation/status` | `generate_image` |
 | Validate deck | `GET …/check` | `check_deck` |
 | Export single-file HTML | `GET …/export/html` | `export_html` |
 | Sync bundle (backup/copy) | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
 PDF and PPTX export render in the browser studio and are not available headlessly.
+
+`generate_image` runs the bundled Codex CLI under a ChatGPT login on the server (no API key; images count against that account's Codex usage) and saves the picture as a deck asset. Setup: [DEPLOYMENT.md, step 5d](./DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).
 
 See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for MCP client configuration and **[skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)** for the agent presentation authoring skill.
 

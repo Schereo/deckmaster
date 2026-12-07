@@ -136,8 +136,19 @@ MCP tools (the REST API offers the same operations):
 - **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, brand, sections, tokens, deck CSS), `delete_deck`, `duplicate_deck` (start from a template deck), `import_html_deck`
 - **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
 - **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
+- **Images:** `generate_image` (prompt → new deck asset via the server's ChatGPT subscription; see below)
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
 - **Quality & export:** `check_deck` (run after edits), `export_html`, `export_deck_bundle` / `import_deck_bundle`
+
+### Generating Images (`generate_image`)
+`generate_image` draws a picture with OpenAI's image model and saves it into the deck's `assets/`. It returns `src` for the slide HTML. One image per call, roughly 30–90 seconds, calls queue one at a time; images count against the server's ChatGPT/Codex usage, so generate what the deck needs instead of many variants.
+
+- **Prompt like an art director:** subject, composition (where the empty space for headline text sits), style (photo, watercolor, flat illustration, 3D), lighting, and the deck's palette, e.g. "deep navy background with electric sky-blue accents" for `midnight-navy`.
+- **No text in images:** put headlines, labels and numbers in the slide HTML; generated lettering is unreliable.
+- **Aspect:** `16:9` (default) for full-bleed backgrounds, `4:3` or `3:2` for `.duo` halves and `.shot` frames, `1:1` for cards or avatars, `9:16` / `3:4` for tall side panels.
+- **Consistency:** pass up to four existing assets in `referenceAssets` to keep one visual style across slides, or to rework an image.
+- **Check it:** call `get_asset` to look at the result before placing it; with an explicit `filename` a retry replaces the old file, without one it gets a new name.
+- **Errors:** "not logged in" or "not set up" means the server needs `codex login` (DEPLOYMENT.md, step 5d); a usage-limit error means wait, don't retry in a loop.
 
 ---
 

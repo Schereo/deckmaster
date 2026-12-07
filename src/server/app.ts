@@ -20,11 +20,19 @@ import { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import { getMailStatus, renderInviteEmail, sendMail } from "./mailer.js";
+import {
+  ASPECT_RATIOS,
+  IMAGE_GEN_LIMITS,
+  type ImageGenerator,
+  ImageGenError,
+  createImageGeneratorFromEnv,
+} from "./image-gen.js";
 import { handleMcpRequest } from "./mcp.js";
 import {
   MAX_ASSET_BYTES,
   MAX_IMPORT_BYTES,
   checkDeckOnServer,
+  generateDeckImage,
   importHtmlDeckFromString,
   importPptxThemeFromBytes,
   uploadAsset,
@@ -38,7 +46,16 @@ export interface CreateAppOptions {
   auth?: AuthConfigOptions;
   store?: DeckStore;
   collab?: CollabHub;
+  /** Image generation backend; defaults to Codex configured from the environment. */
+  imageGen?: ImageGenerator;
 }
+
+const GenerateImageBodySchema = z.object({
+  prompt: z.string().min(1).max(IMAGE_GEN_LIMITS.promptMax),
+  aspect: z.enum(ASPECT_RATIOS).optional(),
+  filename: z.string().min(1).max(200).optional(),
+  referenceAssets: z.array(z.string().min(1).max(200)).max(IMAGE_GEN_LIMITS.maxReferences).optional(),
+});
 
 const CreateDeckBodySchema = z.object({
   slug: z.string().optional(),
@@ -274,6 +291,7 @@ export function createApp(options: CreateAppOptions): Hono {
   const store = options.store ?? new DeckStore(options.dataDir, options.seedDir);
   const auth = createAuthService(options.auth);
   const collab = options.collab ?? new CollabHub();
+  const imageGen = options.imageGen ?? createImageGeneratorFromEnv();
   const clientDir = options.clientDir ? path.resolve(options.clientDir) : undefined;
   const app = new Hono();
 
@@ -297,6 +315,9 @@ export function createApp(options: CreateAppOptions): Hono {
   };
 
   app.onError((err, c) => {
+    if (err instanceof ImageGenError) {
+      return c.json({ error: err.message, code: err.code }, err.status as 400 | 429 | 502 | 503 | 504);
+    }
     if (err instanceof SlideConflictError) {
       return c.json(
         { error: err.message, code: "SLIDE_CONFLICT", serverSlide: err.serverSlide },
@@ -1083,6 +1104,20 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json({ ok: true, ...saved }, 201);
   });
 
+  // Admin/API token only: images spend the server's ChatGPT/Codex quota.
+  app.post("/api/decks/:slug/assets/generate", auth.requireAuth, async (c) => {
+    const slug = c.req.param("slug");
+    const body = parseBody(GenerateImageBodySchema, await readJsonBody(c));
+    const saved = await generateDeckImage(store, imageGen, slug, { ...body, signal: c.req.raw.signal });
+    if (!saved) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    scheduleGitCommit(store.dataDir, `Generate image ${saved.filename} for ${slug}`);
+    return c.json({ ok: true, ...saved }, 201);
+  });
+
+  app.get("/api/image-generation/status", auth.requireAuth, (c) => c.json(imageGen.status()));
+
   app.delete("/api/decks/:slug/assets/:filename", auth.requireAuth, async (c) => {
     const slug = c.req.param("slug");
     const filename = c.req.param("filename");
@@ -1217,7 +1252,7 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- MCP Streamable HTTP ---
 
   app.all("/mcp", auth.requireMcpAuth, async (c) => {
-    return handleMcpRequest(c.req.raw, store, collab);
+    return handleMcpRequest(c.req.raw, store, collab, imageGen);
   });
 
   // --- Unknown API / Deck Asset Routes (never fall back to SPA) ---

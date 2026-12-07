@@ -269,6 +269,27 @@ You can verify that `/mcp` rejects unauthenticated requests cleanly:
 curl -i https://presentations.timsigl.de/mcp
 ```
 
+### 5d. Image Generation over a ChatGPT Subscription (Optional)
+
+The MCP tool `generate_image` (REST: `POST /api/decks/:slug/assets/generate`) lets agents create images and saves them straight into the deck's `assets/`. The Docker image ships the **Codex CLI** (pinned version, release checksums verified at build time); Codex draws with OpenAI's image model under a ChatGPT login, so images count against that account's Codex usage instead of an API key.
+
+Codex runs locked down for every request: no shell, browser, apps or plugins, read-only sandbox, a minimal environment without DeckMaster's secrets, and a throwaway `CODEX_HOME` in a temp directory that is deleted after the run. Only the prompt (and any reference images the agent passes) leave the server. Requests run one at a time, about 30–90 seconds each.
+
+The login lives in `/app/codex` (`DECKMASTER_CODEX_HOME`), a separate volume outside `./data`, so git sync never sees it. Log in once per server with a device code:
+
+1. In ChatGPT → Settings → Security, allow device code login for Codex.
+2. Run the login inside the container and open the printed link:
+
+   ```bash
+   docker compose exec -e CODEX_HOME=/app/codex -e HOME=/app/codex deckmaster codex login --device-auth
+   # Coolify (container name changes per deploy):
+   docker exec -it -e CODEX_HOME=/app/codex -e HOME=/app/codex "$(docker ps -qf name=deckmaster | head -1)" codex login --device-auth
+   ```
+
+3. Check the status with `curl -H "Authorization: Bearer $DECKMASTER_API_TOKEN" https://presentations.timsigl.de/api/image-generation/status` → `{"installed":true,"loggedIn":true}`.
+
+Use a separate login for the server rather than copying `auth.json` from a workstation: Codex rotates refresh tokens, and two copies of one login invalidate each other. Without a login, `generate_image` answers with a clear error and everything else keeps working. Outside Docker, set `DECKMASTER_CODEX_BIN` and `DECKMASTER_CODEX_HOME` yourself.
+
 ---
 
 ## Step 6: Updating, Backups & Optional Git-Sync
@@ -281,7 +302,7 @@ git pull
 docker compose up -d --build
 ```
 
-Your `./data` directory is bind-mounted at `/app/data`, so decks, themes, and comments persist across rebuilds.
+Your `./data` directory is bind-mounted at `/app/data`, so decks, themes, and comments persist across rebuilds. The Codex login for image generation lives in its own named volume (`/app/codex`) and survives rebuilds too.
 
 ### Backups
 
