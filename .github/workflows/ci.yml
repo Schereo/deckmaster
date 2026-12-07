@@ -32,3 +32,14 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  docker:
+    name: Docker Image Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build --pull -t deckmaster:ci .
