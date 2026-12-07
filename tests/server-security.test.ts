@@ -648,6 +648,26 @@ describe("Security triage fixes", () => {
     expect((await accept()).status).toBe(401);
     expect((await accept()).status).toBe(429);
     expect((await app.request("/api/invites/preview?slug=private-deck&token=x")).status).toBe(429);
+    expect((await app.request("/api/invites/preview?slug=no-such-deck&token=x")).status).toBe(429);
+  });
+
+  it("F12: a valid invite goes through even while failures from the same address wait", async () => {
+    const { app } = makeApp({ inviteThrottle: { freeFailures: 1 } });
+    const admin = await adminHeaders(app);
+    const fail = () =>
+      app.request("/api/invites/accept", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ slug: "private-deck", token: "dm_inv_wrong" }),
+      });
+    await fail();
+    await fail();
+    expect((await fail()).status).toBe(429);
+    // invite() accepts its fresh link from the same (test) address and expects 200.
+    const reviewer = await invite(app, admin, "private-deck", "reviewer", "Rita");
+    const preview = await app.request(`/api/invites/preview?slug=private-deck&token=${reviewer.token}`);
+    expect(preview.status).toBe(200);
+    expect((await fail()).status).toBe(429);
   });
 
   it("F8: a duplicate starts without the source's collaborators and temp files", async () => {

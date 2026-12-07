@@ -559,22 +559,22 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!slug || !token) {
       return c.json({ error: "Missing invite slug or token" }, 400);
     }
+    // A valid invite (192 random bits, not guessable) always goes through, so a
+    // client failing on purpose behind a shared address cannot block invitees.
+    // Failures wait, and while waiting they learn nothing about deck or token.
     const throttleKey = inviteThrottleKey(c);
-    const wait = inviteThrottle.retryAfterSeconds(throttleKey);
-    if (wait > 0) {
-      return tooManyAttempts(c, wait);
-    }
     const manifest = await store.getDeckManifest(slug);
-    if (!manifest) {
+    const collabRec = manifest ? await store.findCollaboratorByToken(slug, token) : null;
+    if (!manifest || !collabRec) {
+      const wait = inviteThrottle.retryAfterSeconds(throttleKey);
+      if (wait > 0) {
+        return tooManyAttempts(c, wait);
+      }
       inviteThrottle.recordFailure(throttleKey);
-      return c.json({ error: "Invite not found or deck deleted" }, 404);
+      return manifest
+        ? c.json({ error: "Invite link is invalid, revoked, or expired" }, 404)
+        : c.json({ error: "Invite not found or deck deleted" }, 404);
     }
-    const collabRec = await store.findCollaboratorByToken(slug, token);
-    if (!collabRec) {
-      inviteThrottle.recordFailure(throttleKey);
-      return c.json({ error: "Invite link is invalid, revoked, or expired" }, 404);
-    }
-    inviteThrottle.recordSuccess(throttleKey);
     return c.json({
       ok: true,
       slug: manifest.slug,
@@ -591,23 +591,21 @@ export function createApp(options: CreateAppOptions): Hono {
   });
 
   app.post("/api/invites/accept", async (c) => {
+    // Same rule as the preview: a valid invite always goes through; only failures wait.
     const throttleKey = inviteThrottleKey(c);
-    const wait = inviteThrottle.retryAfterSeconds(throttleKey);
-    if (wait > 0) {
-      return tooManyAttempts(c, wait);
-    }
     const body = parseBody(AcceptInviteBodySchema, await readJsonBody(c));
     const manifest = await store.getDeckManifest(body.slug);
-    if (!manifest) {
+    const matched = manifest ? await store.findCollaboratorByToken(body.slug, body.token) : null;
+    if (!manifest || !matched) {
+      const wait = inviteThrottle.retryAfterSeconds(throttleKey);
+      if (wait > 0) {
+        return tooManyAttempts(c, wait);
+      }
       inviteThrottle.recordFailure(throttleKey);
-      return c.json({ error: "Deck not found" }, 404);
+      return manifest
+        ? c.json({ error: "Invite link is invalid, revoked, or expired" }, 401)
+        : c.json({ error: "Deck not found" }, 404);
     }
-    const matched = await store.findCollaboratorByToken(body.slug, body.token);
-    if (!matched) {
-      inviteThrottle.recordFailure(throttleKey);
-      return c.json({ error: "Invite link is invalid, revoked, or expired" }, 401);
-    }
-    inviteThrottle.recordSuccess(throttleKey);
     const accepted = await store.markCollaboratorAccepted(body.slug, matched.id, body.name);
     if (!accepted) {
       return c.json({ error: "Invite could not be accepted" }, 404);
