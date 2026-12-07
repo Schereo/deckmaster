@@ -17,7 +17,7 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
 
 <br />
 
-<img src="docs/screenshots/edit-studio.png" alt="DeckMaster Edit Studio" width="960" />
+<img src="docs/screenshots/edit-studio.png" alt="DeckMaster Edit Studio" width="100%" />
 
 </div>
 
@@ -26,13 +26,13 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
 ## How It Works
 
 <div align="center">
-  <img src="docs/graphics/workflow.svg" alt="AI to Human DeckMaster workflow" width="960" />
+  <img src="docs/graphics/workflow.svg" alt="AI to Human DeckMaster workflow" width="100%" />
 </div>
 
 ## Highlights
 
 <div align="center">
-  <img src="docs/graphics/bento.svg" alt="DeckMaster feature highlights" width="960" />
+  <img src="docs/graphics/bento.svg" alt="DeckMaster feature highlights" width="100%" />
 </div>
 
 ## Visual Tour
@@ -46,7 +46,7 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
 </div>
 
 <div align="center">
-  <img src="docs/screenshots/review-comments.png" alt="Visual element-pinned review comments with CSS selector and one-click AI prompt" width="880" />
+  <img src="docs/screenshots/review-comments.png" alt="Visual element-pinned review comments with CSS selector and one-click AI prompt" width="100%" />
   <br />
   <sub><strong>Pin feedback directly on slides (<code>C</code>):</strong> captures exact CSS selector, text snippet &amp; computed styles for your AI agent.</sub>
 </div>
