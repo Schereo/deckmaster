@@ -44,154 +44,127 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   {
     id: "title",
     name: "Title",
-    description: "Hero headline, subtitle, and pill metadata row.",
+    description: "Headline and one sentence of promise. Nothing else.",
     defaultTitle: "Presentation Title",
-    html: `<div class="content fill">
-  <div class="kicker">Introducing</div>
-  <h1 class="h1" style="font-size: 96px; max-width: 1380px;">Build Crisp Presentations at Code Speed</h1>
-  <p class="sub">An editorial 1920×1080 canvas combining AI authoring, instant live editing, and native PowerPoint &amp; PDF exports.</p>
-  <div style="display:flex;gap:14px;margin-top:46px;flex-wrap:wrap">
-    <span class="chip">1920 × 1080 Canvas</span>
-    <span class="chip">Live Interactive Chrome</span>
-    <span class="chip">PDF &amp; PPTX Ready</span>
+    html: `<div class="content">
+  <div class="fill">
+    <h1 class="h1" style="max-width: 1380px;">Slides your team can edit as code</h1>
+    <p class="sub">One sentence: what the audience should believe after the talk.</p>
   </div>
 </div>`,
   },
   {
-    id: "two-col",
-    name: "Two-column comparison",
-    description: "Side-by-side cards for before and after, or pros and cons.",
-    defaultTitle: "Before & After Comparison",
+    id: "statement",
+    name: "Statement",
+    description: "One claim set large. For the turning points of the story.",
+    defaultTitle: "Key Claim",
     html: `<div class="content">
-  <div class="kicker">Comparison</div>
-  <h2 class="h2">Why Teams Switch Workflows</h2>
-  <div class="grid-2 fill" style="margin-top:36px">
-    <div class="card">
-      <span class="badge muted">Before · Legacy Deck Tools</span>
-      <h3 style="font-size:36px;margin:22px 0 18px;font-weight:800">Manual Slide Formatting</h3>
-      <ul style="font-size:25px;line-height:1.65;color:var(--dm-ink-2);padding-left:24px;margin:0">
-        <li>Brittle drag-and-drop alignment on every edit</li>
-        <li>Screenshots go stale between product builds</li>
-        <li>No element-anchored feedback trail for AI revisions</li>
+  <div class="fill">
+    <h2 class="statement">Review comments now land on the exact element, so revisions take <em>one pass</em> instead of three.</h2>
+    <p class="sub">Back the claim with the one fact the audience will remember.</p>
+  </div>
+</div>`,
+  },
+  {
+    id: "claim-evidence",
+    name: "Claim and evidence",
+    description: "Asymmetric split: the claim left, two or three supporting points right.",
+    defaultTitle: "Claim and Evidence",
+    html: `<div class="content">
+  <div class="split">
+    <h2 class="statement" style="font-size: 72px;">Generated decks look alike because they reuse the same three-card row.</h2>
+    <ul class="rules">
+      <li><strong>Lead with the claim</strong><p>The headline says what the slide proves, not what it is about.</p></li>
+      <li><strong>Support it</strong><p>Two or three points, separated by space and hairlines instead of boxes.</p></li>
+      <li><strong>Vary the shape</strong><p>The next slide uses a different layout family.</p></li>
+    </ul>
+  </div>
+</div>`,
+  },
+  {
+    id: "before-after",
+    name: "Before and after",
+    description: "Two columns divided by a hairline; color marks only the new state.",
+    defaultTitle: "Before and After",
+    html: `<div class="content">
+  <h2 class="h2">Editing moved from the slide tool into the review loop.</h2>
+  <div class="grid-2 fill" style="column-gap: 0;">
+    <div style="padding-right: 64px;">
+      <p class="lead muted" style="margin: 0 0 18px;">Before</p>
+      <ul class="rules">
+        <li><p>Every change is a drag-and-drop session.</p></li>
+        <li><p>Screenshots go stale between builds.</p></li>
+        <li><p>Feedback lives in a separate chat.</p></li>
       </ul>
     </div>
-    <div class="card" style="border-color:var(--dm-accent)">
-      <span class="badge">After · DeckMaster</span>
-      <h3 style="font-size:36px;margin:22px 0 18px;font-weight:800">Declarative HTML + Live Studio</h3>
-      <ul style="font-size:25px;line-height:1.65;color:var(--dm-ink-2);padding-left:24px;margin:0">
-        <li>Pixel-exact 1920×1080 responsive design tokens</li>
-        <li>Direct inline text polish plus raw HTML control</li>
-        <li>Export clean 16:9 PDF, standalone HTML, or PPTX</li>
+    <div style="padding-left: 64px; border-left: 1px solid var(--dm-line);">
+      <p class="lead" style="margin: 0 0 18px; color: var(--dm-accent);">After</p>
+      <ul class="rules">
+        <li><p>Edits are HTML an agent can make.</p></li>
+        <li><p>Screenshots are assets next to the slide.</p></li>
+        <li><p>Comments are pinned to the element.</p></li>
       </ul>
     </div>
   </div>
 </div>`,
   },
   {
-    id: "three-card",
-    name: "Three-card grid",
-    description: "Three equal pillars or capabilities with numbered tags.",
-    defaultTitle: "Three Core Pillars",
+    id: "big-number",
+    name: "Big number",
+    description: "One figure with the context that makes it matter.",
+    defaultTitle: "Key Figure",
     html: `<div class="content">
-  <div class="kicker">Architecture</div>
-  <h2 class="h2">Three Pillars of Modern Delivery</h2>
-  <div class="grid-3 fill" style="margin-top:36px">
-    <div class="card">
-      <div class="mono" style="color:var(--dm-accent);font-size:24px;font-weight:700">01</div>
-      <h3 style="font-size:34px;font-weight:800;margin:20px 0 12px">Structured Tokens</h3>
-      <p class="lead" style="font-size:24px;margin:0">Consistent palette, radius, and typography tokens across every slide.</p>
+  <div class="split wide">
+    <div class="stat">
+      <div class="v" style="font-size: 220px;">47%</div>
     </div>
-    <div class="card">
-      <div class="mono" style="color:var(--dm-accent-2);font-size:24px;font-weight:700">02</div>
-      <h3 style="font-size:34px;font-weight:800;margin:20px 0 12px">Anchored Review</h3>
-      <p class="lead" style="font-size:24px;margin:0">Pin element-level feedback with computed styles for rapid iteration.</p>
-    </div>
-    <div class="card">
-      <div class="mono" style="color:var(--dm-warn);font-size:24px;font-weight:700">03</div>
-      <h3 style="font-size:34px;font-weight:800;margin:20px 0 12px">Universal Export</h3>
-      <p class="lead" style="font-size:24px;margin:0">Deliver in browser, printable 16:9 PDF, standalone HTML, or PPTX.</p>
-    </div>
-  </div>
-</div>`,
-  },
-  {
-    id: "big-metrics",
-    name: "Big metrics",
-    description: "Three high-impact stat cards with bold KPI figures.",
-    defaultTitle: "Key Metrics",
-    html: `<div class="content">
-  <div class="kicker">Impact</div>
-  <h2 class="h2">Measured Results at Scale</h2>
-  <div class="grid-3 fill" style="margin-top:42px">
-    <div class="card stat">
-      <div class="v">99.4%</div>
-      <div class="l">Layout Precision</div>
-      <div class="s">Exact 1920×1080 aspect scaling across displays and PDF print.</div>
-    </div>
-    <div class="card stat">
-      <div class="v" style="color:var(--dm-accent-2)">3.4×</div>
-      <div class="l">Faster Iterations</div>
-      <div class="s">Inline edits and AI comment prompts eliminate round-trip lag.</div>
-    </div>
-    <div class="card stat">
-      <div class="v" style="color:var(--dm-warn)">18ms</div>
-      <div class="l">Slide Transitions</div>
-      <div class="s">Zero-bloat native DOM rendering with crisp hardware compositing.</div>
-    </div>
-  </div>
-</div>`,
-  },
-  {
-    id: "split-shot",
-    name: "Split screenshot",
-    description: "Two-column narrative alongside a framed browser mockup.",
-    defaultTitle: "Product Walkthrough",
-    html: `<div class="content">
-  <div class="duo">
     <div>
-      <div class="kicker">Walkthrough</div>
-      <h2 class="h2">Interactive Live Workspace</h2>
-      <p class="sub" style="font-size:28px">Pair crisp narrative context on the left with high-resolution product captures inside a clean browser frame.</p>
-      <div style="display:flex;gap:12px;margin-top:34px;flex-wrap:wrap">
-        <span class="chip">Instant Preview</span>
-        <span class="chip">Asset Upload Ready</span>
-      </div>
+      <h2 class="h2">of review comments were about layout, not content.</h2>
+      <p class="sub">Source and time frame go here, in one line.</p>
     </div>
-    <div class="shot">
-      <div class="bar"><i></i><i></i><i></i><span>app.deckmaster.local/studio</span></div>
-      <div style="padding:56px 42px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#e2e8f0;min-height:420px;display:flex;flex-direction:column;justify-content:center;gap:18px">
-        <div style="font-size:16px;letter-spacing:.14em;text-transform:uppercase;color:#38bdf8;font-weight:700">Screenshot Placeholder</div>
-        <div style="font-size:34px;font-weight:800;line-height:1.2">Upload an image asset in the filmstrip to replace this frame</div>
-        <div style="font-size:20px;color:#94a3b8">Use "Upload Image" on the left toolbar and click Insert into Slide.</div>
-      </div>
+  </div>
+</div>`,
+  },
+  {
+    id: "image-split",
+    name: "Image and text",
+    description: "Text beside a real image or screenshot from the deck's assets.",
+    defaultTitle: "Product View",
+    html: `<div class="content">
+  <div class="split reverse">
+    <figure class="figure">
+      <div class="figure-placeholder">Upload an image or generate one, then insert it here</div>
+    </figure>
+    <div>
+      <h2 class="h2">Show the real thing instead of describing it.</h2>
+      <p class="sub">A screenshot or photo carries more than three bullet points.</p>
     </div>
   </div>
 </div>`,
   },
   {
     id: "callout",
-    name: "Quote or callout",
-    description: "Editorial serif callout block with attribution.",
-    defaultTitle: "Key Takeaway",
-    html: `<div class="content fill">
-  <div class="kicker">Perspective</div>
-  <blockquote class="callout">
-    “The best technical presentations treat visual clarity and live software proof as first-class engineering artifacts—not an afterthought.”
-    <cite class="cite">Product &amp; Engineering Review · Q4 Briefing</cite>
-  </blockquote>
-  <p class="sub" style="margin-top:34px">Use callouts to anchor narrative turns between dense technical slides and live demonstrations.</p>
+    name: "Quote",
+    description: "A real quote with attribution.",
+    defaultTitle: "Quote",
+    html: `<div class="content">
+  <div class="fill">
+    <blockquote class="callout">
+      “We stopped polishing slides and started fixing the argument.”
+      <cite class="cite">Name, role, organisation</cite>
+    </blockquote>
+  </div>
 </div>`,
   },
   {
     id: "closing",
     name: "Closing",
-    description: "Bold closing statement with command or next-step pill.",
-    defaultTitle: "Thank You",
+    description: "The one action you want from the audience.",
+    defaultTitle: "Next Step",
     html: `<div class="content">
   <div class="closing">
-    <div class="kicker">Next Steps</div>
-    <h2>Let’s Build.</h2>
-    <p class="sub">Questions, live walkthroughs, or feedback — pin a comment directly on any slide.</p>
+    <h2>Try it on your next deck.</h2>
+    <p class="sub">Questions or feedback: pin a comment directly on any slide.</p>
     <div class="run"><b>$</b><span>npx deckmaster serve --open</span></div>
   </div>
 </div>`,

@@ -7,7 +7,8 @@
   --dm-line: rgba(255, 255, 255, 0.12);
   --dm-card: rgba(255, 255, 255, 0.045);
   --dm-accent: #7DD3FC;
-  --dm-accent-2: #E879F9;
+  /* One accent. accent-2 is a lighter tint of it, not a second hue; warn is for real warnings only. */
+  --dm-accent-2: #BAE6FD;
   --dm-warn: #FCD34D;
   --dm-sec: var(--dm-accent);
   --dm-radius: 22px;
@@ -19,21 +20,15 @@
 .slide {
   background-color: var(--dm-bg);
   background-image:
-    radial-gradient(960px 640px at 88% 10%, rgba(125, 211, 252, 0.16), transparent 64%),
-    radial-gradient(840px 580px at 12% 92%, rgba(232, 121, 249, 0.11), transparent 64%),
-    radial-gradient(rgba(200, 211, 230, 0.13) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 28px 28px;
-  background-position: 0 0, 0 0, 0 0;
+    radial-gradient(1200px 820px at 92% 0%, rgba(125, 211, 252, 0.07), transparent 70%),
+    linear-gradient(180deg, var(--dm-bg) 0%, #091426 100%);
 }
 
 .slide .h1 em,
 .slide .h2 em,
 .slide .accent {
   font-style: normal;
-  background: linear-gradient(120deg, var(--dm-accent) 0%, var(--dm-accent-2) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--dm-accent);
 }
 
 .slide .kicker {
@@ -41,13 +36,12 @@
 }
 
 .slide .card {
-  backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .slide .card.featured {
   border-color: rgba(125, 211, 252, 0.38);
-  background: linear-gradient(160deg, rgba(125, 211, 252, 0.1), rgba(232, 121, 249, 0.05));
+  background: rgba(125, 211, 252, 0.07);
 }
 
 .slide .chip.accent {
@@ -72,44 +66,17 @@
   color: var(--dm-accent);
 }
 
-/* Section color accents */
-.slide[data-sec="intro"],
-.slide[data-sec="architecture"],
-.slide[data-sec="solution"],
-.slide[data-sec="pipeline"] {
-  --dm-sec: var(--dm-accent);
-}
-
+/* Section labels share the one accent; only risk-type sections switch to warn. */
 .slide[data-sec="problem"],
 .slide[data-sec="challenge"],
 .slide[data-sec="risk"] {
   --dm-sec: var(--dm-warn);
 }
 
-.slide[data-sec="workflow"],
-.slide[data-sec="demo"],
-.slide[data-sec="agents"] {
-  --dm-sec: var(--dm-accent-2);
-}
-
-.slide[data-sec="exports"],
-.slide[data-sec="metrics"],
-.slide[data-sec="results"] {
-  --dm-sec: #34D399;
-}
-
-.slide[data-sec="closing"],
-.slide[data-sec="get-started"] {
-  --dm-sec: var(--dm-accent);
-}
-
 /* Divider and closing slide variants */
 .slide.divider,
 .slide .divider {
-  background-image:
-    radial-gradient(1100px 760px at 50% 45%, rgba(125, 211, 252, 0.2), transparent 68%),
-    radial-gradient(rgba(200, 211, 230, 0.1) 1px, transparent 1px);
-  background-size: 100% 100%, 28px 28px;
+  background-image: linear-gradient(180deg, #0D1D3A 0%, var(--dm-bg) 100%);
 }
 
 .slide.divider .content,
@@ -125,11 +92,7 @@
 
 .slide.closing,
 .slide .closing {
-  background-image:
-    radial-gradient(1040px 700px at 80% 24%, rgba(232, 121, 249, 0.18), transparent 64%),
-    radial-gradient(900px 620px at 18% 82%, rgba(125, 211, 252, 0.18), transparent 64%),
-    radial-gradient(rgba(200, 211, 230, 0.12) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 28px 28px;
+  background-image: radial-gradient(1200px 820px at 50% 110%, rgba(125, 211, 252, 0.1), transparent 70%);
 }
 
 .slide.closing .h1,

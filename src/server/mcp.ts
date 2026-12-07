@@ -696,7 +696,7 @@ export function createDeckMcpServer(
     "check_deck",
     {
       description:
-        "Validate a deck: manifest, slide files, asset references, forbidden scripts and word density per slide.",
+        "Validate a deck: manifest, slide files, asset references, forbidden scripts and word density per slide, plus \"Design:\" warnings for generic AI-slide patterns (equal card rows, numbered chips, a kicker on every slide, several accent colors, gradient text, em dashes, filler words, fake screenshots, repeated layouts). Run after every round of edits.",
       inputSchema: z.object({
         slug: SlugSchema.describe("Deck slug"),
       }),

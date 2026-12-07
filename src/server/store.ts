@@ -276,25 +276,21 @@ async function writeAtomicFile(filePath: string, data: string | Uint8Array): Pro
 
 function buildStarterSlideHtml(kind: "title" | "content", title: string, subtitle: string): string {
   if (kind === "title") {
-    return `<div class="content fill">
-  <p class="kicker">DECKMASTER</p>
-  <h1 class="h1">${escapeHtml(title)}</h1>
-  ${subtitle ? `<p class="sub">${escapeHtml(subtitle)}</p>` : `<p class="sub">Edit this slide or let AI build out your deck.</p>`}
+    return `<div class="content">
+  <div class="fill">
+    <h1 class="h1">${escapeHtml(title)}</h1>
+    ${subtitle ? `<p class="sub">${escapeHtml(subtitle)}</p>` : `<p class="sub">One sentence: what the audience should believe after the talk.</p>`}
+  </div>
 </div>
 `;
   }
   return `<div class="content">
-  <p class="kicker">OVERVIEW</p>
-  <h2 class="h2">Key Takeaways</h2>
-  <div class="grid-2" style="margin-top: 40px;">
-    <div class="card">
-      <div class="h2" style="font-size: 32px;">Point One</div>
-      <p class="lead muted" style="margin-top: 14px;">Replace with your opening argument or supporting data.</p>
-    </div>
-    <div class="card">
-      <div class="h2" style="font-size: 32px;">Point Two</div>
-      <p class="lead muted" style="margin-top: 14px;">Use DeckMaster studio or MCP tools to refine layout and assets.</p>
-    </div>
+  <div class="split">
+    <h2 class="statement">Write the claim this slide proves as one full sentence.</h2>
+    <ul class="rules">
+      <li><strong>Evidence</strong><p>A number, a quote or a screenshot that backs the claim.</p></li>
+      <li><strong>Consequence</strong><p>What changes for the audience if they accept it.</p></li>
+    </ul>
   </div>
 </div>
 `;
@@ -654,7 +650,7 @@ export class DeckStore {
         const contentEntry: SlideEntry = {
           id: "02-content",
           file: "02-content.html",
-          title: "Overview",
+          title: "Core claim",
           notes: "",
           hidden: false,
         };
