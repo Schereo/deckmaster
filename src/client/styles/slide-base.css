@@ -774,97 +774,102 @@ body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="draw"] polygon {
   stroke-dashoffset: var(--dm-path-len, 1000);
 }
 
-/* Progressive steps in live player */
+/* Keep dashed SVG connector styling visible even in static filmstrip previews */
+.dm-ui-thumb-stage .dm-slide [data-motion="flow"] {
+  stroke-dasharray: 12 10;
+}
+
+/* Progressive steps in live presenter (unlocked cleanly in Edit Studio & ?all via revealAllSteps) */
 body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) {
   opacity: 0 !important;
   pointer-events: none;
   animation: none !important;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
   animation: dmAnimFadeUp 520ms var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) 0ms both;
 }
 
-/* Entrance keyframes */
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="fade"] {
+/* Entrance keyframes (Presenter, ?all Stacked Preview & Edit Studio Canvas) */
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade"] {
   animation: dmAnimFade var(--dm-anim-duration, 620ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="fade-up"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade-up"] {
   animation: dmAnimFadeUp var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="fade-down"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade-down"] {
   animation: dmAnimFadeDown var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="fade-left"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade-left"] {
   animation: dmAnimFadeLeft var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="fade-right"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade-right"] {
   animation: dmAnimFadeRight var(--dm-anim-duration, 680ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="scale-in"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="scale-in"] {
   animation: dmAnimScaleIn var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="blur-in"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="blur-in"] {
   animation: dmAnimBlurIn var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="clip-reveal"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="clip-reveal"] {
   animation: dmAnimClipReveal var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="clip-up"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="clip-up"] {
   animation: dmAnimClipUp var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="flip-in"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="flip-in"] {
   animation: dmAnimFlipIn var(--dm-anim-duration, 740ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
 }
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="pop"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="pop"] {
   animation: dmAnimPop var(--dm-anim-duration, 560ms) var(--dm-anim-ease, cubic-bezier(0.22, 1.32, 0.36, 1)) var(--dm-anim-delay, 0ms) both;
 }
 
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] path,
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] line,
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] circle,
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] rect,
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] polyline,
-body.dm-deck .dm-slide.active.dm-anim-play [data-anim="draw"] polygon,
-body.dm-deck .dm-slide.active.dm-anim-play path[data-anim="draw"],
-body.dm-deck .dm-slide.active.dm-anim-play line[data-anim="draw"],
-body.dm-deck .dm-slide.active.dm-anim-play circle[data-anim="draw"],
-body.dm-deck .dm-slide.active.dm-anim-play rect[data-anim="draw"],
-body.dm-deck .dm-slide.active.dm-anim-play polyline[data-anim="draw"],
-body.dm-deck .dm-slide.active.dm-anim-play polygon[data-anim="draw"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] path,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] line,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] circle,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] rect,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] polyline,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"] polygon,
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play path[data-anim="draw"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play line[data-anim="draw"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play circle[data-anim="draw"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play rect[data-anim="draw"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play polyline[data-anim="draw"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play polygon[data-anim="draw"] {
   stroke-dasharray: var(--dm-path-len, 1000);
   animation: dmAnimDraw var(--dm-anim-duration, 1200ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 120ms) both;
 }
 
-/* Continuous ambient motion */
-body.dm-deck .dm-slide.active [data-motion="float"] {
+/* Continuous ambient motion (Presenter, Previews & Edit Studio Canvas) */
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="float"] {
   animation: dmMotionFloat 6s ease-in-out infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="float-slow"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="float-slow"] {
   animation: dmMotionFloatSlow 9s ease-in-out infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="tilt-float"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="tilt-float"] {
   animation: dmMotionTiltFloat 7s ease-in-out infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="pulse-glow"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="pulse-glow"] {
   animation: dmMotionPulseGlow 4.8s ease-in-out infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="breathe"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="breathe"] {
   animation: dmMotionBreathe 5.5s ease-in-out infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="orbit"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="orbit"] {
   animation: dmMotionOrbit 24s linear infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
-body.dm-deck .dm-slide.active [data-motion="flow"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="flow"] {
   stroke-dasharray: 12 10;
   animation: dmMotionFlow 1.5s linear infinite;
 }
-body.dm-deck .dm-slide.active [data-motion="shimmer"] {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="shimmer"] {
   position: relative;
   overflow: hidden;
 }
-body.dm-deck .dm-slide.active [data-motion="shimmer"]::after {
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="shimmer"]::after {
   content: "";
   position: absolute;
   inset: -15% auto -15% 0;
@@ -875,16 +880,16 @@ body.dm-deck .dm-slide.active [data-motion="shimmer"]::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body.dm-deck .dm-slide [data-anim],
-  body.dm-deck .dm-slide [data-step],
-  body.dm-deck .dm-slide [data-motion],
-  body.dm-deck .dm-slide [data-motion="shimmer"]::after,
-  body.dm-deck .dm-slide [data-anim="draw"] path,
-  body.dm-deck .dm-slide [data-anim="draw"] line,
-  body.dm-deck .dm-slide [data-anim="draw"] circle,
-  body.dm-deck .dm-slide [data-anim="draw"] rect,
-  body.dm-deck .dm-slide [data-anim="draw"] polyline,
-  body.dm-deck .dm-slide [data-anim="draw"] polygon {
+  .dm-slide [data-anim],
+  .dm-slide [data-step],
+  .dm-slide [data-motion],
+  .dm-slide [data-motion="shimmer"]::after,
+  .dm-slide [data-anim="draw"] path,
+  .dm-slide [data-anim="draw"] line,
+  .dm-slide [data-anim="draw"] circle,
+  .dm-slide [data-anim="draw"] rect,
+  .dm-slide [data-anim="draw"] polyline,
+  .dm-slide [data-anim="draw"] polygon {
     opacity: 1 !important;
     transform: none !important;
     filter: none !important;
@@ -894,6 +899,19 @@ body.dm-deck .dm-slide.active [data-motion="shimmer"]::after {
     stroke-dashoffset: 0 !important;
     pointer-events: auto !important;
   }
+}
+
+body.dm-printing .dm-slide [data-anim],
+body.dm-printing .dm-slide [data-step],
+body.dm-printing .dm-slide [data-motion],
+body.dm-printing .dm-slide [data-anim="draw"] * {
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+  clip-path: none !important;
+  animation: none !important;
+  transition: none !important;
+  stroke-dashoffset: 0 !important;
 }
 
 /* ---------- Print Export (@media print -> 1920x1080 16:9 Full-Bleed) ---------- */

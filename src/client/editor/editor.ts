@@ -8,6 +8,13 @@ import type {
 } from "../../shared/schema.js";
 import { escapeHtml } from "../../shared/utils.js";
 import {
+  finishSlideCounters,
+  playSlideAnimations,
+  prepareSlideAnimations,
+  resetSlideAnimations,
+  stripRuntimeAnimationArtifacts,
+} from "../animations.js";
+import {
   addSlide,
   ApiError,
   applyDeckStylesToDocument,
@@ -565,6 +572,9 @@ export class EditorStudio {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.currentSlideEl) {
+      resetSlideAnimations(this.currentSlideEl);
+    }
     this.unsubThemeToggle?.();
     this.unsubThemeToggle = null;
     if (this.saveTimer !== null) {
@@ -658,6 +668,8 @@ export class EditorStudio {
             ${tool("size-up", "Larger text", "A+")}
             <span class="dm-ui-format-sep"></span>
             ${tool("clear", "Clear formatting", icon("clear-format"))}
+            <span class="dm-ui-format-sep"></span>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-el="replay" data-tip="Replay animations" data-tip-pos="bottom" aria-label="Replay animations">${icon("play", 14)}Replay</button>
             <span class="dm-ui-hint">Click any text on the slide to edit it</span>
           </div>
           <div class="dm-ui-collab-banner" data-el="collab-banner" style="display:none"></div>
@@ -788,6 +800,12 @@ export class EditorStudio {
         const cmd = btn.dataset.fmt!;
         this.applyFormatCommand(cmd);
       });
+    });
+    this.rootEl.querySelector("[data-el='replay']")?.addEventListener("click", () => {
+      if (this.currentSlideEl) {
+        this.clearActiveEditable();
+        playSlideAnimations(this.currentSlideEl, { revealAllSteps: true });
+      }
     });
     this.formatColorInputEl.addEventListener("input", () => {
       if (!this.activeEditableEl) return;
@@ -982,6 +1000,9 @@ export class EditorStudio {
   }
 
   private renderActiveSlide(): void {
+    if (this.currentSlideEl) {
+      resetSlideAnimations(this.currentSlideEl);
+    }
     this.clearActiveEditable();
     this.stageEl.innerHTML = "";
     const slide = this.activeSlide;
@@ -998,8 +1019,10 @@ export class EditorStudio {
       this.opts.token,
       { active: true, interactiveLive: false },
     );
+    prepareSlideAnimations(slideEl);
     this.stageEl.appendChild(slideEl);
     this.currentSlideEl = slideEl;
+    playSlideAnimations(slideEl, { revealAllSteps: true });
     this.syncCommentsOverlay();
   }
 
@@ -1101,6 +1124,9 @@ export class EditorStudio {
     }
     if (editable === this.activeEditableEl) return;
 
+    if (this.currentSlideEl) {
+      finishSlideCounters(this.currentSlideEl);
+    }
     this.clearActiveEditable();
     editable.classList.remove("dm-ui-editable-hover");
     editable.classList.add("dm-ui-editable-active");
@@ -1155,6 +1181,7 @@ export class EditorStudio {
       el.classList.remove("dm-ui-editable-active", "dm-ui-editable-hover");
       if (el.getAttribute("class") === "") el.removeAttribute("class");
     });
+    stripRuntimeAnimationArtifacts(clone);
     return normalizeSlideAssetUrls(clone.innerHTML, this.deck.manifest.slug).trim();
   }
 

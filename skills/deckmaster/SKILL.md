@@ -172,7 +172,7 @@ In the DeckMaster browser studio, reviewers enter Comment Mode (`C`) and click a
 
 ## 7. Rich Declarative Animations (Zero-JS Grammar)
 
-DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter (`body.dm-deck`) and standalone HTML exports, and auto-disable in Edit Studio, thumbnails, `?all`, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce`.
+DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter, stacked `?all` preview, Edit Studio (with `▶ Replay`), and standalone HTML exports, while keeping filmstrip thumbnails, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce` static and immediately visible.
 
 ### Entrance & Reveal (`data-anim`)
 Add `data-anim="<preset>"` to any element:

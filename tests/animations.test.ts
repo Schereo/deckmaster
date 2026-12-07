@@ -23,18 +23,77 @@ describe("DeckMaster Declarative Animation Engine", () => {
     expect(formatCountValue(0)).toBe("0");
   });
 
-  it("scopes slide-base animations strictly to presenter playback and resets them for print and reduced motion", () => {
+  it("scopes slide-base animations to presenter, stacked preview, and edit studio canvas while resetting print/reduced motion", () => {
     const slideBaseCss = fs.readFileSync(
       path.join(process.cwd(), "src/client/styles/slide-base.css"),
       "utf8",
     );
-    expect(slideBaseCss).toContain("body.dm-deck .dm-slide.active.dm-anim-play [data-anim=\"fade-up\"]");
-    expect(slideBaseCss).toContain("body.dm-deck .dm-slide [data-anim=\"draw\"]");
+    expect(slideBaseCss).toContain('.dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="fade-up"]');
+    expect(slideBaseCss).toContain('body.dm-stacked:not(.dm-printing)');
+    expect(slideBaseCss).toContain('body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="draw"]');
+    expect(slideBaseCss).toContain('.dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="draw"]');
+    expect(slideBaseCss).toContain('body.dm-printing .dm-slide [data-anim]');
     expect(slideBaseCss).toContain("@media (prefers-reduced-motion: reduce)");
     expect(slideBaseCss).toContain("@media print");
     expect(slideBaseCss).toContain(".dm-slide [data-anim]");
-    // Must never hide elements in unscoped Edit Studio or stacked views
+    // Must never hide elements unconditionally in non-presenter contexts
     expect(slideBaseCss).not.toMatch(/^\s*\[data-anim\][^{]*opacity:\s*0/m);
+  });
+
+  it("strips runtime animation artifacts without erasing authored data-anim or styles", async () => {
+    const { stripRuntimeAnimationArtifacts } = await import("../src/client/animations.js");
+    const fakeAttrs = new Map<string, string>([
+      ["class", "dm-slide active dm-anim-play"],
+      ["data-anim", "scale-in"],
+      ["data-dm-auto-anim", "1"],
+      ["data-count", "42"],
+      ["data-count-orig", "42"],
+      ["style", "--dm-anim-delay: 90ms; color: red; --dm-path-len: 200;"],
+    ]);
+    const fakeStyle = {
+      removeProperty(prop: string) {
+        const cur = fakeAttrs.get("style") || "";
+        const next = cur
+          .split(";")
+          .map((s) => s.trim())
+          .filter((s) => s && !s.startsWith(prop + ":"))
+          .join("; ");
+        fakeAttrs.set("style", next);
+      },
+    };
+    const fakeChild: any = {
+      textContent: "12",
+      classList: {
+        remove: (...names: string[]) => {
+          const cur = (fakeAttrs.get("class") || "").split(/\s+/).filter((n) => n && !names.includes(n));
+          fakeAttrs.set("class", cur.join(" "));
+        },
+      },
+      getAttribute: (k: string) => fakeAttrs.get(k) ?? null,
+      setAttribute: (k: string, v: string) => {
+        fakeAttrs.set(k, v);
+      },
+      removeAttribute: (k: string) => {
+        fakeAttrs.delete(k);
+      },
+      style: fakeStyle,
+    };
+    const fakeRoot: any = {
+      classList: { remove: () => {} },
+      querySelectorAll: (sel: string) => {
+        if (sel === "[data-count-orig]" || sel === "[data-dm-auto-anim]" || sel === ".dm-anim-play, .dm-step-visible" || sel === "[style]") {
+          return [fakeChild];
+        }
+        return [];
+      },
+    };
+    stripRuntimeAnimationArtifacts(fakeRoot);
+    expect(fakeChild.textContent).toBe("42");
+    expect(fakeAttrs.has("data-count-orig")).toBe(false);
+    expect(fakeAttrs.has("data-dm-auto-anim")).toBe(false);
+    expect(fakeAttrs.has("data-anim")).toBe(false);
+    expect(fakeAttrs.get("class")).toBe("dm-slide active");
+    expect(fakeAttrs.get("style")).toBe("color: red");
   });
 
   it("embeds scoped animation CSS, progressive step runner, and print safeguards in standalone HTML exports", () => {
@@ -80,7 +139,7 @@ describe("DeckMaster Declarative Animation Engine", () => {
       assetDataUris: {},
     });
 
-    expect(html).toContain('body.deck .slide.active.dm-anim-play [data-anim="fade-up"]');
+    expect(html).toContain('stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="fade-up"]');
     expect(html).toContain("@keyframes dmMotionShimmer");
     expect(html).toContain("@media (prefers-reduced-motion: reduce)");
     expect(html).toContain(".slide [data-anim], .slide [data-step]");
