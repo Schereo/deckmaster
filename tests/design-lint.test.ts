@@ -71,4 +71,12 @@ describe("design lint", () => {
       lintDeckDesign([{ id: "real", html: `<div class="shot"><div class="bar"></div><img src="assets/app.png" alt=""></div>` }]),
     ).toEqual([]);
   });
+
+  it("stays fast on hostile input", () => {
+    const html = "<style".repeat(40_000) + "<!--".repeat(40_000) + `<div class="card">`.repeat(20_000);
+    const css = `radial-gradient(${"1px ".repeat(150_000)}`;
+    const started = Date.now();
+    lintDeckDesign([{ id: "big", html }], css);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });
