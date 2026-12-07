@@ -165,6 +165,11 @@ export class PlayerView {
         await this.handleCopyAiPrompt();
       },
       onNotify: this.opts.onNotify,
+      lockedAuthor: () => {
+        const role = this.deck?.accessRole;
+        if (!role || role === "admin" || role === "viewer") return null;
+        return this.deck?.currentActor?.name || this.deck?.currentActor?.email || null;
+      },
     });
 
     void this.init();

@@ -454,12 +454,30 @@ INLINE_COMMENT=abc # trailing comment
     const mockEnv: NodeJS.ProcessEnv = {
       ALREADY_SET: "from-shell",
     };
-    loadEnvFiles([dirA, dirB], mockEnv);
+    const remote = loadEnvFiles([dirA, dirB], mockEnv);
 
     expect(mockEnv.ALREADY_SET).toBe("from-shell");
-    expect(mockEnv.DECKMASTER_API_TOKEN).toBe("from-local");
+    // Remote URL and token are one pair from one file: .env.local sets only a
+    // token, so both come from .env, the first file that sets both.
+    expect(mockEnv.DECKMASTER_API_TOKEN).toBe("from-env");
     expect(mockEnv.DECKMASTER_REMOTE_URL).toBe("https://env-a.example");
+    expect(remote.source).toBe(path.join(dirA, ".env"));
+    expect(remote.notUsed).toEqual([path.join(dirA, ".env.local")]);
+    // Every other key still layers: .env.local first, then .env, then the next directory.
     expect(mockEnv.LOCAL_ONLY).toBe("1");
     expect(mockEnv.FALLBACK_ONLY).toBe("yes");
+
+    // A .env.local that sets both still overrides .env as a whole.
+    await fsp.writeFile(
+      path.join(dirA, ".env.local"),
+      `DECKMASTER_API_TOKEN="from-local"\nDECKMASTER_REMOTE_URL="https://local.example"\n`,
+      "utf8",
+    );
+    const overridden: NodeJS.ProcessEnv = {};
+    expect(loadEnvFiles([dirA, dirB], overridden)).toMatchObject({
+      remote: "https://local.example",
+      token: "from-local",
+      notUsed: [],
+    });
   });
 });

@@ -1,14 +1,17 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
+import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import {
   type DeckAccessRole,
   type DeckManifest,
+  type InlineComment,
   CollaboratorRoleSchema,
+  CommentStylesSchema,
   DeckBrandSchema,
   DeckVisibilitySchema,
   InviteLocaleSchema,
@@ -18,7 +21,18 @@ import {
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, type DeckAccessResult, createAuthService } from "./auth.js";
 import { CollabHub } from "./collab.js";
-import { buildStandaloneHtml } from "./export-html.js";
+import { buildStandaloneHtmlChunks, streamChunks } from "./export-html.js";
+import {
+  FailureThrottle,
+  QueueFullError,
+  SlotQueue,
+  type ThrottleOptions,
+  bodyWasTooLarge,
+  clientAddress,
+  limitRequestBodies,
+  rejectCrossSiteCookieWrites,
+  trustProxyHopsFromEnv,
+} from "./guards.js";
 import { scheduleGitCommit } from "./git-sync.js";
 import { getMailStatus, renderInviteEmail, sendMail } from "./mailer.js";
 import { CodexError, createCodexRunnerFromEnv } from "./codex.js";
@@ -49,7 +63,61 @@ export interface CreateAppOptions {
   imageGen?: ImageGenerator;
   /** Wording backend; defaults to Codex configured from the environment. */
   wording?: WordingService;
+  /**
+   * Reverse proxies in front of the server that append the client address to
+   * X-Forwarded-For. Default: DECKMASTER_TRUST_PROXY (0, i.e. use the socket
+   * address and ignore X-Forwarded-For).
+   */
+  trustProxyHops?: number;
+  /** Overrides for the failed-login throttle (tests). */
+  loginThrottle?: Partial<ThrottleOptions>;
+  /** Overrides for the failed-invite throttle (tests). */
+  inviteThrottle?: Partial<ThrottleOptions>;
+  /** Concurrency for HTML exports (tests). */
+  exportQueue?: SlotQueue;
 }
+
+/**
+ * Failed admin logins: 10 free per 15 minutes (a person mistyping never gets
+ * near that), then 1 s, 2 s, 4 s … waits, never longer than 60 s, so the real
+ * admin is never locked out for long. Browsers that signed in before are
+ * counted on their own (see auth.issueDeviceCookie).
+ */
+const LOGIN_THROTTLE: ThrottleOptions = {
+  freeFailures: 10,
+  windowMs: 15 * 60_000,
+  baseDelayMs: 1_000,
+  maxDelayMs: 60_000,
+  maxKeys: 10_000,
+};
+
+/**
+ * Failed invite previews/redemptions. Invite tokens are 192-bit random, so
+ * this is hygiene, not the defence; it is lenient so invitees behind a shared
+ * address are not held up: 20 free failures, then at most 30 s.
+ */
+const INVITE_THROTTLE: ThrottleOptions = {
+  freeFailures: 20,
+  windowMs: 15 * 60_000,
+  baseDelayMs: 1_000,
+  maxDelayMs: 30_000,
+  maxKeys: 10_000,
+};
+
+/**
+ * HTML exports build the whole deck (slides plus inlined assets) in memory.
+ * Two run at a time; up to 64 more wait in line instead of being refused.
+ * Exports are occasional downloads, so a queue is rarely even used.
+ */
+const MAX_CONCURRENT_EXPORTS = 2;
+const MAX_QUEUED_EXPORTS = 64;
+/** An export whose client has not read anything for this long is dropped. */
+const EXPORT_STALL_MS = 30_000;
+
+/** A stream that should close is given this long to deliver what is queued. */
+const SSE_CLOSE_GRACE_MS = 5_000;
+const sseEncoder = new TextEncoder();
+const SSE_PING_FRAME = sseEncoder.encode("event: ping\ndata: {}\n\n");
 
 const ImproveWordingBodySchema = z.object({
   slideIds: z.array(SlideIdSchema).max(WORDING_LIMITS.maxSlides).optional(),
@@ -176,9 +244,10 @@ const AddCommentBodySchema = z.object({
   body: z.string().min(1).max(4000),
   selector: z.string().max(500).optional(),
   textSnippet: z.string().max(500).optional(),
-  computedStyles: z.record(z.string(), z.string()).optional(),
+  computedStyles: CommentStylesSchema.optional(),
   xPct: z.number().min(0).max(100).optional(),
   yPct: z.number().min(0).max(100).optional(),
+  /** Honoured for the admin only; collaborators always post under their own name. */
   author: z.string().max(120).optional(),
 });
 
@@ -218,6 +287,7 @@ async function readMultipartFile(
   try {
     parsedBody = (await c.req.parseBody()) as Record<string, unknown>;
   } catch {
+    if (bodyWasTooLarge(c)) throw new StoreError(413, "Payload too large");
     throw new StoreError(400, "Invalid multipart form data");
   }
   const uploaded = parsedBody.file;
@@ -245,8 +315,59 @@ async function readJsonBody(c: Context): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {
+    if (bodyWasTooLarge(c)) throw new StoreError(413, "Payload too large");
     throw new StoreError(400, "Invalid JSON body");
   }
+}
+
+/** True when `actorId` wrote `comment`. Comments from before authorId existed belong to no collaborator. */
+function ownsComment(comment: InlineComment, actorId: string | undefined): boolean {
+  return Boolean(actorId) && comment.authorId === actorId;
+}
+
+const collabFrameCache = new WeakMap<object, Map<string, Uint8Array>>();
+
+/**
+ * One server-sent event, encoded once per broadcast and role class and then
+ * shared by every subscriber's stream (the bytes are never copied per
+ * subscriber). Non-admins get the manifest without admin-only fields.
+ */
+function encodeCollabFrame(event: string, data: unknown, role: DeckAccessResult["role"]): Uint8Array {
+  const isObject = typeof data === "object" && data !== null;
+  const scrub = role !== "admin" && isObject && "manifest" in data;
+  const key = `${event}:${scrub ? "scrubbed" : "full"}`;
+  const cached = isObject ? collabFrameCache.get(data)?.get(key) : undefined;
+  if (cached) return cached;
+  const payload = scrub
+    ? { ...data, manifest: manifestForRole((data as { manifest?: DeckManifest | null }).manifest, role) }
+    : data;
+  const frame = sseEncoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  if (isObject) {
+    const entry = collabFrameCache.get(data) ?? new Map<string, Uint8Array>();
+    entry.set(key, frame);
+    collabFrameCache.set(data, entry);
+  }
+  return frame;
+}
+
+/** Closes a stream after what is queued has been sent; false if that took longer than `ms`. */
+async function closeStreamWithin(stream: SSEStreamingApi, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+    timer.unref?.();
+  });
+  const result = await Promise.race([stream.close().then(() => true as const), timedOut]);
+  if (timer) clearTimeout(timer);
+  return result;
+}
+
+/** Drops a response's connection outright (a client that stopped reading). */
+function dropConnection(c: Context, stream?: SSEStreamingApi): void {
+  stream?.abort();
+  const outgoing = (c.env as { outgoing?: { destroy?: () => void; writableFinished?: boolean } } | undefined)
+    ?.outgoing;
+  if (outgoing && !outgoing.writableFinished) outgoing.destroy?.();
 }
 
 function parseBody<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -326,7 +447,18 @@ export function createApp(options: CreateAppOptions): Hono {
   const wording =
     options.wording ?? createWordingService(codex, { model: process.env[CODEX_TEXT_MODEL_ENV]?.trim() || undefined });
   const clientDir = options.clientDir ? path.resolve(options.clientDir) : undefined;
+  const trustProxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
+  const loginThrottle = new FailureThrottle({ ...LOGIN_THROTTLE, ...options.loginThrottle });
+  const inviteThrottle = new FailureThrottle({ ...INVITE_THROTTLE, ...options.inviteThrottle });
+  const exportQueue = options.exportQueue ?? new SlotQueue(MAX_CONCURRENT_EXPORTS, MAX_QUEUED_EXPORTS);
   const app = new Hono();
+
+  const tooManyAttempts = (c: Context, seconds: number) =>
+    c.json(
+      { error: `Too many failed attempts. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.` },
+      429,
+      { "Retry-After": String(seconds) },
+    );
 
   const requireDeckRole = async (
     c: Context,
@@ -358,7 +490,7 @@ export function createApp(options: CreateAppOptions): Hono {
       );
     }
     if (err instanceof StoreError) {
-      return c.json({ error: err.message }, err.statusCode as 400 | 404 | 409 | 413 | 500);
+      return c.json({ error: err.message }, err.statusCode as ContentfulStatusCode);
     }
     if (err instanceof z.ZodError) {
       const msg = err.issues.map((i) => i.message).join("; ");
@@ -367,6 +499,11 @@ export function createApp(options: CreateAppOptions): Hono {
     console.error("[server] Unhandled error:", err);
     return c.json({ error: "Internal server error" }, 500);
   });
+
+  // Every request body has a per-route ceiling (guards.ts, BODY_LIMITS).
+  app.use("*", limitRequestBodies((c) => c.json({ error: "Payload too large" }, 413)));
+  // Login cookies only act on writes that come from this site itself.
+  app.use("*", rejectCrossSiteCookieWrites((c) => auth.hasValidBearerToken(c)));
 
   // Ensure seeded data is initialized lazily on first request if not already done.
   app.use("*", async (c, next) => {
@@ -382,22 +519,26 @@ export function createApp(options: CreateAppOptions): Hono {
 
   app.get("/api/auth/status", (c) => c.json(auth.getStatus(c)));
 
-  // Login is reachable without credentials: never buffer more than a small JSON body.
-  app.use(
-    "/api/auth/*",
-    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "Payload too large" }, 413) }),
-  );
-
   app.post("/api/auth/login", async (c) => {
+    // A browser that signed in before is throttled on its own, so failures
+    // from anyone else at the same address cannot lock the admin out.
+    const deviceId = auth.getDeviceId(c);
+    const throttleKey = deviceId ? `device:${deviceId}` : `ip:${clientAddress(c, trustProxyHops)}`;
+    const wait = loginThrottle.retryAfterSeconds(throttleKey);
+    if (wait > 0) {
+      return tooManyAttempts(c, wait);
+    }
     const body = (await readJsonBody(c)) as { password?: unknown; token?: unknown };
-    if (!body || typeof body !== "object") {
+    if (!body || typeof body !== "object" || !auth.verifyLogin({ password: body.password, token: body.token })) {
+      if (loginThrottle.recordFailure(throttleKey)) {
+        console.warn(`[auth] Repeated failed sign-ins from ${throttleKey}; further attempts are slowed down`);
+      }
       return c.json({ error: "Invalid credentials" }, 401);
     }
-    if (!auth.verifyLogin({ password: body.password, token: body.token })) {
-      return c.json({ error: "Invalid credentials" }, 401);
-    }
+    loginThrottle.recordSuccess(throttleKey);
     if (auth.authConfigured) {
       auth.setSessionCookie(c);
+      if (!deviceId) auth.issueDeviceCookie(c);
     }
     return c.json({ ok: true });
   });
@@ -410,10 +551,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
   // --- Invite Token Preview & Redemption (public, small JSON/query) ---
 
-  app.use(
-    "/api/invites/*",
-    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "Payload too large" }, 413) }),
-  );
+  const inviteThrottleKey = (c: Context) => `ip:${clientAddress(c, trustProxyHops)}`;
 
   app.get("/api/invites/preview", async (c) => {
     const slug = (c.req.query("slug") || "").trim();
@@ -421,14 +559,22 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!slug || !token) {
       return c.json({ error: "Missing invite slug or token" }, 400);
     }
+    const throttleKey = inviteThrottleKey(c);
+    const wait = inviteThrottle.retryAfterSeconds(throttleKey);
+    if (wait > 0) {
+      return tooManyAttempts(c, wait);
+    }
     const manifest = await store.getDeckManifest(slug);
     if (!manifest) {
+      inviteThrottle.recordFailure(throttleKey);
       return c.json({ error: "Invite not found or deck deleted" }, 404);
     }
     const collabRec = await store.findCollaboratorByToken(slug, token);
     if (!collabRec) {
+      inviteThrottle.recordFailure(throttleKey);
       return c.json({ error: "Invite link is invalid, revoked, or expired" }, 404);
     }
+    inviteThrottle.recordSuccess(throttleKey);
     return c.json({
       ok: true,
       slug: manifest.slug,
@@ -445,15 +591,23 @@ export function createApp(options: CreateAppOptions): Hono {
   });
 
   app.post("/api/invites/accept", async (c) => {
+    const throttleKey = inviteThrottleKey(c);
+    const wait = inviteThrottle.retryAfterSeconds(throttleKey);
+    if (wait > 0) {
+      return tooManyAttempts(c, wait);
+    }
     const body = parseBody(AcceptInviteBodySchema, await readJsonBody(c));
     const manifest = await store.getDeckManifest(body.slug);
     if (!manifest) {
+      inviteThrottle.recordFailure(throttleKey);
       return c.json({ error: "Deck not found" }, 404);
     }
     const matched = await store.findCollaboratorByToken(body.slug, body.token);
     if (!matched) {
+      inviteThrottle.recordFailure(throttleKey);
       return c.json({ error: "Invite link is invalid, revoked, or expired" }, 401);
     }
+    inviteThrottle.recordSuccess(throttleKey);
     const accepted = await store.markCollaboratorAccepted(body.slug, matched.id, body.name);
     if (!accepted) {
       return c.json({ error: "Invite could not be accepted" }, 404);
@@ -515,8 +669,8 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- Decks ---
 
   app.get("/api/decks", async (c) => {
-    const allDecks = await store.listDecks();
     if (auth.isAuthenticated(c)) {
+      const allDecks = await store.listDecks();
       return c.json({
         decks: allDecks.map((deck) => ({ ...deck, accessRole: "admin" as const })),
       });
@@ -531,15 +685,17 @@ export function createApp(options: CreateAppOptions): Hono {
       }
     }
 
-    const visibleDecks = allDecks
-      .filter((deck) => deck.visibility === "public" || grantRoleBySlug.has(deck.slug))
-      .map((deck) => ({
-        ...deck,
-        shareToken: undefined,
-        // Tags are the admin's own filing system, not part of the deck.
-        tags: [],
-        accessRole: grantRoleBySlug.get(deck.slug) ?? ("viewer" as const),
-      }));
+    // Only the decks this caller may see are read beyond their manifest.
+    const visible = await store.listDecks({
+      filter: (manifest) => manifest.visibility === "public" || grantRoleBySlug.has(manifest.slug),
+    });
+    const visibleDecks = visible.map((deck) => ({
+      ...deck,
+      shareToken: undefined,
+      // Tags are the admin's own filing system, not part of the deck.
+      tags: [],
+      accessRole: grantRoleBySlug.get(deck.slug) ?? ("viewer" as const),
+    }));
     return c.json({ decks: visibleDecks });
   });
 
@@ -627,6 +783,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!deleted) {
       return c.json({ error: "Deck not found" }, 404);
     }
+    collab.disconnectDeck(slug);
     scheduleGitCommit(store.dataDir, `Delete deck ${slug}`);
     return c.json({ ok: true, slug });
   });
@@ -816,6 +973,8 @@ export function createApp(options: CreateAppOptions): Hono {
       return c.json({ error: "Collaborator not found" }, 404);
     }
     collab.broadcast(slug, "collaborator_revoked", { collaboratorId: id });
+    // Their open streams get the notice above, then close; reconnecting fails.
+    collab.disconnectCollaborator(slug, id);
     return c.json({ ok: true, id });
   });
 
@@ -825,57 +984,91 @@ export function createApp(options: CreateAppOptions): Hono {
     if ("response" in gate) return gate.response;
 
     const sessionId = (c.req.query("sessionId") || "").trim();
+    const role = gate.access.role;
+    const actorId = gate.access.actor?.actorId ?? "admin";
+    const collaboratorId = gate.access.collaboratorId;
     c.header("Cache-Control", "no-cache, no-transform");
     c.header("X-Accel-Buffering", "no");
 
+    // Re-checked with every keep-alive ping: the stream ends once its owner's
+    // access does (revoked, invite expired, signed out, deck deleted).
+    const stillAllowed = async (): Promise<boolean> => {
+      const manifest = await store.getDeckManifest(slug);
+      if (!manifest) return false;
+      const access = await auth.resolveDeckAccess(slug, manifest, c, store);
+      if (!access.allowed) return false;
+      if (role === "admin") return access.role === "admin";
+      return (access.role === "editor" || access.role === "reviewer") && access.collaboratorId === collaboratorId;
+    };
+
     return streamSSE(c, async (stream) => {
+      type EndReason = "client" | "graceful" | "overflow";
+      let ended: EndReason | null = null;
+      let resolveEnded!: (reason: EndReason) => void;
+      const endedPromise = new Promise<EndReason>((resolve) => {
+        resolveEnded = resolve;
+      });
+      let unsubscribe = () => {};
+      let keepAlive: ReturnType<typeof setInterval> | undefined;
+      let pendingBytes = 0;
+
+      const end = (reason: EndReason) => {
+        if (ended) return;
+        ended = reason;
+        if (keepAlive) clearInterval(keepAlive);
+        unsubscribe();
+        if (sessionId) {
+          collab.removePresence(slug, sessionId, actorId);
+        }
+        resolveEnded(reason);
+      };
+
+      // Writes are not awaited one by one, so a client that stops reading
+      // would make them pile up. Count what is queued and drop the stream
+      // once it is too far behind; an event on an empty queue always goes out.
+      const deliver = (frame: Uint8Array) => {
+        if (ended) return;
+        if (pendingBytes > 0 && pendingBytes + frame.byteLength > collab.limits.maxBacklogBytes) {
+          end("overflow");
+          return;
+        }
+        pendingBytes += frame.byteLength;
+        void stream.write(frame).then(() => {
+          pendingBytes -= frame.byteLength;
+        });
+      };
+
+      stream.onAbort(() => end("client"));
+
       await stream.writeSSE({
         event: "presence",
         data: JSON.stringify({ users: collab.listPresence(slug) }),
       });
 
-      let closed = false;
-      // Events are broadcast once with the full manifest; each subscriber gets
-      // the version its own role may see.
-      const role = gate.access.role;
-      const forThisSubscriber = (data: unknown): unknown => {
-        if (role === "admin" || !data || typeof data !== "object" || !("manifest" in data)) {
-          return data;
-        }
-        const payload = data as { manifest?: DeckManifest | null };
-        return { ...payload, manifest: manifestForRole(payload.manifest, role) };
-      };
-      const unsubscribe = collab.subscribe(slug, (event, data) => {
-        if (closed) return;
-        void stream
-          .writeSSE({
-            event,
-            data: JSON.stringify(forThisSubscriber(data)),
-          })
-          .catch(() => {
-            closed = true;
-          });
-      });
-
-      const keepAlive = setInterval(() => {
-        if (closed) return;
-        void stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {
-          closed = true;
+      if (!ended) {
+        unsubscribe = collab.subscribe(slug, (event, data) => deliver(encodeCollabFrame(event, data, role)), {
+          actorId,
+          collaboratorId,
+          close: () => end("graceful"),
         });
-      }, 20_000);
+        keepAlive = setInterval(() => {
+          deliver(SSE_PING_FRAME);
+          void stillAllowed().then(
+            (allowed) => {
+              if (!allowed) end("graceful");
+            },
+            () => undefined, // A transient read error is no reason to drop the stream.
+          );
+        }, collab.limits.keepAliveMs);
+        keepAlive.unref?.();
+      }
 
-      stream.onAbort(() => {
-        closed = true;
-        clearInterval(keepAlive);
-        unsubscribe();
-        if (sessionId) {
-          collab.removePresence(slug, sessionId);
-        }
-      });
-
-      await new Promise<void>((resolve) => {
-        stream.onAbort(resolve);
-      });
+      const reason = await endedPromise;
+      if (reason === "graceful") {
+        if (!(await closeStreamWithin(stream, SSE_CLOSE_GRACE_MS))) dropConnection(c, stream);
+      } else if (reason === "overflow") {
+        dropConnection(c, stream);
+      }
     });
   });
 
@@ -889,35 +1082,41 @@ export function createApp(options: CreateAppOptions): Hono {
       const text = await c.req.text();
       rawJson = text ? JSON.parse(text) : {};
     } catch {
+      if (bodyWasTooLarge(c)) throw new StoreError(413, "Payload too large");
       throw new StoreError(400, "Invalid JSON body");
     }
     const body = parseBody(PresenceBodySchema, rawJson);
-
-    if (body.leave) {
-      const users = collab.removePresence(slug, body.sessionId);
-      return c.json({ ok: true, users });
-    }
 
     const actor = gate.access.actor ?? {
       actorId: "admin",
       name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin",
       color: "#0284c7",
     };
+
+    if (body.leave) {
+      // Only one's own sessions can be ended.
+      const users = collab.removePresence(slug, body.sessionId, actor.actorId);
+      return c.json({ ok: true, users });
+    }
+
     const role: "admin" | "editor" | "reviewer" =
       gate.access.role === "admin" || gate.access.role === "editor" || gate.access.role === "reviewer"
         ? gate.access.role
         : "reviewer";
 
+    // No email: presence reaches every collaborator, emails are for the admin.
     const users = collab.upsertPresence(slug, {
       sessionId: body.sessionId,
       actorId: actor.actorId,
       name: actor.name,
-      email: actor.email,
       role,
       color: actor.color,
       slideId: body.slideId ?? null,
       mode: role === "reviewer" ? "viewing" : body.mode ?? "viewing",
     });
+    if (!users) {
+      return c.json({ error: "This presence session belongs to someone else" }, 403);
+    }
     return c.json({ ok: true, users });
   });
 
@@ -1045,6 +1244,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (c.req.query("format") === "markdown") {
       return c.text(formatCommentsAsMarkdown(slug, comments, manifest.slides), 200, {
         "Content-Type": "text/markdown; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
       });
     }
     const statusFilter = c.req.query("status");
@@ -1062,9 +1262,14 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const raw = await readJsonBody(c);
     const body = parseBody(AddCommentBodySchema, raw);
+    // The admin may sign comments with any name (the composer's name field,
+    // agents, scripts). Collaborators always post as themselves.
+    const isAdmin = gate.access.role === "admin";
+    const actor = gate.access.actor;
     const comment = await store.addComment(slug, {
       ...body,
-      author: body.author?.trim() || gate.access.actor?.name,
+      author: isAdmin ? body.author?.trim() || actor?.name : actor?.name,
+      authorId: actor?.actorId ?? (isAdmin ? "admin" : undefined),
     });
     if (!comment) {
       return c.json({ error: "Deck not found" }, 404);
@@ -1085,7 +1290,15 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const raw = await readJsonBody(c);
     const body = parseBody(UpdateCommentBodySchema, raw);
-    const updated = await store.updateComment(slug, id, body);
+    const actorId = gate.access.actor?.actorId;
+    // Anyone on the deck may resolve or reopen a comment (the review panel
+    // offers that to every role); only its author or the admin may reword it.
+    const updated = await store.updateComment(slug, id, body, (existing) => {
+      if (gate.access.role === "admin") return;
+      if (body.body !== undefined && body.body !== existing.body && !ownsComment(existing, actorId)) {
+        throw new StoreError(403, "You can only edit the text of your own comments");
+      }
+    });
     if (!updated) {
       return c.json({ error: "Deck or comment not found" }, 404);
     }
@@ -1103,17 +1316,14 @@ export function createApp(options: CreateAppOptions): Hono {
     const gate = await requireDeckRole(c, slug, ["admin", "editor", "reviewer"]);
     if ("response" in gate) return gate.response;
 
-    if (gate.access.role === "reviewer") {
-      const existing = ((await store.listComments(slug)) ?? []).find((cm) => cm.id === id);
-      if (!existing) {
-        return c.json({ error: "Deck or comment not found" }, 404);
+    // Reviewers delete only what they wrote, judged by the server-set authorId,
+    // never by the display name. Editors and the admin manage all feedback.
+    const actorId = gate.access.actor?.actorId;
+    const deleted = await store.deleteComment(slug, id, (existing) => {
+      if (gate.access.role === "reviewer" && !ownsComment(existing, actorId)) {
+        throw new StoreError(403, "Reviewers can only delete their own comments");
       }
-      if (existing.author !== gate.access.actor?.name) {
-        return c.json({ error: "Reviewers can only delete their own comments" }, 403);
-      }
-    }
-
-    const deleted = await store.deleteComment(slug, id);
+    });
     if (!deleted) {
       return c.json({ error: "Deck or comment not found" }, 404);
     }
@@ -1217,11 +1427,21 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
-    const asset = await store.readAsset(slug, filename);
+    // Streamed from disk: memory per request stays at one read buffer, also
+    // for a one-byte range of a large video.
+    const asset = await store.openAsset(slug, filename);
     if (!asset) {
       return c.json({ error: "Asset not found" }, 404);
     }
-    const total = asset.data.byteLength;
+    const total = asset.size;
+    const fileBody = (start?: number, end?: number): ReadableStream<Uint8Array> | null => {
+      if (c.req.method === "HEAD" || total === 0) {
+        void asset.handle.close().catch(() => undefined);
+        return null;
+      }
+      const stream = asset.handle.createReadStream(start === undefined ? {} : { start, end });
+      return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
+    };
     const baseHeaders = {
       "Content-Type": asset.mimeType,
       "Cache-Control": "private, max-age=300",
@@ -1246,9 +1466,10 @@ export function createApp(options: CreateAppOptions): Hono {
         end = total - 1;
       }
       if (start > end || start >= total) {
+        await asset.handle.close().catch(() => undefined);
         return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
       }
-      return new Response(new Uint8Array(asset.data.subarray(start, end + 1)), {
+      return new Response(fileBody(start, end), {
         status: 206,
         headers: {
           ...baseHeaders,
@@ -1257,7 +1478,11 @@ export function createApp(options: CreateAppOptions): Hono {
         },
       });
     }
-    return new Response(new Uint8Array(asset.data), { status: 200, headers: baseHeaders });
+    // Same Content-Length a buffered body had.
+    return new Response(fileBody(), {
+      status: 200,
+      headers: { ...baseHeaders, "Content-Length": String(total) },
+    });
   });
 
   // --- Export & Sync ---
@@ -1272,21 +1497,49 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!access.allowed) {
       return c.json({ error: "Unauthorized" }, 401);
     }
-    const html = await buildStandaloneHtml(store, slug);
-    if (!html) {
+    const headers = {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${slug}.html"`,
+      // The file carries authored slide HTML and its own player script. It is
+      // a download, but should a browser ever render it from this origin, it
+      // runs without access to it.
+      "Content-Security-Policy": "sandbox allow-scripts allow-popups",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (c.req.method === "HEAD") {
+      return new Response(null, { status: 200, headers });
+    }
+
+    // Exports wait their turn (see MAX_CONCURRENT_EXPORTS) and hold a slot
+    // until the download is finished or stalls.
+    let release: () => void;
+    try {
+      release = await exportQueue.acquire(c.req.raw.signal);
+    } catch (err) {
+      if (err instanceof QueueFullError) {
+        return c.json({ error: "Too many exports in progress, try again shortly" }, 503, { "Retry-After": "10" });
+      }
+      return c.json({ error: "Export cancelled" }, 503); // The client went away while waiting.
+    }
+    let chunks: Array<string | Uint8Array> | null;
+    try {
+      chunks = await buildStandaloneHtmlChunks(store, slug);
+    } catch (err) {
+      release();
+      throw err;
+    }
+    if (!chunks) {
+      release();
       return c.json({ error: "Deck not found" }, 404);
     }
-    return new Response(html, {
+    // Same Content-Length the whole-string response had, so downloads show progress.
+    const length = chunks.reduce(
+      (sum, chunk) => sum + (typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.byteLength),
+      0,
+    );
+    return new Response(streamChunks(chunks, { onDone: release, stallMs: EXPORT_STALL_MS }), {
       status: 200,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${slug}.html"`,
-        // The file carries authored slide HTML and its own player script. It is
-        // a download, but should a browser ever render it from this origin, it
-        // runs without access to it.
-        "Content-Security-Policy": "sandbox allow-scripts allow-popups",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers: { ...headers, "Content-Length": String(length) },
     });
   });
 
@@ -1340,7 +1593,16 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- MCP Streamable HTTP ---
 
   app.all("/mcp", auth.requireMcpAuth, async (c) => {
-    return handleMcpRequest(c.req.raw, store, collab, { imageGen, wording });
+    let response: Response | undefined;
+    try {
+      response = await handleMcpRequest(c.req.raw, store, collab, { imageGen, wording, exportQueue });
+    } catch (err) {
+      if (!bodyWasTooLarge(c)) throw err;
+    }
+    if (bodyWasTooLarge(c) || !response) {
+      return c.json({ error: "Payload too large" }, 413);
+    }
+    return response;
   });
 
   // --- Unknown API / Deck Asset Routes (never fall back to SPA) ---

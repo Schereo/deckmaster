@@ -15,11 +15,56 @@ export type CollabEventName =
 
 export type CollabSubscriber = (event: CollabEventName, data: unknown) => void;
 
+/** Who holds a live stream, so it can be closed when their access ends. */
+export interface CollabSubscriberInfo {
+  /** "admin" or the collaborator's id. */
+  actorId?: string;
+  /** Set for invited collaborators. */
+  collaboratorId?: string;
+  /** Ends the stream (after already queued events are delivered). */
+  close?: () => void;
+}
+
+export interface CollabLimits {
+  /**
+   * Live streams one person may hold on one deck; opening another closes their
+   * oldest (most likely a tab whose network went away without a goodbye).
+   * People keep a few tabs open; 20 is far above that.
+   */
+  maxStreamsPerActor: number;
+  /** Presence sessions (tabs) one person may have on one deck; the oldest is dropped beyond it. */
+  maxPresenceSessionsPerActor: number;
+  /**
+   * Bytes a stream may have queued but not yet sent to a client that stopped
+   * reading. A stream beyond it is dropped (the browser reconnects). One event
+   * is always let through on an empty queue, however large, so a big slide or
+   * deck CSS never trips it by itself.
+   */
+  maxBacklogBytes: number;
+  /**
+   * Interval of the keep-alive ping on each stream. Each ping also re-checks
+   * that the stream's owner still has access (revoked, expired, deck deleted).
+   */
+  keepAliveMs: number;
+}
+
+export const DEFAULT_COLLAB_LIMITS: CollabLimits = Object.freeze({
+  maxStreamsPerActor: 20,
+  maxPresenceSessionsPerActor: 20,
+  maxBacklogBytes: 16 * 1024 * 1024,
+  keepAliveMs: 20_000,
+});
+
 const PRESENCE_TTL_MS = 45_000;
+
+interface SubscriberRecord extends CollabSubscriberInfo {
+  fn: CollabSubscriber;
+  openedAt: number;
+}
 
 interface DeckRoom {
   presence: Map<string, PresenceUser>;
-  subscribers: Set<CollabSubscriber>;
+  subscribers: Set<SubscriberRecord>;
 }
 
 /**
@@ -27,10 +72,13 @@ interface DeckRoom {
  * Presence expires cleanly after 45s without heartbeat or immediately on beacon leave.
  */
 export class CollabHub {
+  readonly limits: CollabLimits;
   private readonly rooms = new Map<string, DeckRoom>();
   private readonly cleanupTimer: NodeJS.Timeout;
+  private openCounter = 0;
 
-  constructor() {
+  constructor(limits: Partial<CollabLimits> = {}) {
+    this.limits = { ...DEFAULT_COLLAB_LIMITS, ...limits };
     this.cleanupTimer = setInterval(() => this.pruneExpired(), 15_000);
     this.cleanupTimer.unref();
   }
@@ -45,6 +93,12 @@ export class CollabHub {
       this.rooms.set(slug, room);
     }
     return room;
+  }
+
+  private dropRoomIfIdle(slug: string, room: DeckRoom): void {
+    if (room.subscribers.size === 0 && room.presence.size === 0 && this.rooms.get(slug) === room) {
+      this.rooms.delete(slug);
+    }
   }
 
   listPresence(slug: string): PresenceUser[] {
@@ -62,45 +116,124 @@ export class CollabHub {
     return active;
   }
 
-  upsertPresence(slug: string, user: Omit<PresenceUser, "updatedAt">): PresenceUser[] {
+  /**
+   * Adds or refreshes a presence session. Returns null, and changes nothing,
+   * when the session id already belongs to someone else: a session can only
+   * be updated by the person who started it.
+   */
+  upsertPresence(slug: string, user: Omit<PresenceUser, "updatedAt">): PresenceUser[] | null {
     const room = this.getRoom(slug);
+    const existing = room.presence.get(user.sessionId);
+    if (existing && existing.actorId !== user.actorId) {
+      this.dropRoomIfIdle(slug, room);
+      return null;
+    }
+    // Emails are for the admin's collaborator list only, never for presence.
+    const { email: _email, ...publicUser } = user;
+    room.presence.delete(user.sessionId);
     room.presence.set(user.sessionId, {
-      ...user,
+      ...publicUser,
       updatedAt: new Date().toISOString(),
     });
+    // Oldest sessions of this person beyond the cap go (the map is in update order).
+    const own = [...room.presence.entries()].filter(([, u]) => u.actorId === user.actorId);
+    for (const [sid] of own.slice(0, Math.max(0, own.length - this.limits.maxPresenceSessionsPerActor))) {
+      room.presence.delete(sid);
+    }
     const list = this.listPresence(slug);
     this.broadcast(slug, "presence", { users: list });
     return list;
   }
 
-  removePresence(slug: string, sessionId: string): PresenceUser[] {
+  /**
+   * Removes a presence session. With `actorId`, only a session of that person
+   * is removed, so nobody can sign someone else out of a deck.
+   */
+  removePresence(slug: string, sessionId: string, actorId?: string): PresenceUser[] {
     const room = this.rooms.get(slug);
     if (!room) return [];
-    if (room.presence.delete(sessionId)) {
+    const existing = room.presence.get(sessionId);
+    if (existing && (actorId === undefined || existing.actorId === actorId)) {
+      room.presence.delete(sessionId);
       const list = this.listPresence(slug);
       this.broadcast(slug, "presence", { users: list });
+      this.dropRoomIfIdle(slug, room);
       return list;
     }
     return this.listPresence(slug);
   }
 
-  subscribe(slug: string, fn: CollabSubscriber): () => void {
+  subscribe(slug: string, fn: CollabSubscriber, info: CollabSubscriberInfo = {}): () => void {
     const room = this.getRoom(slug);
-    room.subscribers.add(fn);
-    return () => {
-      room.subscribers.delete(fn);
-      if (room.subscribers.size === 0 && room.presence.size === 0) {
-        this.rooms.delete(slug);
+    const record: SubscriberRecord = { ...info, fn, openedAt: ++this.openCounter };
+    // Added first, so the room is never empty (and dropped) while older streams close.
+    room.subscribers.add(record);
+    if (info.actorId !== undefined) {
+      const own = [...room.subscribers]
+        .filter((sub) => sub.actorId === info.actorId && sub !== record)
+        .sort((a, b) => a.openedAt - b.openedAt);
+      const excess = own.length + 1 - this.limits.maxStreamsPerActor;
+      for (const sub of own.slice(0, Math.max(0, excess))) {
+        room.subscribers.delete(sub);
+        sub.close?.();
       }
+    }
+    return () => {
+      room.subscribers.delete(record);
+      this.dropRoomIfIdle(slug, room);
     };
+  }
+
+  /** Number of live streams on a deck (for tests and diagnostics). */
+  subscriberCount(slug: string): number {
+    return this.rooms.get(slug)?.subscribers.size ?? 0;
+  }
+
+  /**
+   * Ends every live stream and presence session of a collaborator, e.g. when
+   * the admin revokes them. Events already queued (such as the revocation
+   * notice) are still delivered before each stream closes.
+   */
+  disconnectCollaborator(slug: string, collaboratorId: string): void {
+    const room = this.rooms.get(slug);
+    if (!room) return;
+    for (const sub of [...room.subscribers]) {
+      if (sub.collaboratorId === collaboratorId) {
+        room.subscribers.delete(sub);
+        sub.close?.();
+      }
+    }
+    let changed = false;
+    for (const [sid, user] of [...room.presence.entries()]) {
+      if (user.actorId === collaboratorId) {
+        room.presence.delete(sid);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.broadcast(slug, "presence", { users: this.listPresence(slug) });
+    }
+    this.dropRoomIfIdle(slug, room);
+  }
+
+  /** Ends every live stream of a deck, e.g. after it was deleted. */
+  disconnectDeck(slug: string): void {
+    const room = this.rooms.get(slug);
+    if (!room) return;
+    for (const sub of [...room.subscribers]) {
+      room.subscribers.delete(sub);
+      sub.close?.();
+    }
+    room.presence.clear();
+    this.dropRoomIfIdle(slug, room);
   }
 
   broadcast(slug: string, event: CollabEventName, data: unknown): void {
     const room = this.rooms.get(slug);
     if (!room) return;
-    for (const sub of room.subscribers) {
+    for (const sub of [...room.subscribers]) {
       try {
-        sub(event, data);
+        sub.fn(event, data);
       } catch {
         // Ignore individual broken SSE subscriber; stream cleanup unsubscribes it.
       }

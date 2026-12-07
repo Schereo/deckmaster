@@ -348,56 +348,176 @@ body.printing .slide [data-anim], body.printing .slide [data-step], body.printin
 }
 `;
 
-export function buildStandaloneHtmlDocument(input: {
+/** A place in slide HTML that refers to a deck asset, to be replaced by the asset's data URI. */
+export interface AssetReference {
+  /** The asset's filename (relative to the deck's assets/ directory). */
+  readonly asset: string;
+  /** The text that referred to it, kept when the asset cannot be inlined after all. */
+  readonly text: string;
+}
+
+export function isAssetReference(part: unknown): part is AssetReference {
+  return typeof part === "object" && part !== null && "asset" in part;
+}
+
+/** Asset paths the single-pass pattern below can find; anything else is looked for literally. */
+const PLAIN_ASSET_PATH = /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/;
+
+function escapeRegExpLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Splits every string part at literal occurrences of `patterns` (earliest, then longest, first). */
+function splitAtLiterals(
+  parts: Array<string | AssetReference>,
+  patterns: readonly string[],
+  asset: string,
+): Array<string | AssetReference> {
+  const out: Array<string | AssetReference> = [];
+  for (const part of parts) {
+    if (typeof part !== "string") {
+      out.push(part);
+      continue;
+    }
+    const nextAt = patterns.map((p) => part.indexOf(p));
+    let pos = 0;
+    for (;;) {
+      let best = -1;
+      for (let i = 0; i < patterns.length; i++) {
+        if (nextAt[i] !== -1 && nextAt[i] < pos) nextAt[i] = part.indexOf(patterns[i], pos);
+        if (nextAt[i] === -1) continue;
+        if (
+          best === -1 ||
+          nextAt[i] < nextAt[best] ||
+          (nextAt[i] === nextAt[best] && patterns[i].length > patterns[best].length)
+        ) {
+          best = i;
+        }
+      }
+      if (best === -1) break;
+      const at = nextAt[best];
+      if (at > pos) out.push(part.slice(pos, at));
+      out.push({ asset, text: patterns[best] });
+      pos = at + patterns[best].length;
+    }
+    if (pos < part.length) out.push(part.slice(pos));
+  }
+  return out;
+}
+
+/**
+ * Splits `html` at every reference to a deck asset: `assets/<file>`,
+ * `./assets/<file>` or `/decks/<slug>/assets/<file>`. Literal text stays a
+ * string, each reference becomes an {@link AssetReference}. It is one pass over
+ * the slide text, so whatever replaces a reference is never scanned again.
+ *
+ * `isAsset` says which names exist. A name followed by trailing punctuation
+ * (`assets/logo.png.` at the end of a sentence) still counts. Names with
+ * characters outside `[a-zA-Z0-9._/-]` (only the local CLI can have them) are
+ * passed in `unusualNames` and found literally.
+ */
+export function splitAssetReferences(
+  html: string,
+  slug: string,
+  isAsset: (name: string) => boolean,
+  unusualNames: readonly string[] = [],
+): Array<string | AssetReference> {
+  let parts: Array<string | AssetReference> = [];
+  const pattern = new RegExp(
+    `(?:/decks/${escapeRegExpLiteral(slug)}/|\\./)?assets/([a-zA-Z0-9][a-zA-Z0-9._/-]*)`,
+    "g",
+  );
+  let last = 0;
+  for (const match of html.matchAll(pattern)) {
+    const run = match[1];
+    let name = run;
+    if (!isAsset(name)) {
+      name = run.replace(/[._/-]+$/, "");
+      if (!name || !isAsset(name)) continue;
+    }
+    const start = match.index ?? 0;
+    const end = start + match[0].length - (run.length - name.length);
+    if (start > last) parts.push(html.slice(last, start));
+    parts.push({ asset: name, text: html.slice(start, end) });
+    last = end;
+  }
+  if (last < html.length) parts.push(html.slice(last));
+  if (parts.length === 0) parts.push("");
+
+  // Longest names first, so `a b.png` is not taken for a reference to `a b`.
+  const unusual = [...unusualNames].sort((a, b) => b.length - a.length);
+  for (const name of unusual) {
+    parts = splitAtLiterals(
+      parts,
+      [`/decks/${slug}/assets/${name}`, `./assets/${name}`, `assets/${name}`],
+      name,
+    );
+  }
+  return parts;
+}
+
+export interface StandaloneHtmlInput {
   manifest: DeckManifest;
   themeCss: string;
   deckCss: string;
   slides: SlideWithHtml[];
-  assetDataUris: Record<string, string>;
-}): string {
-  const { manifest, themeCss, deckCss, slides, assetDataUris } = input;
+}
+
+/**
+ * The standalone HTML document as text parts and asset references, in order.
+ * Callers replace each reference with the asset's data URI: as one string
+ * ({@link buildStandaloneHtmlDocument}) or streamed part by part, so an asset
+ * used on many slides is encoded and held in memory once.
+ */
+export function buildStandaloneHtmlParts(
+  input: StandaloneHtmlInput & {
+    isAsset: (name: string) => boolean;
+    unusualAssetNames?: readonly string[];
+  },
+): Array<string | AssetReference> {
+  const { manifest, themeCss, deckCss, slides, isAsset, unusualAssetNames } = input;
   const visibleSlides = slides.filter((s) => !s.hidden);
 
   const tokenCss = Object.entries(manifest.tokens)
     .map(([k, v]) => `  ${k}: ${v};`)
     .join("\n");
 
-  const rewriteAssets = (html: string): string => {
-    let out = html;
-    for (const [filename, dataUri] of Object.entries(assetDataUris)) {
-      const patterns = [
-        `assets/${filename}`,
-        `./assets/${filename}`,
-        `/decks/${manifest.slug}/assets/${filename}`,
-      ];
-      for (const pat of patterns) {
-        out = out.replaceAll(pat, dataUri);
-      }
-    }
-    return out;
-  };
+  const parts: Array<string | AssetReference> = [];
+  const head = standaloneHead(manifest, themeCss, tokenCss, deckCss);
+  parts.push(head);
+  visibleSlides.forEach((slide, idx) => {
+    const attrs = [
+      `class="slide${idx === 0 ? " active" : ""}"`,
+      `data-slide-id="${escapeHtml(slide.id)}"`,
+      `data-title="${escapeHtml(slide.title)}"`,
+      `data-notes="${escapeHtml(slide.notes || "")}"`,
+    ];
+    if (slide.section) attrs.push(`data-sec="${escapeHtml(slide.section)}"`);
+    if (slide.demoUrl) attrs.push(`data-demo="${escapeHtml(slide.demoUrl)}"`);
+    if (slide.demoLabel) attrs.push(`data-demo-label="${escapeHtml(slide.demoLabel)}"`);
+    parts.push(`${idx > 0 ? "\n\n" : ""}<section ${attrs.join(" ")}>\n`);
+    parts.push(...splitAssetReferences(slide.html, manifest.slug, isAsset, unusualAssetNames));
+    parts.push("\n</section>");
+  });
+  parts.push(standaloneTail(manifest));
+  return parts;
+}
 
-  const slidesHtml = visibleSlides
-    .map((slide, idx) => {
-      const attrs = [
-        `class="slide${idx === 0 ? " active" : ""}"`,
-        `data-slide-id="${escapeHtml(slide.id)}"`,
-        `data-title="${escapeHtml(slide.title)}"`,
-        `data-notes="${escapeHtml(slide.notes || "")}"`,
-      ];
-      if (slide.section) attrs.push(`data-sec="${escapeHtml(slide.section)}"`);
-      if (slide.demoUrl) attrs.push(`data-demo="${escapeHtml(slide.demoUrl)}"`);
-      if (slide.demoLabel) attrs.push(`data-demo-label="${escapeHtml(slide.demoLabel)}"`);
-      return `<section ${attrs.join(" ")}>\n${rewriteAssets(slide.html)}\n</section>`;
-    })
-    .join("\n\n");
+/** Builds the standalone HTML document as one string, inlining `assetDataUris` (filename → data URI). */
+export function buildStandaloneHtmlDocument(
+  input: StandaloneHtmlInput & { assetDataUris: Record<string, string> },
+): string {
+  const { assetDataUris } = input;
+  const names = Object.keys(assetDataUris);
+  const parts = buildStandaloneHtmlParts({
+    ...input,
+    isAsset: (name) => Object.hasOwn(assetDataUris, name),
+    unusualAssetNames: names.filter((name) => !PLAIN_ASSET_PATH.test(name)),
+  });
+  return parts.map((part) => (typeof part === "string" ? part : assetDataUris[part.asset])).join("");
+}
 
-  const brandName = escapeHtml(manifest.brand.name || "DeckMaster");
-  const brandSub = escapeHtml(manifest.brand.sublabel || "");
-  const logoSvg = manifest.brand.logoSvg || "";
-  const sectionsJson = JSON.stringify(manifest.sections || {});
-  const demoBaseJson = JSON.stringify(manifest.demoBaseUrl || "");
-
+function standaloneHead(manifest: DeckManifest, themeCss: string, tokenCss: string, deckCss: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -416,7 +536,17 @@ ${deckCss}
 </head>
 <body class="deck">
 <div class="stage" id="stage">
-${slidesHtml}
+`;
+}
+
+function standaloneTail(manifest: DeckManifest): string {
+  const brandName = escapeHtml(manifest.brand.name || "DeckMaster");
+  const brandSub = escapeHtml(manifest.brand.sublabel || "");
+  const logoSvg = manifest.brand.logoSvg || "";
+  const sectionsJson = JSON.stringify(manifest.sections || {});
+  const demoBaseJson = JSON.stringify(manifest.demoBaseUrl || "");
+
+  return `
 </div>
 <div class="notes" id="notes"></div>
 <script>

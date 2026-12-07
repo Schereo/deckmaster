@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lintDeckDesign } from "../src/shared/design-lint.js";
+import { lintDeckDesign, splitOnTags } from "../src/shared/design-lint.js";
 
 const SLOP_ROW = `<div class="content">
   <p class="kicker">Overview</p>
@@ -85,5 +85,24 @@ describe("design lint", () => {
     const started = Date.now();
     lintDeckDesign([{ id: "big", html }], css);
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("stays fast on a slide full of unclosed tags", () => {
+    const html = "<".repeat(200_000);
+    const started = Date.now();
+    lintDeckDesign([{ id: "lt", html }]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("splits on tags exactly like the regex it replaces", () => {
+    const alphabet = ["<", ">", "a", " ", "<>", "<b>", "\n"];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+    for (let n = 0; n < 5_000; n++) {
+      let s = "";
+      const len = next() % 24;
+      for (let i = 0; i < len; i++) s += alphabet[next() % alphabet.length];
+      expect(splitOnTags(s)).toEqual(s.split(/<[^>]+>/));
+    }
   });
 });

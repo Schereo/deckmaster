@@ -188,6 +188,22 @@ Apply the override:
 docker compose up -d
 ```
 
+### Tell DeckMaster About the Proxy (Recommended)
+
+Failed admin sign-ins are throttled per client: after 10 failures within 15 minutes a client has to wait 1 s, then 2 s, 4 s …, never longer than 60 s, and a successful sign-in clears the count. A browser that has signed in successfully before is counted on its own, so someone guessing passwords cannot lock you out of your usual browser. The CLI and MCP clients use the API token and are never throttled.
+
+Behind a reverse proxy every request arrives from the proxy's address, so by default all visitors share one counter. To count each visitor separately, set how many proxies in front of DeckMaster append the client address to `X-Forwarded-For`:
+
+```dotenv
+DECKMASTER_TRUST_PROXY=1   # Caddy, Nginx, Traefik or Coolify; 2 with a CDN in front of them
+```
+
+Only set this when DeckMaster's port is reachable **solely through the proxy** (the setups above bind it to `127.0.0.1` or keep it behind the firewall). If clients can reach the port directly, they can send their own `X-Forwarded-For` header.
+
+### Limits Built Into DeckMaster
+
+The server enforces its own limits, independent of the proxy: request bodies per route (16 KB for sign-in, invites and presence, 256 KB for comments, 1 MB for other JSON, 26 MB for uploads and PPTX imports, 48 MB for slide and deck edits, 64 MB for HTML imports, 600 MB for sync bundles and `/mcp`), 32 MB per slide, 2 MB per deck stylesheet edit, 2,000 assets or 1 GB of assets per deck, and 5,000 comments or 16 MB of comment text per deck. Uploads and other growing writes are refused while less than 256 MB of disk would stay free (`DECKMASTER_MIN_FREE_DISK_MB`). The Nginx example's `client_max_body_size 30m` is lower than the sync bundle limit; raise it if you push decks with more than ~20 MB of assets.
+
 ### Verify External HTTPS Access
 
 From your workstation (or the server):
