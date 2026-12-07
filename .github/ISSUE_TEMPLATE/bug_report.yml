@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug or unexpected behavior in DeckMaster
+description: Report a bug or unexpected behavior in Decktron
 title: "[Bug]: "
 labels: ["bug"]
 body:

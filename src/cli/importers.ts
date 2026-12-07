@@ -905,7 +905,7 @@ export async function importHtmlDeck(
     visibility,
     aspectRatio: { width: 1920, height: 1080 },
     brand: {
-      name: detectedBrandName || "DeckMaster",
+      name: detectedBrandName || "Decktron",
       sublabel: detectedBrandSub || "",
     },
     sections,

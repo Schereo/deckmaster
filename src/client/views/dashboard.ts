@@ -108,7 +108,7 @@ export class DashboardView {
     });
 
     document.body.classList.remove("dm-deck", "dm-stacked");
-    document.title = "DeckMaster";
+    document.title = "Decktron";
     const tagParam = new URLSearchParams(window.location.search).get("tag");
     this.activeTag = tagParam ? tagParam.toLowerCase() : null;
     this.buildShell();
@@ -142,8 +142,8 @@ export class DashboardView {
         <a class="dm-ui-skip" href="#dm-ui-main">Skip to decks</a>
         <header class="dm-ui-navbar">
           <a class="dm-ui-brand" href="/" data-nav-home>
-            ${brandMark(22)}
-            <span>DeckMaster</span>
+            ${brandMark(24)}
+            <span>Decktron</span>
           </a>
 
           <div class="dm-ui-search-wrap" role="search">

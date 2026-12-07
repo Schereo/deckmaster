@@ -64,8 +64,8 @@ ENV NODE_ENV=production \
     SEED_DIR=/app/seed-data \
     CLIENT_DIR=/app/dist/client \
     PUPPETEER_SKIP_DOWNLOAD=true \
-    DECKMASTER_CODEX_BIN=/opt/codex/codex \
-    DECKMASTER_CODEX_HOME=/app/codex
+    DECKTRON_CODEX_BIN=/opt/codex/codex \
+    DECKTRON_CODEX_HOME=/app/codex
 
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force

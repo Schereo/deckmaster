@@ -240,7 +240,7 @@ export class PlayerView {
       const payload = await getDeck(this.opts.slug, this.opts.token);
       if (this.destroyed) return;
       this.deck = payload;
-      document.title = `${payload.manifest.title} · DeckMaster`;
+      document.title = `${payload.manifest.title} · Decktron`;
       setActiveDeckStyles(payload.themeCss, payload.manifest.tokens, payload.deckCss);
 
       if (this.opts.stacked || this.opts.print) {
@@ -661,7 +661,7 @@ export class PlayerView {
     if (hit.closest(".dm-live")) {
       const slide = this.visibleSlides[this.currentVisibleIndex];
       const url = slide ? resolveDemoUrl(slide.demoUrl, this.deck?.manifest.demoBaseUrl) : null;
-      if (url) window.open(url, "deckmaster-demo");
+      if (url) window.open(url, "decktron-demo");
       return true;
     }
     const link = hit.closest("a[href]");
@@ -734,7 +734,7 @@ export class PlayerView {
       this.updateHudState();
     });
     this.notesEl.querySelector("[data-open-demo]")?.addEventListener("click", () => {
-      if (demoUrl) window.open(demoUrl, "deckmaster-demo");
+      if (demoUrl) window.open(demoUrl, "decktron-demo");
     });
   }
 
@@ -1122,7 +1122,7 @@ export class PlayerView {
         this.deck.manifest = manifest;
         if (deckCss !== undefined) this.deck.deckCss = deckCss;
         if (themeCss !== undefined) this.deck.themeCss = themeCss;
-        document.title = `${manifest.title} · DeckMaster`;
+        document.title = `${manifest.title} · Decktron`;
         setActiveDeckStyles(this.deck.themeCss, this.deck.manifest.tokens, this.deck.deckCss);
         if (this.editMode && this.editorStudio) {
           this.editorStudio.applyRemoteDeckState(this.deck);
@@ -1184,7 +1184,7 @@ export class PlayerView {
       const fresh = await getDeck(this.opts.slug, this.opts.token);
       if (this.destroyed) return null;
       this.deck = fresh;
-      document.title = `${fresh.manifest.title} · DeckMaster`;
+      document.title = `${fresh.manifest.title} · Decktron`;
       setActiveDeckStyles(fresh.themeCss, fresh.manifest.tokens, fresh.deckCss);
       if (this.editMode && this.editorStudio) {
         this.editorStudio.applyRemoteDeckState(fresh);
@@ -1683,7 +1683,7 @@ export class PlayerView {
       const url = slide ? resolveDemoUrl(slide.demoUrl, this.deck?.manifest.demoBaseUrl) : null;
       if (url) {
         e.preventDefault();
-        window.open(url, "deckmaster-demo");
+        window.open(url, "decktron-demo");
       }
     } else if (e.key === "s" || e.key === "S") {
       e.preventDefault();

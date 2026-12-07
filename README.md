@@ -1,23 +1,23 @@
 <div align="center">
 
-<img src="docs/logo.svg" alt="DeckMaster" width="84" height="84" />
+<img src="docs/logo.svg" alt="Decktron" width="96" height="96" />
 
-# DeckMaster
+# Decktron
 
-**AI-first, self-hosted HTML presentation studio.**<br />
-Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review feedback in the browser, edit live, and export to HTML, PDF, or PowerPoint — with **zero headless Chromium**.
+**HTML decks in disguise.**<br />
+AI-first, self-hosted `1920×1080` presentation studio. Draft slides with coding agents over MCP or CLI, pin visual review feedback in the browser, edit live, and transform into HTML, PDF, or PowerPoint — with **zero headless Chromium**.
 
 [![CI](https://github.com/Schereo/deckmaster/actions/workflows/ci.yml/badge.svg)](https://github.com/Schereo/deckmaster/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-ee7b4a.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-818cf8.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)](./package.json)
-[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-7dd3fc)](#connect-your-ai-agent)
-[![Zero Chromium](https://img.shields.io/badge/Docker-~200%20MB%20%C2%B7%20Zero%20Chromium-2496ED?logo=docker&logoColor=white)](#quickstart)
+[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-38bdf8)](#connect-your-ai-agent)
+[![Zero Chromium](https://img.shields.io/badge/Docker-~200%20MB%20%C2%B7%20Zero%20Chromium-ee7b4a?logo=docker&logoColor=white)](#quickstart)
 
 [Quickstart](#quickstart) · [Agent Setup](#connect-your-ai-agent) · [Full Reference](./docs/REFERENCE.md) · [Deployment](./DEPLOYMENT.md)
 
 <br />
 
-<img src="docs/screenshots/edit-studio.png" alt="DeckMaster Edit Studio" width="100%" />
+<img src="docs/screenshots/edit-studio.png" alt="Decktron Edit Studio" width="100%" />
 
 </div>
 
@@ -26,13 +26,13 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
 ## How It Works
 
 <div align="center">
-  <img src="docs/graphics/workflow.svg" alt="AI to Human DeckMaster workflow" width="100%" />
+  <img src="docs/graphics/workflow.svg" alt="AI to Human Decktron workflow" width="100%" />
 </div>
 
 ## Highlights
 
 <div align="center">
-  <img src="docs/graphics/bento.svg" alt="DeckMaster feature highlights" width="100%" />
+  <img src="docs/graphics/bento.svg" alt="Decktron feature highlights" width="100%" />
 </div>
 
 ---
@@ -42,12 +42,12 @@ Draft `1920×1080` slides with coding agents over MCP or CLI, pin visual review 
 **Docker Compose** *(recommended — seeds 3 themes & a welcome deck on first boot)*:
 
 ```bash
-git clone https://github.com/Schereo/deckmaster.git && cd deckmaster
-cp .env.example .env   # set DECKMASTER_ADMIN_PASSWORD, DECKMASTER_API_TOKEN, DECKMASTER_SESSION_SECRET
+git clone https://github.com/Schereo/deckmaster.git decktron && cd decktron
+cp .env.example .env   # set DECKTRON_ADMIN_PASSWORD, DECKTRON_API_TOKEN, DECKTRON_SESSION_SECRET
 docker compose up -d --build
 ```
 
-> Want a pure Node image without the optional Codex CLI binary? Build with `docker build --build-arg ENABLE_CODEX_IMAGE_GEN=false -t deckmaster .`
+> Want a pure Node image without the optional Codex CLI binary? Build with `docker build --build-arg ENABLE_CODEX_IMAGE_GEN=false -t decktron .`
 
 **Local Development** *(Node.js 22+)*:
 
@@ -61,24 +61,24 @@ npm run dev:client   # Vite UI on :5173
 
 ## Connect Your AI Agent
 
-Add DeckMaster's Streamable HTTP MCP server to Claude Code, Codex, or Cursor:
+Add Decktron's Streamable HTTP MCP server to Claude Code, Codex, or Cursor:
 
 ```json
 {
   "mcpServers": {
-    "deckmaster": {
+    "decktron": {
       "type": "http",
       "url": "https://slides.example.com/mcp",
-      "headers": { "Authorization": "Bearer YOUR_DECKMASTER_API_TOKEN" }
+      "headers": { "Authorization": "Bearer YOUR_DECKTRON_API_TOKEN" }
     }
   }
 }
 ```
 
-And install the bundled slide-authoring skill ([skills/deckmaster/SKILL.md](./skills/deckmaster/SKILL.md)):
+And install the bundled slide-authoring skill ([skills/decktron/SKILL.md](./skills/decktron/SKILL.md)):
 
 ```bash
-mkdir -p ~/.claude/skills/deckmaster && cp skills/deckmaster/SKILL.md ~/.claude/skills/deckmaster/SKILL.md
+mkdir -p ~/.claude/skills/decktron && cp skills/decktron/SKILL.md ~/.claude/skills/decktron/SKILL.md
 ```
 
 ---

@@ -1,9 +1,11 @@
-# Compose file for deploying DeckMaster with Coolify (Docker Compose build pack,
+# Compose file for deploying Decktron with Coolify (Docker Compose build pack,
 # "Docker Compose Location" = /docker-compose.coolify.yml).
 #
 # network_mode: host keeps the VM firewall (ufw) in charge of the port, so only
 # the reverse proxy may reach it. Published Docker ports would bypass ufw.
-# Coolify writes the variables below into .env; the three secrets are required.
+# Coolify writes the variables below into .env; both DECKTRON_* and legacy
+# DECKMASTER_* variable names are supported, and existing volume names are kept
+# so upgrades preserve persisted decks and Codex logins.
 services:
   deckmaster:
     build: .
@@ -15,19 +17,19 @@ services:
       DATA_DIR: /app/data
       SEED_DIR: /app/seed-data
       CLIENT_DIR: /app/dist/client
-      DECKMASTER_ADMIN_PASSWORD: ${DECKMASTER_ADMIN_PASSWORD:?}
-      DECKMASTER_API_TOKEN: ${DECKMASTER_API_TOKEN:?}
-      DECKMASTER_SESSION_SECRET: ${DECKMASTER_SESSION_SECRET:?}
-      DECKMASTER_PUBLIC_URL: ${DECKMASTER_PUBLIC_URL:-https://slides.example.com}
+      DECKTRON_ADMIN_PASSWORD: ${DECKTRON_ADMIN_PASSWORD:-${DECKMASTER_ADMIN_PASSWORD:-}}
+      DECKTRON_API_TOKEN: ${DECKTRON_API_TOKEN:-${DECKMASTER_API_TOKEN:-}}
+      DECKTRON_SESSION_SECRET: ${DECKTRON_SESSION_SECRET:-${DECKMASTER_SESSION_SECRET:-}}
+      DECKTRON_PUBLIC_URL: ${DECKTRON_PUBLIC_URL:-${DECKMASTER_PUBLIC_URL:-https://slides.example.com}}
       GIT_AUTOCOMMIT: ${GIT_AUTOCOMMIT:-false}
       GIT_AUTOPUSH: ${GIT_AUTOPUSH:-false}
-      DECKMASTER_INVITER_NAME: ${DECKMASTER_INVITER_NAME:-Admin}
-      DECKMASTER_CODEX_TEXT_MODEL: ${DECKMASTER_CODEX_TEXT_MODEL:-}
+      DECKTRON_INVITER_NAME: ${DECKTRON_INVITER_NAME:-${DECKMASTER_INVITER_NAME:-Admin}}
+      DECKTRON_CODEX_TEXT_MODEL: ${DECKTRON_CODEX_TEXT_MODEL:-${DECKMASTER_CODEX_TEXT_MODEL:-}}
       # Coolify's Traefik is one proxy hop, and ufw lets only the proxy reach the
       # port (see above), so sign-ins are throttled per visitor rather than per
       # proxy. Set it to 0 if the port is reachable without the proxy.
-      DECKMASTER_TRUST_PROXY: ${DECKMASTER_TRUST_PROXY:-1}
-      DECKMASTER_MIN_FREE_DISK_MB: ${DECKMASTER_MIN_FREE_DISK_MB:-}
+      DECKTRON_TRUST_PROXY: ${DECKTRON_TRUST_PROXY:-${DECKMASTER_TRUST_PROXY:-1}}
+      DECKTRON_MIN_FREE_DISK_MB: ${DECKTRON_MIN_FREE_DISK_MB:-${DECKMASTER_MIN_FREE_DISK_MB:-}}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}

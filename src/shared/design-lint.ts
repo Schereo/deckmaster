@@ -4,7 +4,7 @@
  * every slide, rainbow accents, gradient text, em dashes, buzzwords, fake
  * screenshots, the same layout over and over). Results are warnings, never
  * errors: they point the author or agent at a better composition. The rules
- * are documented in skills/deckmaster/SKILL.md, section 1.
+ * are documented in skills/decktron/SKILL.md, section 1.
  */
 
 export interface DesignLintSlide {

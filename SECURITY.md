@@ -24,13 +24,13 @@ Security fixes are provided for the latest commit on the `main` branch and the m
 
 ## Security Model & Deployment Hardening
 
-DeckMaster is designed to be self-hosted behind a TLS-terminating reverse proxy (see [DEPLOYMENT.md](./DEPLOYMENT.md)):
+Decktron is designed to be self-hosted behind a TLS-terminating reverse proxy (see [DEPLOYMENT.md](./DEPLOYMENT.md)):
 
-- **Secrets:** Set strong, unique values for `DECKMASTER_ADMIN_PASSWORD`, `DECKMASTER_API_TOKEN`, and `DECKMASTER_SESSION_SECRET` (e.g. `openssl rand -hex 32`), and restrict `.env` permissions (`chmod 600 .env`).
-- **Network Exposure:** Bind DeckMaster to `127.0.0.1:3000` (or an internal Docker network) and expose it exclusively over HTTPS via Caddy, Nginx, Traefik, or Coolify.
+- **Secrets:** Set strong, unique values for `DECKTRON_ADMIN_PASSWORD`, `DECKTRON_API_TOKEN`, and `DECKTRON_SESSION_SECRET` (e.g. `openssl rand -hex 32`), and restrict `.env` permissions (`chmod 600 .env`). Legacy `DECKMASTER_*` names are also accepted as fallbacks.
+- **Network Exposure:** Bind Decktron to `127.0.0.1:3000` (or an internal Docker network) and expose it exclusively over HTTPS via Caddy, Nginx, Traefik, or Coolify.
 - **Role & Visibility Boundaries:**
   - `public` decks are readable by anyone; `unlisted` decks require their `shareToken`; `private` decks require admin auth, an active collaborator invite grant, or a Bearer API token.
   - Admin-only metadata (such as `tags` and `shareToken`) is stripped from non-admin and collaborator payloads.
-- **Sandboxed Slide Rendering:** Every slide renders inside an `<iframe sandbox="allow-same-origin">` so authored slide HTML, deck CSS, theme CSS, and brand SVGs cannot run scripts (`<script>`, inline event handlers, `javascript:` links) or affect the outer app UI. Uploaded assets and HTML exports are served with `Content-Security-Policy: sandbox`, and `deckmaster check` rejects `<script>` tags while isolating SVG IDs per slide.
+- **Sandboxed Slide Rendering:** Every slide renders inside an `<iframe sandbox="allow-same-origin">` so authored slide HTML, deck CSS, theme CSS, and brand SVGs cannot run scripts (`<script>`, inline event handlers, `javascript:` links) or affect the outer app UI. Uploaded assets and HTML exports are served with `Content-Security-Policy: sandbox`, and `decktron check` rejects `<script>` tags while isolating SVG IDs per slide.
 - **Upload & Archive Limits:** PPTX imports enforce entry count and unpacked byte limits against zip bombs, and login/API payloads enforce strict request body limits.
-- **Optional Image Generation:** When enabled, `generate_image` runs the pinned, SHA-256-verified Codex CLI in a read-only sandbox with a throwaway temp `CODEX_HOME` and stripped environment variables (no DeckMaster secrets). Build with `--build-arg ENABLE_CODEX_IMAGE_GEN=false` if you want the binary omitted completely.
+- **Optional Image Generation:** When enabled, `generate_image` runs the pinned, SHA-256-verified Codex CLI in a read-only sandbox with a throwaway temp `CODEX_HOME` and stripped environment variables (no Decktron secrets). Build with `--build-arg ENABLE_CODEX_IMAGE_GEN=false` if you want the binary omitted completely.

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "slug": "welcome",
-  "title": "DeckMaster: AI-First HTML Presentation Engine",
+  "title": "Decktron: HTML Decks in Disguise",
   "subtitle": "Modular 1920×1080 HTML decks for AI agents, local CLI workflows, live presenting, inline review, and crisp exports.",
-  "author": "DeckMaster",
+  "author": "Decktron",
   "theme": "midnight-navy",
   "visibility": "public",
   "aspectRatio": {
@@ -11,9 +11,9 @@
     "height": 1080
   },
   "brand": {
-    "name": "DeckMaster",
-    "sublabel": "AI-First HTML Engine",
-    "logoSvg": "<svg viewBox=\"0 0 36 36\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"3\" y=\"5\" width=\"24\" height=\"18\" rx=\"4\" stroke=\"#7DD3FC\" stroke-width=\"2.4\"/><rect x=\"9\" y=\"13\" width=\"24\" height=\"18\" rx=\"4\" fill=\"#0B1830\" stroke=\"#BAE6FD\" stroke-width=\"2.4\"/><circle cx=\"17\" cy=\"22\" r=\"2.5\" fill=\"#7DD3FC\"/></svg>"
+    "name": "Decktron",
+    "sublabel": "HTML Decks in Disguise",
+    "logoSvg": "<svg viewBox=\"0 0 128 128\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M12 16L48 30L64 12L80 30L116 16L106 68L64 120L22 68L12 16Z\" fill=\"#0d0e15\"/><path d=\"M16 21L47 34L44 54L24 44L16 21Z\" fill=\"#818cf8\"/><path d=\"M112 21L81 34L84 54L104 44L112 21Z\" fill=\"#818cf8\"/><path d=\"M64 15L75 31L71 48H57L53 31L64 15Z\" fill=\"#e2e8f0\"/><path d=\"M27 51L60 61V70L34 64L27 51Z\" fill=\"#ee7b4a\"/><path d=\"M101 51L68 61V70L94 64L101 51Z\" fill=\"#ee7b4a\"/><path d=\"M26 68L57 76L57 104L32 82L26 68Z\" fill=\"#cbd5e1\"/><path d=\"M102 68L71 76L71 104L96 82L102 68Z\" fill=\"#cbd5e1\"/><path d=\"M64 74L70 84L64 115L58 84L64 74Z\" fill=\"#818cf8\"/><path d=\"M64 26L68 34L64 41L60 34L64 26Z\" fill=\"#38bdf8\"/></svg>"
   },
   "sections": {
     "intro": "Overview",
@@ -31,7 +31,7 @@
       "file": "01-title.html",
       "title": "Presentations built like code, styled like craft.",
       "section": "intro",
-      "notes": "Welcome to DeckMaster. Press Arrow keys or Space to navigate, N to toggle speaker notes, and D on demo slides to launch the interactive view.",
+      "notes": "Welcome to Decktron. Press Arrow keys or Space to navigate, N to toggle speaker notes, and D on demo slides to launch the interactive view.",
       "hidden": false
     },
     {
@@ -39,7 +39,7 @@
       "file": "02-problem.html",
       "title": "Slide files are binary, so nobody sees what changed.",
       "section": "problem",
-      "notes": "Highlight why binary slide formats fail teams and AI agents: fragile layout drift, monolithic files, and vendor lock-in. DeckMaster treats each slide as an isolated 1920x1080 HTML fragment.",
+      "notes": "Highlight why binary slide formats fail teams and AI agents: fragile layout drift, monolithic files, and vendor lock-in. Decktron treats each slide as an isolated 1920x1080 HTML fragment.",
       "hidden": false
     },
     {

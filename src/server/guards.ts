@@ -1,5 +1,6 @@
 import net from "node:net";
 import type { Context, MiddlewareHandler } from "hono";
+import { readDecktronEnv } from "./env.js";
 
 /**
  * Request guards shared by the routes in app.ts: request body limits, the
@@ -121,7 +122,7 @@ export function limitRequestBodies(onTooLarge: (c: Context) => Response): Middle
 const AUTH_COOKIE = /(?:^|;\s*)(?:dm_session|dm_collab)=/;
 
 /**
- * Refuses state-changing requests that carry DeckMaster's login cookies and
+ * Refuses state-changing requests that carry Decktron's login cookies and
  * that the browser marks as coming from another site, including a sibling
  * subdomain or another port (`Sec-Fetch-Site: same-site`), which SameSite=Lax
  * cookies do not stop. Requests without the header (CLI, MCP clients, curl,
@@ -141,8 +142,8 @@ export function rejectCrossSiteCookieWrites(hasValidBearerToken: (c: Context) =>
 
 // ---------- Client address ----------
 
-/** `DECKMASTER_TRUST_PROXY`: how many reverse proxies in front append to X-Forwarded-For. */
-export function trustProxyHopsFromEnv(value = process.env.DECKMASTER_TRUST_PROXY): number {
+/** `DECKTRON_TRUST_PROXY` (or legacy `DECKMASTER_TRUST_PROXY`): how many reverse proxies in front append to X-Forwarded-For. */
+export function trustProxyHopsFromEnv(value = readDecktronEnv("TRUST_PROXY")): number {
   const raw = (value ?? "").trim().toLowerCase();
   if (raw === "true" || raw === "yes") return 1;
   const hops = Number(raw);

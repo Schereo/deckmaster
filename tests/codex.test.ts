@@ -185,6 +185,7 @@ describe("Codex runner, image generator and wording", () => {
     const [run] = runs;
     expect(run.args.at(-1)).toMatch(/landscape format 4:3\. Use the attached image.*\n\nA lighthouse$/s);
     expect(run.env.CODEX_HOME.startsWith(runDir)).toBe(true);
+    expect(run.env).not.toHaveProperty("DECKTRON_API_TOKEN");
     expect(run.env).not.toHaveProperty("DECKMASTER_API_TOKEN");
     expect(fs.readFileSync(path.join(codexHome, "auth.json"), "utf8")).toContain("renewed");
     expect(fs.readdirSync(runDir)).toEqual([]);

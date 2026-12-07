@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import type { ActorInfo, DeckAccessRole, DeckManifest } from "../shared/schema.js";
+import { readDecktronEnv } from "./env.js";
 import type { DeckStore } from "./store.js";
 
 const SESSION_COOKIE_NAME = "dm_session";
@@ -115,13 +116,13 @@ function extractBearerToken(c: Context): string | null {
  * options or environment variables.
  */
 export function createAuthService(options?: AuthConfigOptions): AuthService {
-  const adminPassword = options?.adminPassword ?? process.env.DECKMASTER_ADMIN_PASSWORD ?? "";
-  const apiToken = options?.apiToken ?? process.env.DECKMASTER_API_TOKEN ?? "";
-  const sessionSecret = options?.sessionSecret ?? process.env.DECKMASTER_SESSION_SECRET ?? "";
+  const adminPassword = options?.adminPassword ?? readDecktronEnv("ADMIN_PASSWORD") ?? "";
+  const apiToken = options?.apiToken ?? readDecktronEnv("API_TOKEN") ?? "";
+  const sessionSecret = options?.sessionSecret ?? readDecktronEnv("SESSION_SECRET") ?? "";
+  const allowInsecureDevEnv = readDecktronEnv("ALLOW_INSECURE_DEV");
   const allowInsecureDev =
     options?.allowInsecureDev ??
-    (process.env.DECKMASTER_ALLOW_INSECURE_DEV === "true" ||
-      process.env.DECKMASTER_ALLOW_INSECURE_DEV === "1");
+    (allowInsecureDevEnv === "true" || allowInsecureDevEnv === "1");
 
   const hasPassword = adminPassword.length > 0;
   const hasApiToken = apiToken.length > 0;
@@ -401,7 +402,7 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
         role: "admin",
         actor: {
           actorId: "admin",
-          name: process.env.DECKMASTER_INVITER_NAME?.trim() || "Admin",
+          name: readDecktronEnv("INVITER_NAME")?.trim() || "Admin",
           color: "#0284c7",
         },
       };

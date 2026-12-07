@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { createApp } from "../src/server/app.js";
+import { readDecktronEnv } from "../src/server/env.js";
 import { flushGitCommits, scheduleGitCommit } from "../src/server/git-sync.js";
 import { DeckStore, safeResolve } from "../src/server/store.js";
 import { CodexError } from "../src/server/codex.js";
@@ -696,7 +697,7 @@ describe("DeckMaster Backend Server", () => {
     );
     expect(initRes.status).toBe(200);
     const initJson = await initRes.json();
-    expect(initJson.result.serverInfo.name).toBe("deckmaster");
+    expect(initJson.result.serverInfo.name).toBe("decktron");
 
     // 2. tools/list
     const listToolsRes = await mcpPost(
@@ -1598,5 +1599,12 @@ describe("DeckMaster Backend Server", () => {
     expect(
       (await app.request("/api/decks/public-demo/wording", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status,
     ).toBe(401);
+  });
+
+  it("reads DECKTRON_* env vars with legacy DECKMASTER_* fallback", () => {
+    expect(readDecktronEnv("API_TOKEN", { DECKTRON_API_TOKEN: "new", DECKMASTER_API_TOKEN: "old" })).toBe("new");
+    expect(readDecktronEnv("API_TOKEN", { DECKMASTER_API_TOKEN: "old" })).toBe("old");
+    expect(readDecktronEnv("API_TOKEN", { DECKTRON_API_TOKEN: "", DECKMASTER_API_TOKEN: "old" })).toBe("old");
+    expect(readDecktronEnv("API_TOKEN", {})).toBeUndefined();
   });
 });

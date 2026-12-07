@@ -1,17 +1,17 @@
 ---
-name: deckmaster
-description: Build, style, review, and ship modular 1920x1080 HTML presentations in DeckMaster using the local CLI, curated themes, CSS layout primitives, inline visual review comments, and remote MCP tools.
+name: decktron
+description: Build, style, review, and ship modular 1920x1080 HTML presentations in Decktron using the local CLI, curated themes, CSS layout primitives, inline visual review comments, and remote MCP tools.
 ---
 
-# DeckMaster Playbook
+# Decktron Playbook
 
-DeckMaster treats presentations as modular, version-controlled `1920×1080` HTML fragments backed by a typed `deck.json` manifest and layered `--dm-*` CSS tokens. Every slide is an independent HTML fragment—no auto-injected chrome inside slides, no brittle binary lock-in.
+Decktron treats presentations as modular, version-controlled `1920×1080` HTML fragments backed by a typed `deck.json` manifest and layered `--dm-*` CSS tokens. Every slide is an independent HTML fragment—no auto-injected chrome inside slides, no brittle binary lock-in.
 
 ---
 
 ## 1. Design Philosophy & Anti-AI-Slop Rules
 
-Generated decks look generic because every model reaches for the same defaults: a kicker label, a headline, and three equal cards with numbered chips in three accent colors over a glowing dot grid. DeckMaster's job is to look intentional. These rules are adapted from the anti-slop design skills (`design-taste-frontend`, `redesign-existing-projects`) for 1920×1080 slides; `check_deck` / `deckmaster check` flag most of them as `Design:` warnings.
+Generated decks look generic because every model reaches for the same defaults: a kicker label, a headline, and three equal cards with numbered chips in three accent colors over a glowing dot grid. Decktron's job is to look intentional. These rules are adapted from the anti-slop design skills (`design-taste-frontend`, `redesign-existing-projects`) for 1920×1080 slides; `check_deck` / `decktron check` flag most of them as `Design:` warnings.
 
 ### 1.1 Read the room first
 Before the first slide, write one line for yourself: **"This is a \<talk type> for \<audience>, in a \<tone> voice, so the deck leans \<theme + layout mix>."** A council briefing, a conference keynote and an internal engineering review need different decks. The audience picks the aesthetic, not your habits. If the user gave a brand, a template deck or reference slides, that is the starting point (`duplicate_deck`, `import_pptx_theme`).
@@ -70,7 +70,7 @@ Pick the layout from what the content *is*, and never use the same layout family
 
 ### 1.9 Pre-flight before handing over
 1. Read the titles alone: do they tell the story as claims?
-2. Run `check_deck` (or `deckmaster check`): zero errors, and fix every `Design:` warning or have a reason for it.
+2. Run `check_deck` (or `decktron check`): zero errors, and fix every `Design:` warning or have a reason for it.
 3. No two neighbouring slides share a layout; no equal card rows; kicker on at most every third slide.
 4. One accent color; no gradient text, glows, dot grids, em dashes or filler words.
 5. Every image is real or generated, and every number has a source.
@@ -92,14 +92,14 @@ Before drafting an entire deck, establish the visual system first:
 If the user supplies an existing corporate PowerPoint file, extract its OOXML colors (`dk1`, `lt1`, `accent1..6`), fonts (`majorFont`/`minorFont`), and `ppt/media/*` assets directly:
 
 ```bash
-deckmaster import-pptx brand-template.pptx --name acme-brand
+decktron import-pptx brand-template.pptx --name acme-brand
 ```
 
 ### Migrating Existing Standalone HTML Decks
 Convert legacy single-file HTML slide decks (e.g. `<section class="slide" data-sec="..." data-notes="..." data-demo="...">`) into modular folders while preserving sibling `assets/`:
 
 ```bash
-deckmaster import-html legacy/index.html --slug acme-launch --theme midnight-navy
+decktron import-html legacy/index.html --slug acme-launch --theme midnight-navy
 ```
 
 ---
@@ -160,30 +160,30 @@ Override globally in `theme.css` `:root` or per-deck in `deck.json` `tokens`:
 
 ## 5. Dual Workflow: Local CLI & Remote MCP
 
-### Local CLI (`deckmaster`)
+### Local CLI (`decktron`)
 ```bash
-deckmaster list                                  # List local decks
-deckmaster new q4-roadmap --theme editorial-light --title "Q4 Roadmap"
-deckmaster check q4-roadmap                      # Validate manifest, assets, scripts, word density, design
-deckmaster import-pptx deck.pptx --name corp     # Extract OOXML theme + media
-deckmaster import-html old.html --slug migrated  # Split standalone HTML deck
-deckmaster comments q4-roadmap                   # Print open feedback as Markdown
-deckmaster export-html q4-roadmap -o dist.html   # Build single-file HTML with embedded assets
-deckmaster push q4-roadmap --remote https://slides.example.com --token "$DECKMASTER_TOKEN"
-deckmaster pull q4-roadmap --remote https://slides.example.com --token "$DECKMASTER_TOKEN"
+decktron list                                  # List local decks
+decktron new q4-roadmap --theme editorial-light --title "Q4 Roadmap"
+decktron check q4-roadmap                      # Validate manifest, assets, scripts, word density, design
+decktron import-pptx deck.pptx --name corp     # Extract OOXML theme + media
+decktron import-html old.html --slug migrated  # Split standalone HTML deck
+decktron comments q4-roadmap                   # Print open feedback as Markdown
+decktron export-html q4-roadmap -o dist.html   # Build single-file HTML with embedded assets
+decktron push q4-roadmap --remote https://slides.example.com --token "$DECKTRON_TOKEN"
+decktron pull q4-roadmap --remote https://slides.example.com --token "$DECKTRON_TOKEN"
 ```
 
 ### Remote MCP Server (`https://slides.example.com/mcp`)
-When authoring or revising decks remotely without a local checkout, connect to the DeckMaster MCP server:
+When authoring or revising decks remotely without a local checkout, connect to the Decktron MCP server:
 
 ```json
 {
   "mcpServers": {
-    "deckmaster": {
+    "decktron": {
       "type": "http",
       "url": "https://slides.example.com/mcp",
       "headers": {
-        "Authorization": "Bearer ${DECKMASTER_TOKEN}"
+        "Authorization": "Bearer ${DECKTRON_TOKEN}"
       }
     }
   }
@@ -225,24 +225,24 @@ Only fall back to rewriting copy yourself when the tool reports that Codex is no
 
 ## 6. Addressing Inline Review Comments
 
-In the DeckMaster browser studio, reviewers enter Comment Mode (`C`) and click any element on a slide. Each pin records:
+In the Decktron browser studio, reviewers enter Comment Mode (`C`) and click any element on a slide. Each pin records:
 - `slideId` & `slides/<file>`
 - `selector` (exact CSS selector) & `textSnippet`
 - `computedStyles` (actual rendered font size, color, spacing)
 - `(xPct, yPct)` pin coordinates & `body` review note
 
 **Agent Feedback Loop:**
-1. Run `deckmaster comments <slug>` (locally) or call `list_comments` (via MCP).
+1. Run `decktron comments <slug>` (locally) or call `list_comments` (via MCP).
 2. Open the referenced `slides/<file>` and inspect the target `selector` and `computedStyles`.
 3. Apply minimal, targeted HTML or `theme.css` edits—respecting the 1920×1080 box and word budget.
-4. Validate with `deckmaster check <slug>` locally or `check_deck` via MCP (zero errors).
-5. Push updates (`deckmaster push <slug>`) or mark comments resolved (`resolve_comment`).
+4. Validate with `decktron check <slug>` locally or `check_deck` via MCP (zero errors).
+5. Push updates (`decktron push <slug>`) or mark comments resolved (`resolve_comment`).
 
 ---
 
 ## 7. Rich Declarative Animations (Zero-JS Grammar)
 
-DeckMaster supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`deckmaster check` stays 100% clean). Animations play automatically in the live presenter, stacked `?all` preview, Edit Studio (with `▶ Replay`), and standalone HTML exports, while keeping filmstrip thumbnails, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce` static and immediately visible.
+Decktron supports rich motion primitives purely through HTML `data-*` attributes—no inline `<script>` tags needed (`decktron check` stays 100% clean). Animations play automatically in the live presenter, stacked `?all` preview, Edit Studio (with `▶ Replay`), and standalone HTML exports, while keeping filmstrip thumbnails, `?print`, PDF, PPTX, and `prefers-reduced-motion: reduce` static and immediately visible.
 
 ### Entrance & Reveal (`data-anim`)
 Add `data-anim="<preset>"` to any element:
@@ -280,4 +280,4 @@ Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`,
 
 - **Roles:** Admins can invite per-deck **Editors** (live Studio editing, slide edits, pins) and **Reviewers** (live view & comment pins only) via **Share → Invite Collaborators** or `+ Invite` in Edit Studio.
 - **Bilingual Email Invites & Magic Links:** Invites render HTML + plain-text emails in **English** or **Deutsch** (via `RESEND_API_KEY` or `SMTP_*`), with an always-available copyable Magic Link fallback (`?invite=<token>`).
-- **Live Presence & Conflict Protection:** Connected viewers/editors stream updates in real time over SSE (`/collab/stream`)—including `deckmaster push` and MCP edits—while slide saves send `baseRevision` and open a 3-way conflict resolver on `409 SLIDE_CONFLICT`.
+- **Live Presence & Conflict Protection:** Connected viewers/editors stream updates in real time over SSE (`/collab/stream`)—including `decktron push` and MCP edits—while slide saves send `baseRevision` and open a 3-way conflict resolver on `409 SLIDE_CONFLICT`.

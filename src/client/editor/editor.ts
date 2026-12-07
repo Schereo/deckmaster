@@ -178,7 +178,7 @@ export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
   <div class="closing">
     <h2>Try it on your next deck.</h2>
     <p class="sub">Questions or feedback: pin a comment directly on any slide.</p>
-    <div class="run"><b>$</b><span>npx deckmaster serve --open</span></div>
+    <div class="run"><b>$</b><span>npx decktron serve --open</span></div>
   </div>
 </div>`,
   },

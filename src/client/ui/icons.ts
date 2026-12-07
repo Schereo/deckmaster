@@ -1,5 +1,5 @@
 /**
- * DeckMaster's own icon set: 24px grid, 1.75 stroke, round caps and joins.
+ * Decktron's own icon set: 24px grid, 1.75 stroke, round caps and joins.
  * Every icon inherits `currentColor`, so buttons control the tint.
  */
 const PATHS = {
@@ -49,7 +49,7 @@ export function icon(name: IconName, size = 16): string {
   return `<svg class="dm-ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
 }
 
-/** Brand mark: Kinetic Stage & Play — tilted sky slide, ember stage, Play cutout, and AI spark. */
+/** Brand mark: Decktron Apex Wing — angular mecha crest with violet wings, steel crown, and ember visor. */
 export function brandMark(size = 24): string {
-  return `<svg class="dm-ui-brand-mark" width="${size}" height="${size}" viewBox="0 0 96 96" fill="none" aria-hidden="true" focusable="false"><g transform="rotate(8 54 34)"><rect x="26" y="14" width="54" height="37" rx="9" fill="#5ca9f8" fill-opacity="0.24" stroke="#5ca9f8" stroke-width="3.6"/></g><g transform="rotate(3 48 45)"><rect x="19" y="23" width="56" height="39" rx="9.5" fill="var(--dm-ui-surface, #1f1f1c)" stroke="currentColor" stroke-opacity="0.22" stroke-width="2.4"/></g><rect x="11" y="34" width="60" height="44" rx="10.5" fill="var(--dm-ui-accent, #ee7b4a)"/><path d="M35.2 46.8C35.2 45.1 37.05 44.05 38.52 44.92L52.6 53.32C54.02 54.17 54.02 56.23 52.6 57.08L38.52 65.48C37.05 66.35 35.2 65.3 35.2 63.6V46.8Z" fill="var(--dm-ui-bg, #161614)"/><path d="M77 12L78.8 17.7L84.5 19.5L78.8 21.3L77 27L75.2 21.3L69.5 19.5L75.2 17.7L77 12Z" fill="#f5b865"/></svg>`;
+  return `<svg class="dm-ui-brand-mark" width="${size}" height="${size}" viewBox="0 0 128 128" fill="none" aria-hidden="true" focusable="false"><path d="M12 16L48 30L64 12L80 30L116 16L106 68L64 120L22 68L12 16Z" fill="#0d0e15"/><path d="M16 21L47 34L44 54L24 44L16 21Z" fill="#818cf8"/><path d="M112 21L81 34L84 54L104 44L112 21Z" fill="#818cf8"/><path d="M64 15L75 31L71 48H57L53 31L64 15Z" fill="#e2e8f0"/><path d="M27 51L60 61V70L34 64L27 51Z" fill="#ee7b4a"/><path d="M101 51L68 61V70L94 64L101 51Z" fill="#ee7b4a"/><path d="M26 68L57 76L57 104L32 82L26 68Z" fill="#cbd5e1"/><path d="M102 68L71 76L71 104L96 82L102 68Z" fill="#cbd5e1"/><path d="M64 74L70 84L64 115L58 84L64 74Z" fill="#818cf8"/><path d="M64 26L68 34L64 41L60 34L64 26Z" fill="#38bdf8"/></svg>`;
 }

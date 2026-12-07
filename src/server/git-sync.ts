@@ -34,7 +34,7 @@ function getRepoState(resolvedDir: string): RepoSyncState {
 
 function buildCommitMessage(messages: string[]): string {
   const unique = Array.from(new Set(messages.map((m) => m.trim()).filter(Boolean)));
-  if (unique.length === 0) return "deckmaster: update data";
+  if (unique.length === 0) return "decktron: update data";
   if (unique.length === 1) return unique[0];
   const summary = unique.slice(0, 3).join("; ");
   return unique.length > 3 ? `${summary} (+${unique.length - 3} more)` : summary;

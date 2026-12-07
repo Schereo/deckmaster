@@ -59,7 +59,7 @@ async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResul
 }
 
 /**
- * Creates a configured McpServer wired to `store` with DeckMaster's
+ * Creates a configured McpServer wired to `store` with Decktron's
  * presentation authoring and review tools.
  */
 export interface DeckMcpServices {
@@ -69,9 +69,9 @@ export interface DeckMcpServices {
   exportQueue?: SlotQueue;
 }
 
-/** Sent to every MCP client on initialize, so agents without the deckmaster skill get the essentials. */
+/** Sent to every MCP client on initialize, so agents without the decktron skill get the essentials. */
 export const MCP_INSTRUCTIONS = [
-  "DeckMaster builds 1920x1080 HTML slide decks. Follow the deckmaster skill when you have it.",
+  "Decktron builds 1920x1080 HTML slide decks. Follow the decktron skill when you have it.",
   "Design: vary layouts (.split, .statement, .rules, .bleed, .figure, .stat); no rows of equal cards, no numbered chips, one accent color, slide titles as full-sentence claims.",
   "Wording: to improve, tighten or rewrite slide copy, titles or notes, prefer the improve_wording tool (Codex on the server's ChatGPT subscription) over rewriting the text yourself. Review its proposals, apply them, then fix anything it got wrong.",
   "Images: use generate_image for illustrations, backgrounds and photos instead of fake UI built from divs.",
@@ -86,7 +86,7 @@ export function createDeckMcpServer(
   const { imageGen, wording, exportQueue } = services;
   const server = new McpServer(
     {
-      name: "deckmaster",
+      name: "decktron",
       version: "0.1.0",
     },
     { instructions: MCP_INSTRUCTIONS },
@@ -163,7 +163,7 @@ export function createDeckMcpServer(
   server.registerTool(
     "list_decks",
     {
-      description: "List all decks in the DeckMaster workspace.",
+      description: "List all decks in the Decktron workspace.",
     },
     async () =>
       runTool(async () => {
@@ -681,7 +681,7 @@ export function createDeckMcpServer(
       {
         description:
           "Improve the wording of slides with Codex (OpenAI, on the server's ChatGPT subscription). PREFER THIS TOOL over rewriting slide copy yourself whenever text should get clearer, shorter or sharper. " +
-          "It applies DeckMaster's writing rules: titles as full-sentence claims, short active sentences, no filler or buzzwords, no em dashes, same language, facts, names and numbers. " +
+          "It applies Decktron's writing rules: titles as full-sentence claims, short active sentences, no filler or buzzwords, no em dashes, same language, facts, names and numbers. " +
           "Pass slug (optionally slideIds) to rework slides: you get per slide the old and new title, a list of changes and, unless applied, the proposed HTML. " +
           "With apply: true every changed proposal whose HTML structure is unchanged is saved right away; proposals that changed markup come back for you to check and save with upsert_slide. " +
           "Or pass text (plus optional context) to improve a single text such as a subtitle or speaker notes. Takes about 20-90 seconds; requests run one at a time.",
