@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 356" width="1040" height="356" fill="none">
+  <defs>
+    <linearGradient id="bn-bg" x1="0" y1="0" x2="1040" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131311"/>
+      <stop offset="100%" stop-color="#0d0d0c"/>
+    </linearGradient>
+    <pattern id="bn-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.05"/>
+    </pattern>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1039" height="355" rx="18" fill="url(#bn-bg)" stroke="#2b2b27"/>
+  <rect x="1" y="1" width="1038" height="354" rx="17.5" fill="url(#bn-dots)"/>
+
+  <!-- ROW 1 (3 cards) -->
+  <!-- Card 1: Zero Chromium -->
+  <rect x="24" y="24" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="44" y="42" width="108" height="24" rx="12" fill="#ee7b4a" fill-opacity="0.14" stroke="#ee7b4a" stroke-opacity="0.35"/>
+  <text x="98" y="58" text-anchor="middle" fill="#f49162" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">ZERO CHROMIUM</text>
+  <text x="44" y="104" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6">~200 MB</text>
+  <text x="174" y="104" fill="#7c7a72" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="13.5" font-weight="600">Node container</text>
+  <text x="44" y="132" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Runs on a 512 MB VPS. Browser handles</text>
+  <text x="44" y="150" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">PDF (?print) &amp; editable .pptx export.</text>
+
+  <!-- Card 2: Git-Native HTML -->
+  <rect x="361" y="24" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="381" y="42" width="114" height="24" rx="12" fill="#7dd3fc" fill-opacity="0.13" stroke="#7dd3fc" stroke-opacity="0.34"/>
+  <text x="438" y="58" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">GIT-FRIENDLY</text>
+  <text x="381" y="104" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6">1920×1080</text>
+  <text x="546" y="104" fill="#7c7a72" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="13.5" font-weight="600">HTML stage</text>
+  <text x="381" y="132" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">One slides/*.html fragment per slide,</text>
+  <text x="381" y="150" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">CSS tokens &amp; optional Git auto-commit.</text>
+
+  <!-- Card 3: MCP + CLI -->
+  <rect x="698" y="24" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="718" y="42" width="102" height="24" rx="12" fill="#34d399" fill-opacity="0.13" stroke="#34d399" stroke-opacity="0.34"/>
+  <text x="769" y="58" text-anchor="middle" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">AGENT-FIRST</text>
+  <text x="718" y="104" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6">MCP + CLI</text>
+  <text x="870" y="104" fill="#7c7a72" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="13.5" font-weight="600">full parity</text>
+  <text x="718" y="132" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Streamable HTTP /mcp, push/pull sync,</text>
+  <text x="718" y="150" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">design lint &amp; bundled authoring skill.</text>
+
+  <!-- ROW 2 (3 cards) -->
+  <!-- Card 4: Visual Pin Review -->
+  <rect x="24" y="186" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="44" y="204" width="110" height="24" rx="12" fill="#f5b865" fill-opacity="0.14" stroke="#f5b865" stroke-opacity="0.35"/>
+  <text x="99" y="220" text-anchor="middle" fill="#f5b865" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">VISUAL PINS</text>
+  <text x="44" y="264" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="22" font-weight="750" letter-spacing="-0.4">Figma-Style Review</text>
+  <text x="44" y="292" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Click any element (C) to record its CSS</text>
+  <text x="44" y="310" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">selector, styles &amp; one-click AI prompt.</text>
+
+  <!-- Card 5: Live Collaboration -->
+  <rect x="361" y="186" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="381" y="204" width="108" height="24" rx="12" fill="#e879f9" fill-opacity="0.13" stroke="#e879f9" stroke-opacity="0.34"/>
+  <text x="435" y="220" text-anchor="middle" fill="#e879f9" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">LIVE COLLAB</text>
+  <text x="381" y="264" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="22" font-weight="750" letter-spacing="-0.4">SSE Sync &amp; Invites</text>
+  <text x="381" y="292" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Invite Editors or Reviewers via Magic Link</text>
+  <text x="381" y="310" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">or EN/DE mail with 409 conflict guard.</text>
+
+  <!-- Card 6: Sandboxed & Animated -->
+  <rect x="698" y="186" width="318" height="146" rx="14" fill="#171715" stroke="#2b2a26"/>
+  <rect x="718" y="204" width="128" height="24" rx="12" fill="#7dd3fc" fill-opacity="0.13" stroke="#7dd3fc" stroke-opacity="0.34"/>
+  <text x="782" y="220" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">SAFE &amp; ANIMATED</text>
+  <text x="718" y="264" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="22" font-weight="750" letter-spacing="-0.4">Sandboxed Motion</text>
+  <text x="718" y="292" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Sandboxed iframe stages + zero-JS</text>
+  <text x="718" y="310" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">data-anim, data-count &amp; ▶ Replay.</text>
+</svg>
