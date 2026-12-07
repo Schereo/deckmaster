@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 310" width="1040" height="310" fill="none">
+  <defs>
+    <linearGradient id="wf-bg" x1="0" y1="0" x2="1040" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131311"/>
+      <stop offset="100%" stop-color="#0d0d0c"/>
+    </linearGradient>
+    <radialGradient id="wf-glow-ember" cx="50%" cy="42%" r="36%">
+      <stop offset="0%" stop-color="#ee7b4a" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ee7b4a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wf-glow-sky" cx="18%" cy="42%" r="28%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wf-card-center" x1="370" y1="32" x2="670" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1f1d1a"/>
+      <stop offset="100%" stop-color="#151412"/>
+    </linearGradient>
+    <linearGradient id="wf-arrow-sky" x1="292" y1="108" x2="366" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#ee7b4a"/>
+    </linearGradient>
+    <linearGradient id="wf-arrow-ember" x1="674" y1="108" x2="748" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ee7b4a"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="wf-loop" x1="880" y1="240" x2="160" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ee7b4a"/>
+      <stop offset="50%" stop-color="#f59e6c"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <pattern id="wf-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer rounded obsidian canvas (looks crisp on both GitHub Light & Dark) -->
+  <rect x="0.5" y="0.5" width="1039" height="309" rx="18" fill="url(#wf-bg)" stroke="#2b2b27"/>
+  <rect x="1" y="1" width="1038" height="308" rx="17.5" fill="url(#wf-dots)"/>
+  <rect x="1" y="1" width="1038" height="308" rx="17.5" fill="url(#wf-glow-sky)"/>
+  <rect x="1" y="1" width="1038" height="308" rx="17.5" fill="url(#wf-glow-ember)"/>
+
+  <!-- ================= CARD 1: AI CODING AGENT ================= -->
+  <rect x="34" y="34" width="256" height="164" rx="14" fill="#171715" stroke="#2d3440" stroke-width="1.2"/>
+  <rect x="52" y="52" width="32" height="32" rx="8" fill="#7dd3fc" fill-opacity="0.14" stroke="#7dd3fc" stroke-opacity="0.35"/>
+  <!-- Sparkle / Agent icon -->
+  <path d="M68 59.5L70.2 65.8L76.5 68L70.2 70.2L68 76.5L65.8 70.2L59.5 68L65.8 65.8L68 59.5Z" fill="#7dd3fc"/>
+  <text x="96" y="65" fill="#7dd3fc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="11" font-weight="700" letter-spacing="1.1">STEP 1 · AUTHOR</text>
+  <text x="96" y="83" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="16" font-weight="700">Coding Agent</text>
+  <text x="52" y="114" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Claude Code, Codex, or Cursor</text>
+  <text x="52" y="132" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">drafts &amp; lints 1920×1080 slides.</text>
+  <!-- Code pills -->
+  <rect x="52" y="152" width="104" height="26" rx="6" fill="#0f1115" stroke="#2a3140"/>
+  <text x="64" y="169" fill="#93d5ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">POST /mcp</text>
+  <rect x="164" y="152" width="106" height="26" rx="6" fill="#0f1115" stroke="#2a3140"/>
+  <text x="175" y="169" fill="#d4d2cb" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">cli push</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="292" y1="116" x2="360" y2="116" stroke="url(#wf-arrow-sky)" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M356 109.5L366 116L356 122.5" stroke="#ee7b4a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="298" y="86" width="62" height="20" rx="10" fill="#1c1d22" stroke="#2e313d"/>
+  <text x="329" y="100" text-anchor="middle" fill="#a5d8ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">MCP / CLI</text>
+
+  <!-- ================= CARD 2: DECKMASTER ENGINE ================= -->
+  <rect x="370" y="26" width="300" height="180" rx="16" fill="url(#wf-card-center)" stroke="#ee7b4a" stroke-opacity="0.55" stroke-width="1.4"/>
+  <!-- Mini DeckMaster Kinetic Stage & Play emblem -->
+  <g transform="translate(388, 44) scale(0.36)">
+    <g transform="rotate(8 54 34)">
+      <rect x="26" y="14" width="54" height="37" rx="9" fill="#7dd3fc" fill-opacity="0.28" stroke="#7dd3fc" stroke-width="3.5"/>
+    </g>
+    <rect x="11" y="34" width="60" height="44" rx="10.5" fill="#ee7b4a"/>
+    <path d="M35.2 46.8L52.6 55.2L35.2 63.6V46.8Z" fill="#161412"/>
+    <path d="M77 12L78.8 17.7L84.5 19.5L78.8 21.3L77 27L75.2 21.3L69.5 19.5L75.2 17.7L77 12Z" fill="#f5b865"/>
+  </g>
+  <text x="434" y="59" fill="#ee7b4a" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="11" font-weight="700" letter-spacing="1.1">DECKMASTER SERVER</text>
+  <text x="434" y="77" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="16" font-weight="750">Git-Friendly HTML Decks</text>
+
+  <!-- Mini file tree visualization inside center card -->
+  <rect x="388" y="94" width="264" height="94" rx="10" fill="#10100e" stroke="#2a2925"/>
+  <text x="404" y="116" fill="#ee7b4a" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">slides/01-title.html</text>
+  <text x="580" y="116" fill="#6f6d66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">fragment</text>
+  <text x="404" y="136" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">deck.json · theme.css</text>
+  <text x="580" y="136" fill="#6f6d66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">tokens</text>
+  <text x="404" y="156" fill="#f5b865" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">comments.json</text>
+  <text x="580" y="156" fill="#6f6d66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">DOM pins</text>
+  <text x="404" y="176" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">assets/*</text>
+  <text x="580" y="176" fill="#6f6d66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">media</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="672" y1="116" x2="740" y2="116" stroke="url(#wf-arrow-ember)" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M736 109.5L746 116L736 122.5" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="678" y="86" width="62" height="20" rx="10" fill="#1e1b18" stroke="#3a2f26"/>
+  <text x="709" y="100" text-anchor="middle" fill="#f5b865" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Live SSE</text>
+
+  <!-- ================= CARD 3: BROWSER STUDIO & SHIP ================= -->
+  <rect x="750" y="34" width="256" height="164" rx="14" fill="#171715" stroke="#332e26" stroke-width="1.2"/>
+  <rect x="768" y="52" width="32" height="32" rx="8" fill="#ee7b4a" fill-opacity="0.16" stroke="#ee7b4a" stroke-opacity="0.4"/>
+  <!-- Pin / Play icon -->
+  <circle cx="784" cy="66" r="5" fill="#ee7b4a"/>
+  <path d="M784 71V76" stroke="#ee7b4a" stroke-width="2.2" stroke-linecap="round"/>
+  <text x="812" y="65" fill="#f5b865" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="11" font-weight="700" letter-spacing="1.1">STEP 2 · REVIEW &amp; SHIP</text>
+  <text x="812" y="83" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="16" font-weight="700">Browser Studio</text>
+  <text x="768" y="114" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">Present live, edit visually (E),</text>
+  <text x="768" y="132" fill="#a6a49c" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12.5">or pin feedback on any node (C).</text>
+  <!-- Export pills -->
+  <rect x="768" y="152" width="52" height="26" rx="6" fill="#10100e" stroke="#2d2b27"/>
+  <text x="794" y="169" text-anchor="middle" fill="#f5f4f0" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">Web</text>
+  <rect x="826" y="152" width="52" height="26" rx="6" fill="#10100e" stroke="#2d2b27"/>
+  <text x="852" y="169" text-anchor="middle" fill="#f5f4f0" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">PDF</text>
+  <rect x="884" y="152" width="52" height="26" rx="6" fill="#10100e" stroke="#2d2b27"/>
+  <text x="910" y="169" text-anchor="middle" fill="#ee7b4a" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">.pptx</text>
+  <rect x="942" y="152" width="48" height="26" rx="6" fill="#10100e" stroke="#2d2b27"/>
+  <text x="966" y="169" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">HTML</text>
+
+  <!-- ================= BOTTOM FEEDBACK LOOP ================= -->
+  <path d="M878 200V246C878 257 869 266 858 266H182C171 266 162 257 162 246V206" stroke="url(#wf-loop)" stroke-width="2" stroke-dasharray="6 5" stroke-linecap="round"/>
+  <path d="M155.5 212L162 201L168.5 212" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Feedback loop badge pill -->
+  <rect x="294" y="250" width="452" height="32" rx="16" fill="#181715" stroke="#35312c"/>
+  <circle cx="318" cy="266" r="5" fill="#ee7b4a"/>
+  <text x="334" y="270" fill="#e5e3dc" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif" font-size="12" font-weight="600">Pinned review loop: CSS selector + text + styles → Agent fixes</text>
+</svg>
