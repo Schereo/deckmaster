@@ -170,8 +170,8 @@ body.stacked .frame > .slide {
 }
 .dm-secchip i { width: 10px; height: 10px; border-radius: 50%; background: var(--dm-sec); box-shadow: 0 0 18px var(--dm-sec); }
 .dm-pageno {
-  position: absolute; right: 120px; bottom: 54px; font-weight: 700; font-size: 17px;
-  letter-spacing: .14em; color: var(--dm-ink-3); z-index: 5;
+  position: absolute; right: 120px; bottom: 46px; font-weight: 700; font-size: 26px;
+  line-height: 1; letter-spacing: .1em; font-variant-numeric: tabular-nums; color: var(--dm-ink-3); z-index: 5;
 }
 .dm-pageno b { color: var(--dm-ink); }
 .dm-live {
