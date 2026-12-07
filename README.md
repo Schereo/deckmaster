@@ -152,7 +152,7 @@ DeckMaster serves a **Streamable HTTP MCP server** at `/mcp`, authenticated via 
 |---|---|---|
 | Themes | `GET /api/themes`, `GET/PUT/DELETE /api/themes/:name` | `list_themes`, `get_theme`, `upsert_theme`, `delete_theme` |
 | Import theme from `.pptx` | `POST /api/import/pptx-theme` (multipart `file`, `name`, `label`) | `import_pptx_theme` (base64) |
-| Decks | `GET/POST /api/decks`, `GET/PATCH/DELETE /api/decks/:slug` | `list_decks`, `create_deck`, `get_deck`, `update_deck_meta`, `delete_deck` |
+| Decks | `GET/POST /api/decks`, `GET/PATCH/DELETE /api/decks/:slug`, `POST /api/decks/:slug/duplicate` | `list_decks`, `create_deck`, `get_deck`, `update_deck_meta`, `delete_deck`, `duplicate_deck` |
 | Import standalone HTML deck | `POST /api/import/html` (JSON `slug`, `html`) | `import_html_deck` |
 | Slides | `POST /api/decks/:slug/slides`, `GET/PUT/DELETE …/slides/:id`, `PUT …/slides/reorder` | `create_slide`, `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides` |
 | Review comments | `GET/POST …/comments` (`?format=markdown`), `PATCH/DELETE …/comments/:id` | `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment` |

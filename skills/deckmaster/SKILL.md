@@ -133,7 +133,7 @@ When authoring or revising decks remotely without a local checkout, connect to t
 
 MCP tools (the REST API offers the same operations):
 - **Themes:** `list_themes`, `get_theme`, `upsert_theme` (manifest + CSS), `delete_theme`, `import_pptx_theme` (base64 `.pptx` → new theme)
-- **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, brand, sections, tokens, deck CSS), `delete_deck`, `import_html_deck`
+- **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, brand, sections, tokens, deck CSS), `delete_deck`, `duplicate_deck` (start from a template deck), `import_html_deck`
 - **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
 - **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`

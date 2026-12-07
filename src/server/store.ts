@@ -651,6 +651,60 @@ export class DeckStore {
     });
   }
 
+  /**
+   * Copies a deck (slides, CSS, assets) to a new slug, e.g. to start from a
+   * template. The copy starts private, without share token and comments.
+   */
+  async duplicateDeck(
+    sourceSlug: string,
+    input: { slug: string; title?: string; subtitle?: string },
+  ): Promise<FullDeckPayload | null> {
+    const source = parseOrThrow(SlugSchema, sourceSlug, "slug");
+    const target = parseOrThrow(SlugSchema, input.slug, "slug");
+    if (source === target) {
+      throw new StoreError(400, "Target slug must differ from the source deck");
+    }
+
+    return this.withDeckLock(target, async () => {
+      const manifest = await this.getDeckManifest(source);
+      if (!manifest) return null;
+
+      const targetDir = safeResolve(this.decksDir, target);
+      if (await pathExists(targetDir)) {
+        throw new StoreError(409, `Deck "${target}" already exists`);
+      }
+
+      await fs.cp(safeResolve(this.decksDir, source), targetDir, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+      });
+      try {
+        const now = new Date().toISOString();
+        const next = parseOrThrow(
+          DeckManifestSchema,
+          {
+            ...manifest,
+            slug: target,
+            title: input.title ?? manifest.title,
+            subtitle: input.subtitle ?? manifest.subtitle,
+            visibility: "private",
+            shareToken: undefined,
+            createdAt: now,
+            updatedAt: now,
+          },
+          "deck manifest",
+        );
+        await writeAtomicFile(safeResolve(targetDir, "comments.json"), "[]\n");
+        await writeAtomicFile(safeResolve(targetDir, "deck.json"), JSON.stringify(next, null, 2) + "\n");
+      } catch (err) {
+        await fs.rm(targetDir, { recursive: true, force: true });
+        throw err;
+      }
+      return this.getFullDeck(target);
+    });
+  }
+
   async getSlide(slug: string, slideId: string): Promise<SlideWithHtml | null> {
     const validSlug = parseOrThrow(SlugSchema, slug, "slug");
     const validSlideId = parseOrThrow(SlideIdSchema, slideId, "slide ID");

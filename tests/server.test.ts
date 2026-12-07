@@ -1257,4 +1257,38 @@ describe("DeckMaster Backend Server", () => {
     expect((await app.request("/api/themes/volt-dark")).status).toBe(404);
     expect((await app.request("/api/themes/volt-dark", { method: "DELETE", headers: auth })).status).toBe(404);
   });
+
+  it("duplicates a deck as a starting point over REST and MCP", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+    await app.request("/api/decks/public-demo/comments", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ slideId: "01-intro", body: "Note" }),
+    });
+
+    const res = await app.request("/api/decks/public-demo/duplicate", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ slug: "my-talk", title: "My Talk" }),
+    });
+    expect(res.status).toBe(201);
+    const copy = await res.json();
+    expect(copy.manifest.slug).toBe("my-talk");
+    expect(copy.manifest.title).toBe("My Talk");
+    expect(copy.manifest.visibility).toBe("private");
+    expect(copy.comments).toEqual([]);
+    expect(copy.slides.length).toBeGreaterThan(0);
+
+    const again = await app.request("/api/decks/public-demo/duplicate", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ slug: "my-talk" }),
+    });
+    expect(again.status).toBe(409);
+
+    const viaMcp = mcpJson(await mcpCall(app, "duplicate_deck", { slug: "public-demo", newSlug: "second-talk" }));
+    expect(viaMcp.manifest.title).toBe("Public Demo Deck");
+    expect((await mcpCall(app, "duplicate_deck", { slug: "missing-deck", newSlug: "x-copy" })).isError).toBe(true);
+  });
 });

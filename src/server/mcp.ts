@@ -284,6 +284,27 @@ export function createDeckMcpServer(store: DeckStore): McpServer {
   );
 
   server.registerTool(
+    "duplicate_deck",
+    {
+      description:
+        "Copy a deck with slides, CSS and assets to a new slug, e.g. to start a presentation from a template deck. The copy starts private, without comments.",
+      inputSchema: z.object({
+        slug: SlugSchema.describe("Source deck slug (e.g. the template)"),
+        newSlug: SlugSchema.describe("Slug for the copy"),
+        title: z.string().min(1).max(200).optional(),
+        subtitle: z.string().max(500).optional(),
+      }),
+    },
+    async ({ slug, newSlug, title, subtitle }) =>
+      runTool(async () => {
+        const copy = await store.duplicateDeck(slug, { slug: newSlug, title, subtitle });
+        if (!copy) return errorResult(`Deck "${slug}" not found`);
+        scheduleGitCommit(store.dataDir, `mcp: duplicate deck ${slug} as ${newSlug}`);
+        return jsonResult(copy);
+      }),
+  );
+
+  server.registerTool(
     "create_slide",
     {
       description:

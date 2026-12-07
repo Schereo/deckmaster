@@ -106,6 +106,12 @@ const UpdateCommentBodySchema = z.object({
   body: z.string().min(1).max(4000).optional(),
 });
 
+const DuplicateDeckBodySchema = z.object({
+  slug: z.string().min(1),
+  title: z.string().min(1).max(200).optional(),
+  subtitle: z.string().max(500).optional(),
+});
+
 const UpsertThemeBodySchema = z.object({
   label: z.string().min(1).max(120),
   description: z.string().max(500).optional(),
@@ -363,6 +369,17 @@ export function createApp(options: CreateAppOptions): Hono {
     }
     scheduleGitCommit(store.dataDir, `Delete deck ${slug}`);
     return c.json({ ok: true, slug });
+  });
+
+  app.post("/api/decks/:slug/duplicate", auth.requireAuth, async (c) => {
+    const source = c.req.param("slug");
+    const body = parseBody(DuplicateDeckBodySchema, await readJsonBody(c));
+    const copy = await store.duplicateDeck(source, body);
+    if (!copy) {
+      return c.json({ error: "Deck not found" }, 404);
+    }
+    scheduleGitCommit(store.dataDir, `Duplicate deck ${source} as ${copy.manifest.slug}`);
+    return c.json(copy, 201);
   });
 
   // --- Slides ---
