@@ -571,13 +571,37 @@ export function createApp(options: CreateAppOptions): Hono {
     if (!asset) {
       return c.json({ error: "Asset not found" }, 404);
     }
-    return new Response(new Uint8Array(asset.data), {
-      status: 200,
-      headers: {
-        "Content-Type": asset.mimeType,
-        "Cache-Control": "private, max-age=300",
-      },
-    });
+    const total = asset.data.byteLength;
+    const baseHeaders = {
+      "Content-Type": asset.mimeType,
+      "Cache-Control": "private, max-age=300",
+      "Accept-Ranges": "bytes",
+    };
+    // Byte ranges: Safari only plays <video> when the server answers them.
+    const range = c.req.header("range")?.match(/^bytes=(\d*)-(\d*)$/);
+    if (range && (range[1] || range[2])) {
+      let start: number;
+      let end: number;
+      if (range[1]) {
+        start = Number(range[1]);
+        end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+      } else {
+        start = Math.max(total - Number(range[2]), 0);
+        end = total - 1;
+      }
+      if (start > end || start >= total) {
+        return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
+      }
+      return new Response(new Uint8Array(asset.data.subarray(start, end + 1)), {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes ${start}-${end}/${total}`,
+          "Content-Length": String(end - start + 1),
+        },
+      });
+    }
+    return new Response(new Uint8Array(asset.data), { status: 200, headers: baseHeaders });
   });
 
   // --- Export & Sync ---

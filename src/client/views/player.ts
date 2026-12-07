@@ -378,7 +378,7 @@ export class PlayerView {
       stage.addEventListener("click", (e) => {
         if (this.editMode || this.pinMode) return;
         const target = e.target as Element | null;
-        if (target?.closest(".dm-live, a, button, input, textarea")) return;
+        if (target?.closest(".dm-live, a, button, input, textarea, video, audio")) return;
         this.showSlide(
           e.clientX > window.innerWidth / 3
             ? this.currentVisibleIndex + 1

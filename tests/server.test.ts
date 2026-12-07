@@ -1291,4 +1291,27 @@ describe("DeckMaster Backend Server", () => {
     expect(viaMcp.manifest.title).toBe("Public Demo Deck");
     expect((await mcpCall(app, "duplicate_deck", { slug: "missing-deck", newSlug: "x-copy" })).isError).toBe(true);
   });
+
+  it("serves byte ranges of assets for video playback", async () => {
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}` };
+    const form = new FormData();
+    form.append("file", new File([TINY_PNG], "clip.png", { type: "image/png" }));
+    expect((await app.request("/api/decks/public-demo/assets", { method: "POST", headers: auth, body: form })).status).toBe(201);
+
+    const full = await app.request("/decks/public-demo/assets/clip.png");
+    expect(full.headers.get("accept-ranges")).toBe("bytes");
+
+    const part = await app.request("/decks/public-demo/assets/clip.png", { headers: { Range: "bytes=0-3" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe(`bytes 0-3/${TINY_PNG.length}`);
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array(TINY_PNG.subarray(0, 4)));
+
+    const tail = await app.request("/decks/public-demo/assets/clip.png", { headers: { Range: "bytes=-5" } });
+    expect(tail.status).toBe(206);
+    expect((await tail.arrayBuffer()).byteLength).toBe(5);
+
+    const beyond = await app.request("/decks/public-demo/assets/clip.png", { headers: { Range: "bytes=999999-" } });
+    expect(beyond.status).toBe(416);
+  });
 });

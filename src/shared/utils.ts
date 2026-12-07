@@ -382,7 +382,7 @@ ${slidesHtml}
     else if (e.key === "f" || e.key === "F") (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
   });
   stage.addEventListener("click", (e) => {
-    if (e.target.closest(".dm-live")) return;
+    if (e.target.closest(".dm-live, a, button, video, audio")) return;
     show(e.clientX > innerWidth / 3 ? current + 1 : current - 1);
   });
   show((parseInt(location.hash.slice(1), 10) || 1) - 1);
