@@ -172,6 +172,55 @@ describe("DeckMaster Collaboration, Mail Templates & SVG Isolation", () => {
     expect(deReviewer.html).not.toContain("Hallo max");
   });
 
+  it("includes explicit dark-mode overrides so dark mail clients stay legible", () => {
+    const reviewer = renderInviteEmail({
+      locale: "de",
+      role: "reviewer",
+      inviterName: "Tim",
+      recipientEmail: "bot@example.com",
+      recipientName: "Test",
+      deckTitle: "Haiilo Einführung",
+      deckSubtitle: "Kurze Einführung",
+      slideCount: 11,
+      inviteUrl: "https://slides.example.com/haiilo?invite=tok123",
+      personalMessage: "Testmail",
+    });
+    const editor = renderInviteEmail({
+      locale: "en",
+      role: "editor",
+      inviterName: "Tim",
+      recipientEmail: "anna@example.com",
+      deckTitle: "Roadmap",
+      slideCount: 5,
+      inviteUrl: "https://slides.example.com/roadmap?invite=tok456",
+    });
+
+    // Opting into light+dark color schemes requires matching dark CSS rules; otherwise
+    // Apple Mail inverts #FFFFFF cards while leaving dark slate text unreadable.
+    expect(reviewer.html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(reviewer.html).toContain('<meta name="supported-color-schemes" content="light dark">');
+    expect(reviewer.html).toContain("@media (prefers-color-scheme: dark)");
+
+    const darkBlock = reviewer.html.match(/@media \(prefers-color-scheme: dark\)\s*\{([\s\S]*?)\n    \}/)?.[1] ?? "";
+    expect(darkBlock).toContain(".dm-mail-bg");
+    expect(darkBlock).toContain(".dm-mail-card");
+    expect(darkBlock).toContain(".dm-mail-body");
+    expect(darkBlock).toContain(".dm-mail-headline");
+    expect(darkBlock).toContain(".dm-mail-lead");
+    expect(darkBlock).toContain(".dm-mail-quote");
+    expect(darkBlock).toContain(".dm-mail-deck");
+    expect(darkBlock).toContain(".dm-mail-pill");
+    expect(darkBlock).toContain(".dm-mail-url-box");
+    expect(darkBlock).toContain(".dm-mail-footer");
+    expect(darkBlock).toContain("#F8FAFC !important");
+
+    // Role badges and card body must carry their theme hooks and explicit light backgrounds.
+    expect(reviewer.html).toContain('class="dm-mail-body" style="padding:26px;background-color:#FFFFFF;color:#0F172A;"');
+    expect(reviewer.html).toContain("dm-mail-role-reviewer");
+    expect(editor.html).toContain("dm-mail-role-editor");
+    expect(reviewer.html).toContain('class="dm-mail-url-link"');
+  });
+
   it("enforces invite auth, Editor vs Reviewer permissions, revoke invalidation, 409 conflict checks, and excludes collaborators from SyncBundle", async () => {
     const app = createTestApp();
 
