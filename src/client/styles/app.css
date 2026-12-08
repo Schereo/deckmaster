@@ -3240,14 +3240,20 @@ body:not(.dm-deck):not(.dm-stacked) {
   font-weight: 400;
 }
 
-/* Email clients render on white, so the preview does too in both themes. */
+/* Match the email outer canvas while the srcdoc iframe loads. */
 .dm-ui-mail-preview-frame {
   display: block;
   width: 100%;
   height: 360px;
   border: 1px solid var(--dm-ui-line-2);
   border-radius: var(--dm-ui-r-md);
-  background: #ffffff;
+  background: #eef2f7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .dm-ui-mail-preview-frame {
+    background: #0b1120;
+  }
 }
 
 .dm-ui-collab-row {
