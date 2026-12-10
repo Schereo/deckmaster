@@ -62,10 +62,13 @@ export const CollaboratorRecordSchema = z.object({
   acceptedAt: z.string().optional(),
   lastSeenAt: z.string().optional(),
   revokedAt: z.string().optional(),
+  /** Hash of the person's own MCP token (see store.createAgentToken); one per person. */
+  agentTokenHash: z.string().min(16).max(128).optional(),
+  agentTokenCreatedAt: z.string().optional(),
 });
 export type CollaboratorRecord = z.infer<typeof CollaboratorRecordSchema>;
 
-export const PublicCollaboratorSchema = CollaboratorRecordSchema.omit({ tokenHash: true });
+export const PublicCollaboratorSchema = CollaboratorRecordSchema.omit({ tokenHash: true, agentTokenHash: true });
 export type PublicCollaborator = z.infer<typeof PublicCollaboratorSchema>;
 
 export const ActorInfoSchema = z.object({
@@ -90,6 +93,8 @@ export const PresenceUserSchema = z.object({
   kind: z.enum(["human", "agent"]).optional(),
   /** What an agent is doing right now, e.g. "Editing slide". Generic on purpose: no slide titles. */
   activity: z.string().max(120).optional(),
+  /** For agents: the client program (e.g. "Claude Code") when it is not already the name. */
+  client: z.string().max(60).optional(),
   updatedAt: z.string(),
 });
 export type PresenceUser = z.infer<typeof PresenceUserSchema>;

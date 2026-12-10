@@ -1,4 +1,5 @@
 import type { PresenceUser } from "../shared/schema.js";
+import { type AgentIdentity, DEFAULT_AGENT, isAgentSessionId } from "./agent-identity.js";
 
 export type CollabEventName =
   | "presence"
@@ -61,15 +62,6 @@ const PRESENCE_TTL_MS = 45_000;
  * long after its last one (long tools refresh it while they run).
  */
 export const AGENT_PRESENCE_TTL_MS = 20_000;
-/** Presence session and actor of the MCP agent. No person's id can take this form. */
-export const AGENT_SESSION_ID = "mcp-agent";
-const AGENT_PRESENCE = Object.freeze({
-  actorId: "mcp-agent",
-  name: "AI Agent",
-  role: "editor" as const,
-  color: "#8b5cf6",
-  kind: "agent" as const,
-});
 
 export interface AgentActivity {
   /** The slide it works on; null for the deck as a whole, undefined to keep the last one. */
@@ -147,7 +139,8 @@ export class CollabHub {
    * be updated by the person who started it.
    */
   upsertPresence(slug: string, user: Omit<PresenceUser, "updatedAt">): PresenceUser[] | null {
-    if (user.sessionId === AGENT_SESSION_ID) return null;
+    // Agent sessions ("mcp-agent…") are set by MCP calls only.
+    if (isAgentSessionId(user.sessionId)) return null;
     const room = this.getRoom(slug);
     const existing = room.presence.get(user.sessionId);
     if (existing && existing.actorId !== user.actorId) {
@@ -162,7 +155,8 @@ export class CollabHub {
       updatedAt: new Date().toISOString(),
     });
     // Oldest sessions of this person beyond the cap go (the map is in update order).
-    const own = [...room.presence.entries()].filter(([, u]) => u.actorId === user.actorId);
+    // A person's own agent shares their actorId (see agentActivity) but is not one of their sessions.
+    const own = [...room.presence.entries()].filter(([, u]) => u.actorId === user.actorId && u.kind !== "agent");
     for (const [sid] of own.slice(0, Math.max(0, own.length - this.limits.maxPresenceSessionsPerActor))) {
       room.presence.delete(sid);
     }
@@ -193,15 +187,20 @@ export class CollabHub {
    * Shows what the MCP agent is doing on a deck, as a presence entry everyone
    * on the deck sees. Nothing is kept for a deck nobody has open.
    */
-  agentActivity(slug: string, info: AgentActivity): void {
+  agentActivity(slug: string, info: AgentActivity, agent: AgentIdentity = DEFAULT_AGENT): void {
     const room = this.rooms.get(slug);
     if (!room || room.subscribers.size === 0) return;
-    const previous = room.presence.get(AGENT_SESSION_ID);
+    const previous = room.presence.get(agent.sessionId);
     const slideId = info.slideId === undefined ? previous?.slideId ?? null : info.slideId;
-    room.presence.delete(AGENT_SESSION_ID);
-    room.presence.set(AGENT_SESSION_ID, {
-      ...AGENT_PRESENCE,
-      sessionId: AGENT_SESSION_ID,
+    room.presence.delete(agent.sessionId);
+    room.presence.set(agent.sessionId, {
+      sessionId: agent.sessionId,
+      actorId: agent.actorId ?? agent.sessionId,
+      name: agent.name,
+      ...(agent.client ? { client: agent.client } : {}),
+      role: agent.role ?? "editor",
+      color: agent.color,
+      kind: "agent",
       slideId,
       mode: "editing",
       activity: info.activity.slice(0, 120),
@@ -211,10 +210,15 @@ export class CollabHub {
   }
 
   /** Runs `work` while the agent shows as busy with `info`, refreshed so long tools do not time out. */
-  async agentBusy<T>(slug: string, info: AgentActivity, work: () => Promise<T>): Promise<T> {
-    this.agentActivity(slug, info);
+  async agentBusy<T>(
+    slug: string,
+    info: AgentActivity,
+    work: () => Promise<T>,
+    agent: AgentIdentity = DEFAULT_AGENT,
+  ): Promise<T> {
+    this.agentActivity(slug, info, agent);
     const keep = { ...info, slideId: undefined };
-    const timer = setInterval(() => this.agentActivity(slug, keep), AGENT_PRESENCE_TTL_MS / 2);
+    const timer = setInterval(() => this.agentActivity(slug, keep, agent), AGENT_PRESENCE_TTL_MS / 2);
     timer.unref();
     try {
       return await work();

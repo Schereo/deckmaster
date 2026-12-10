@@ -103,7 +103,24 @@ function toPublicCollaborator(rec: CollaboratorRecord): PublicCollaborator {
     acceptedAt: rec.acceptedAt,
     lastSeenAt: rec.lastSeenAt,
     revokedAt: rec.revokedAt,
+    agentTokenCreatedAt: rec.agentTokenCreatedAt,
   });
+}
+
+/**
+ * A collaborator's own MCP token: "dm_agt.<slug>.<collaborator id>.<secret>".
+ * Slug and id say where to look it up (neither contains a dot); only a hash
+ * of the whole token is stored.
+ */
+export const AGENT_TOKEN_PREFIX = "dm_agt.";
+
+function parseAgentToken(token: string): { slug: string; collabId: string } | null {
+  if (!token.startsWith(AGENT_TOKEN_PREFIX) || token.length > 300) return null;
+  const parts = token.slice(AGENT_TOKEN_PREFIX.length).split(".");
+  if (parts.length !== 3 || parts.some((p) => !p)) return null;
+  const [slug, collabId] = parts;
+  if (!SlugSchema.safeParse(slug).success || !/^col_[a-f0-9]{6,32}$/.test(collabId)) return null;
+  return { slug, collabId };
 }
 
 export interface CreateDeckInput {
@@ -1932,6 +1949,62 @@ export class DeckStore {
       await this.writeCollaboratorsUnsafe(validSlug, records);
       return toPublicCollaborator(updated);
     });
+  }
+
+  /**
+   * Creates the collaborator's MCP token, replacing an earlier one. It works
+   * for this deck only, with the collaborator's current role, and stops
+   * working when the invitation expires or is revoked. Returns null for an
+   * unknown, revoked or expired collaborator.
+   */
+  async createAgentToken(slug: string, collabId: string): Promise<{ token: string; createdAt: string } | null> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    return this.withDeckLock(validSlug, async () => {
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1 || Date.parse(records[idx].expiresAt) <= Date.now()) return null;
+      const token = `${AGENT_TOKEN_PREFIX}${validSlug}.${collabId}.${crypto.randomBytes(32).toString("base64url")}`;
+      const createdAt = new Date().toISOString();
+      records[idx] = parseOrThrow(
+        CollaboratorRecordSchema,
+        { ...records[idx], agentTokenHash: hashInviteToken(token), agentTokenCreatedAt: createdAt },
+        "collaborator",
+      );
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return { token, createdAt };
+    });
+  }
+
+  /** Disconnects the collaborator's agent. False if there was no token. */
+  async revokeAgentToken(slug: string, collabId: string): Promise<boolean> {
+    const validSlug = parseOrThrow(SlugSchema, slug, "slug");
+    return this.withDeckLock(validSlug, async () => {
+      const records = await this.readCollaboratorsUnsafe(validSlug);
+      const idx = records.findIndex((r) => r.id === collabId && !r.revokedAt);
+      if (idx === -1 || !records[idx].agentTokenHash) return false;
+      const { agentTokenHash: _hash, agentTokenCreatedAt: _at, ...rest } = records[idx];
+      records[idx] = parseOrThrow(CollaboratorRecordSchema, rest, "collaborator");
+      await this.writeCollaboratorsUnsafe(validSlug, records);
+      return true;
+    });
+  }
+
+  /** The deck and collaborator an agent token belongs to, if it is valid right now. */
+  async findCollaboratorByAgentToken(
+    token: string,
+  ): Promise<{ slug: string; collaborator: PublicCollaborator } | null> {
+    const parsed = parseAgentToken(token.trim());
+    if (!parsed) return null;
+    const manifest = await this.getDeckManifest(parsed.slug);
+    if (!manifest) return null;
+    const records = await this.readCollaboratorsUnsafe(parsed.slug);
+    const rec = records.find((r) => r.id === parsed.collabId);
+    if (!rec || rec.revokedAt || !rec.agentTokenHash) return null;
+    if (Date.parse(rec.expiresAt) <= Date.now()) return null;
+    const stored = Buffer.from(rec.agentTokenHash, "hex");
+    const candidate = Buffer.from(hashInviteToken(token.trim()), "hex");
+    if (stored.length !== candidate.length || !crypto.timingSafeEqual(stored, candidate)) return null;
+    return { slug: parsed.slug, collaborator: toPublicCollaborator(rec) };
   }
 
   async revokeCollaborator(slug: string, collabId: string): Promise<boolean> {

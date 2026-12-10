@@ -102,7 +102,7 @@ function deriveSessionKey(sessionSecret: string, adminPassword: string, apiToken
   return crypto.randomBytes(32);
 }
 
-function extractBearerToken(c: Context): string | null {
+export function extractBearerToken(c: Context): string | null {
   const authHeader = c.req.header("authorization");
   if (!authHeader) return null;
   const match = authHeader.match(/^Bearer\s+(.+)$/i);

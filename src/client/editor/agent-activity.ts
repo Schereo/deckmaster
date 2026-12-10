@@ -1,6 +1,6 @@
 import type { PresenceUser, SlideWithHtml } from "../../shared/schema.js";
 import { escapeHtml } from "../../shared/utils.js";
-import { isAgentPresence } from "../collab.js";
+import { type AgentRef, agentInitials, isAgentPresence } from "../collab.js";
 import type { SlideFrame } from "../slide-frame.js";
 import { icon } from "../ui/icons.js";
 import {
@@ -13,8 +13,9 @@ import {
 } from "./remote-changes.js";
 
 /**
- * Makes an AI agent's work on a deck easy to follow in the editor:
- * - a bar above the canvas with what it does now and where,
+ * Makes the work of AI agents on a deck easy to follow in the editor:
+ * - a bar above the canvas with what each agent does now and where, each in
+ *   its own color and name (several people can bring their own agent),
  * - "Follow agent": visits the slides it changes one after another, with
  *   time to look at each, instead of jumping through a burst of edits,
  * - on the canvas, outlines of added and edited elements, and above edited
@@ -29,6 +30,12 @@ export const REMOTE_HIGHLIGHT_MS = 12_000;
 const FOLLOW_DWELL_MS = 3_200;
 const MAX_JOURNAL = 100;
 const FOLLOW_AGENT_KEY = "decktron.followAgent";
+/** Agents shown as their own row in the bar; more are counted. */
+const MAX_AGENT_ROWS = 3;
+/** For live events from servers that do not say which agent it was. */
+const UNKNOWN_AGENT: AgentRef = Object.freeze({ sessionId: "mcp-agent", name: "AI Agent", color: "#8b5cf6" });
+/** Outline and label color for changes by people. */
+const PERSON_COLOR = "#d97706";
 
 export interface AgentActivityHost {
   slides(): SlideWithHtml[];
@@ -52,6 +59,7 @@ interface JournalEntry {
   titleAfter?: string;
   beforeHtml: string;
   diff: SlideDiff;
+  agent: AgentRef;
 }
 
 interface Unseen {
@@ -59,6 +67,8 @@ interface Unseen {
   baseHtml: string;
   baseTitle: string;
   created: boolean;
+  /** The agent of the latest of these changes. */
+  agent: AgentRef;
 }
 
 function readFollowAgent(): boolean {
@@ -93,8 +103,13 @@ export class AgentActivity {
   private readonly host: AgentActivityHost;
   private readonly barEl: HTMLElement;
   private follow = readFollowAgent();
-  private agent: PresenceUser | undefined;
-  private lastAgentSlideId: string | null = null;
+  /** Agents working on the deck right now. */
+  private agents: PresenceUser[] = [];
+  /** Every agent seen in this session, for names and colors after it went quiet. */
+  private known = new Map<string, AgentRef>();
+  private lastSlideByAgent = new Map<string, string>();
+  /** Follow just this agent (session id); null follows all of them. */
+  private followOnly: string | null = null;
   private journal: JournalEntry[] = [];
   private nextId = 1;
   private unseen = new Map<string, Unseen>();
@@ -102,7 +117,8 @@ export class AgentActivity {
   private touring = false;
   private panelOpen = false;
   private labelsEl: HTMLElement | null = null;
-  private highlight: { slideId: string; diff: SlideDiff } | null = null;
+  /** `agent` null: a change by a person. */
+  private highlight: { slideId: string; diff: SlideDiff; agent: AgentRef | null } | null = null;
   private highlightTimer: number | null = null;
   private destroyed = false;
 
@@ -136,16 +152,22 @@ export class AgentActivity {
   // ---------- Inputs from the editor ----------
 
   setPresence(others: PresenceUser[]): void {
-    this.agent = others.find(isAgentPresence);
-    const slideId = this.agent?.slideId ?? null;
-    if (slideId && slideId !== this.lastAgentSlideId) {
-      this.lastAgentSlideId = slideId;
-      // Where the agent reads or edits is where to look next. During a tour
-      // through its changes the unseen ones lead; late presence updates would
-      // only send the canvas back and forth.
-      if (!this.touring && this.queue.length === 0) this.enqueue(slideId);
-    } else if (!this.agent) {
-      this.lastAgentSlideId = null;
+    this.agents = others.filter(isAgentPresence);
+    const present = new Set<string>();
+    for (const agent of this.agents) {
+      present.add(agent.sessionId);
+      this.remember({ sessionId: agent.sessionId, name: agent.name, color: agent.color });
+      const slideId = agent.slideId ?? null;
+      if (slideId && slideId !== this.lastSlideByAgent.get(agent.sessionId)) {
+        this.lastSlideByAgent.set(agent.sessionId, slideId);
+        // Where an agent reads or edits is where to look next. During a tour
+        // through its changes the unseen ones lead; late presence updates
+        // would only send the canvas back and forth.
+        if (!this.touring && this.queue.length === 0) this.enqueue(slideId, agent.sessionId);
+      }
+    }
+    for (const id of [...this.lastSlideByAgent.keys()]) {
+      if (!present.has(id)) this.lastSlideByAgent.delete(id);
     }
     this.render();
   }
@@ -158,17 +180,21 @@ export class AgentActivity {
     before: { html: string; title: string };
     after: SlideWithHtml;
     byAgent: boolean;
+    /** Which agent, when the server says so. */
+    agent?: AgentRef;
     shown: boolean;
   }): void {
     const { before, after, byAgent, shown } = params;
+    const agent = byAgent ? this.remember(params.agent ?? UNKNOWN_AGENT) : null;
     const diff = diffSlideHtml(before.html, after.html);
     const titleChanged = before.title !== after.title;
-    if (byAgent) {
+    if (agent) {
       this.record({
         slideId: after.id,
         created: false,
         beforeHtml: before.html,
         diff,
+        agent,
         ...(titleChanged ? { titleBefore: before.title, titleAfter: after.title } : {}),
       });
     }
@@ -176,27 +202,32 @@ export class AgentActivity {
       // Edits you have not seen yet on this slide are shown together with this one.
       const pending = this.unseen.get(after.id);
       this.unseen.delete(after.id);
-      this.showHighlight(after.id, pending ? diffSlideHtml(pending.baseHtml, after.html) : diff);
-    } else if (byAgent) {
-      if (!this.unseen.has(after.id)) {
-        this.unseen.set(after.id, { baseHtml: before.html, baseTitle: before.title, created: false });
-      }
-      this.enqueue(after.id);
+      this.showHighlight(
+        after.id,
+        pending ? diffSlideHtml(pending.baseHtml, after.html) : diff,
+        agent ?? pending?.agent ?? null,
+      );
+    } else if (agent) {
+      const pending = this.unseen.get(after.id);
+      if (pending) pending.agent = agent;
+      else this.unseen.set(after.id, { baseHtml: before.html, baseTitle: before.title, created: false, agent });
+      this.enqueue(after.id, agent.sessionId);
     }
     this.flashThumb(after.id);
     this.decorateThumbs();
     this.render();
   }
 
-  slideCreated(slide: SlideWithHtml, byAgent: boolean): void {
+  slideCreated(slide: SlideWithHtml, byAgent: boolean, by?: AgentRef): void {
     this.flashThumb(slide.id);
     if (!byAgent) return;
-    this.record({ slideId: slide.id, created: true, beforeHtml: "", diff: { ...emptyDiff(), rewritten: true } });
+    const agent = this.remember(by ?? UNKNOWN_AGENT);
+    this.record({ slideId: slide.id, created: true, beforeHtml: "", diff: { ...emptyDiff(), rewritten: true }, agent });
     if (this.host.activeSlideId() === slide.id) {
-      this.showHighlight(slide.id, { ...emptyDiff(), rewritten: true });
+      this.showHighlight(slide.id, { ...emptyDiff(), rewritten: true }, agent);
     } else {
-      this.unseen.set(slide.id, { baseHtml: "", baseTitle: slide.title, created: true });
-      this.enqueue(slide.id);
+      this.unseen.set(slide.id, { baseHtml: "", baseTitle: slide.title, created: true, agent });
+      this.enqueue(slide.id, agent.sessionId);
     }
     this.decorateThumbs();
     this.render();
@@ -210,7 +241,7 @@ export class AgentActivity {
     if (!pending && current?.slideId === slideId) {
       // Back on a slide whose changes were still on show: the redraw dropped
       // the outlines, so they go back on.
-      this.showHighlight(slideId, current.diff);
+      this.showHighlight(slideId, current.diff, current.agent);
       this.render();
       return;
     }
@@ -221,6 +252,7 @@ export class AgentActivity {
         this.showHighlight(
           slideId,
           pending.created ? { ...emptyDiff(), rewritten: true } : diffSlideHtml(pending.baseHtml, slide.html),
+          pending.agent,
         );
       }
       this.decorateThumbs();
@@ -244,6 +276,18 @@ export class AgentActivity {
 
   // ---------- Journal ----------
 
+  /** Keeps the latest name and color of an agent; returns the stored one. */
+  private remember(agent: AgentRef): AgentRef {
+    const ref = { sessionId: agent.sessionId, name: agent.name || UNKNOWN_AGENT.name, color: agent.color || UNKNOWN_AGENT.color };
+    this.known.set(ref.sessionId, ref);
+    return ref;
+  }
+
+  /** Several agents seen in this session: then names go on labels and list entries. */
+  private get severalAgents(): boolean {
+    return this.known.size > 1;
+  }
+
   private record(entry: Omit<JournalEntry, "id" | "at">): void {
     this.journal.unshift({ ...entry, id: this.nextId++, at: Date.now() });
     if (this.journal.length > MAX_JOURNAL) this.journal.length = MAX_JOURNAL;
@@ -251,8 +295,12 @@ export class AgentActivity {
 
   // ---------- Following ----------
 
-  private enqueue(slideId: string): void {
-    if (!this.follow) return;
+  private follows(agentId: string): boolean {
+    return this.follow && (this.followOnly === null || this.followOnly === agentId);
+  }
+
+  private enqueue(slideId: string, agentId: string): void {
+    if (!this.follows(agentId)) return;
     if (!this.queue.includes(slideId)) this.queue.push(slideId);
     void this.tour();
   }
@@ -285,7 +333,7 @@ export class AgentActivity {
 
   // ---------- Canvas highlights ----------
 
-  private showHighlight(slideId: string, diff: SlideDiff): void {
+  private showHighlight(slideId: string, diff: SlideDiff, agent: AgentRef | null): void {
     this.clearHighlight();
     const root = this.host.canvasFrame()?.root;
     if (!root || this.host.activeSlideId() !== slideId) return;
@@ -296,8 +344,12 @@ export class AgentActivity {
         elementAtPath(root, change.path)?.setAttribute("data-dm-remote", change.kind);
       }
     }
-    root.setAttribute("data-dm-remote-agent", "");
-    this.highlight = { slideId, diff };
+    if (agent) {
+      root.setAttribute("data-dm-remote-agent", "");
+      // On the frame's <html>, never in the slide markup that gets saved.
+      root.ownerDocument.documentElement.style.setProperty("--dm-agent-color", agent.color);
+    }
+    this.highlight = { slideId, diff, agent };
     this.placeLabels();
     this.highlightTimer = window.setTimeout(() => this.clearHighlight(), REMOTE_HIGHLIGHT_MS);
   }
@@ -313,6 +365,7 @@ export class AgentActivity {
     const root = this.host.canvasFrame()?.root;
     if (!root) return;
     root.removeAttribute("data-dm-remote-agent");
+    root.ownerDocument.documentElement.style.removeProperty("--dm-agent-color");
     root.removeAttribute("data-dm-remote");
     root.querySelectorAll("[data-dm-remote]").forEach((el) => el.removeAttribute("data-dm-remote"));
   }
@@ -328,6 +381,10 @@ export class AgentActivity {
     const hostRect = overlayHost.getBoundingClientRect();
     const layer = document.createElement("div");
     layer.className = "dm-ui-remote-labels";
+    const agent = this.highlight.agent;
+    layer.style.setProperty("--dm-agent-color", agent?.color ?? PERSON_COLOR);
+    // With several agents at work, each label says whose change it is.
+    const who = agent && this.severalAgents ? `${escapeHtml(agent.name)} · ` : "";
     for (const change of this.highlight.diff.changes) {
       const el = elementAtPath(root, change.path);
       if (!el) continue;
@@ -336,16 +393,16 @@ export class AgentActivity {
       const label = document.createElement("div");
       label.className = `dm-ui-remote-label is-${change.kind}`;
       if (change.kind === "added") {
-        label.innerHTML = `<b>New</b>`;
+        label.innerHTML = `<b>${who}New</b>`;
       } else if (change.before !== undefined && change.after !== undefined) {
         // The canvas shows the new text; the label shows the old one, edits marked.
         const old = diffWords(change.before, change.after)
           .filter((p) => p.type !== "ins")
           .map((p) => (p.type === "del" ? `<del>${escapeHtml(p.text)}</del>` : escapeHtml(p.text)))
           .join("");
-        label.innerHTML = `<b>Before</b><span>${old || "<i>empty</i>"}</span>`;
+        label.innerHTML = `<b>${who}Before</b><span>${old || "<i>empty</i>"}</span>`;
       } else {
-        label.innerHTML = `<b>Edited</b>`;
+        label.innerHTML = `<b>${who}Edited</b>`;
       }
       const left = Math.max(4, rect.left - hostRect.left);
       label.style.left = `${left}px`;
@@ -387,40 +444,93 @@ export class AgentActivity {
     )}"${here ? ' aria-current="true"' : ""}>${inner}</button>`;
   }
 
+  private agentAvatar(agent: AgentRef, working: boolean): string {
+    const color = escapeHtml(agent.color);
+    return `<span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--agent${working ? " is-working" : ""}" style="background:${color};--dm-agent-color:${color}" title="${escapeHtml(
+      agent.name,
+    )}" aria-hidden="true">${escapeHtml(agentInitials(agent.name))}</span>`;
+  }
+
   private renderFollow(): void {
     const el = this.followEl;
-    const working = Boolean(this.agent);
+    const working = this.agents.length > 0;
+    const only = this.followOnly ? this.known.get(this.followOnly) : undefined;
     el.classList.toggle("is-active", this.follow);
     el.classList.toggle("is-working", working);
     el.setAttribute("aria-pressed", String(this.follow));
     el.dataset.tip = this.follow
-      ? working
-        ? "Following the AI agent: the editor shows each slide it changes. Click to stop."
-        : "On: when an AI agent works on this deck, the editor shows each slide it changes."
+      ? only
+        ? `Following only ${only.name}: the editor shows each slide it changes. Click to stop.`
+        : working
+          ? `Following ${this.agents.length > 1 ? "the AI agents" : "the AI agent"}: the editor shows each slide changed. Click to stop.`
+          : "On: when an AI agent works on this deck, the editor shows each slide it changes."
       : "Off: click to show each slide an AI agent changes.";
+  }
+
+  /** Turns following on and shows where a followed agent is now. */
+  private followNow(): void {
+    this.queue = [];
+    const agent = this.agents.find((a) => a.slideId && this.follows(a.sessionId));
+    if (agent?.slideId) this.enqueue(agent.slideId, agent.sessionId);
   }
 
   private readonly toggleFollow = (): void => {
     this.follow = !this.follow;
     writeFollowAgent(this.follow);
     if (!this.follow) this.queue = [];
-    else if (this.agent?.slideId) this.enqueue(this.agent.slideId);
+    else this.followNow();
     this.render();
   };
 
   private render(): void {
     if (this.destroyed) return;
     this.renderFollow();
-    if (!this.agent && this.journal.length === 0) {
+    const agents = this.agents;
+    if (agents.length === 0 && this.journal.length === 0) {
       this.barEl.hidden = true;
       this.barEl.innerHTML = "";
       this.panelOpen = false;
       return;
     }
-    const agent = this.agent;
-    const working = agent
-      ? `<b>${escapeHtml(agent.activity || "Working")}</b>${this.slideLabel(agent.slideId)}`
-      : `<b>Agent finished</b>`;
+    const several = this.severalAgents;
+    const rows = agents.length
+      ? agents
+          .slice(0, MAX_AGENT_ROWS)
+          .map((agent) => {
+            const following = this.followOnly === agent.sessionId;
+            const followOne = several
+              ? `<button type="button" class="dm-ui-agent-only${following ? " is-active" : ""}" data-agent-follow="${escapeHtml(
+                  agent.sessionId,
+                )}" aria-pressed="${following}" data-tip="${
+                  following ? "Follow all agents again" : `Follow only ${escapeHtml(agent.name)}`
+                }" data-tip-pos="bottom">${following ? "Following" : "Follow only"}</button>`
+              : "";
+            return `
+              <span class="dm-ui-agent-row" style="--dm-agent-color:${escapeHtml(agent.color)}">
+                ${this.agentAvatar(agent, true)}
+                <span class="dm-ui-agent-now"><span class="dm-ui-agent-name">${escapeHtml(agent.name)}</span><b>${escapeHtml(
+                  agent.activity || "Working",
+                )}</b>${this.slideLabel(agent.slideId)}</span>
+                ${followOne}
+              </span>`;
+          })
+          .join("")
+      : (() => {
+          const last = this.journal[0]?.agent ?? [...this.known.values()].pop() ?? UNKNOWN_AGENT;
+          return `
+            <span class="dm-ui-agent-row">
+              ${this.agentAvatar(last, false)}
+              <span class="dm-ui-agent-now"><b>${several ? "Agents finished" : `${escapeHtml(last.name)} finished`}</b></span>
+            </span>`;
+        })();
+    const more =
+      agents.length > MAX_AGENT_ROWS
+        ? `<span class="dm-ui-agent-note">+${agents.length - MAX_AGENT_ROWS} more agent${agents.length - MAX_AGENT_ROWS === 1 ? "" : "s"}</span>`
+        : "";
+    // One agent tints the bar in its color; several share the neutral agent violet.
+    const tint = agents.length === 1 ? agents[0].color : agents.length === 0 && !several ? this.journal[0]?.agent.color : undefined;
+    if (tint) this.barEl.style.setProperty("--dm-agent-color", tint);
+    else this.barEl.style.removeProperty("--dm-agent-color");
     const unseenCount = this.unseen.size;
     const tour =
       this.touring && this.queue.length
@@ -431,10 +541,10 @@ export class AgentActivity {
     // Presence updates redraw the bar often; keep the reading position in the list.
     const scrollTop = this.barEl.querySelector(".dm-ui-agent-panel-list")?.scrollTop ?? 0;
     this.barEl.hidden = false;
-    this.barEl.classList.toggle("is-idle", !agent);
+    this.barEl.classList.toggle("is-idle", agents.length === 0);
+    this.barEl.classList.toggle("is-multi", Math.min(agents.length, MAX_AGENT_ROWS) > 1);
     this.barEl.innerHTML = `
-      <span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--agent${agent ? " is-working" : ""}" aria-hidden="true">AI</span>
-      <span class="dm-ui-agent-now">${working}</span>
+      <span class="dm-ui-agent-rows">${rows}${more}</span>
       ${tour}
       <span class="dm-ui-agent-actions">
         ${
@@ -454,6 +564,7 @@ export class AgentActivity {
   }
 
   private renderPanel(): string {
+    const several = this.severalAgents;
     const items = this.journal
       .map((entry) => {
         const lines: string[] = [];
@@ -503,17 +614,22 @@ export class AgentActivity {
           }
         }
         const time = new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const who = several
+          ? `<span class="dm-ui-agent-chip" style="--dm-agent-color:${escapeHtml(entry.agent.color)}">${escapeHtml(
+              entry.agent.name,
+            )}</span>`
+          : "";
         return `
           <section class="dm-ui-change">
-            <header>${this.slideLabel(entry.slideId)}<time>${escapeHtml(time)}</time></header>
+            <header>${this.slideLabel(entry.slideId)}${who}<time>${escapeHtml(time)}</time></header>
             <ul>${lines.join("")}</ul>
           </section>`;
       })
       .join("");
     return `
-      <div class="dm-ui-agent-panel" role="dialog" aria-label="Changes by the AI agent">
+      <div class="dm-ui-agent-panel" role="dialog" aria-label="Changes by AI agents">
         <div class="dm-ui-agent-panel-head">
-          <b>Changes by the agent</b>
+          <b>${several ? "Changes by AI agents" : "Changes by the agent"}</b>
           <span>Newest first · click a slide to see it</span>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-agent="clear">Clear</button>
         </div>
@@ -523,6 +639,17 @@ export class AgentActivity {
 
   private readonly handleBarClick = (e: MouseEvent): void => {
     const target = e.target as HTMLElement;
+    const followId = target.closest<HTMLElement>("[data-agent-follow]")?.dataset.agentFollow;
+    if (followId !== undefined) {
+      this.followOnly = this.followOnly === followId ? null : followId;
+      if (!this.follow) {
+        this.follow = true;
+        writeFollowAgent(true);
+      }
+      this.followNow();
+      this.render();
+      return;
+    }
     const action = target.closest<HTMLElement>("[data-agent]")?.dataset.agent;
     if (action === "changes") {
       this.panelOpen = !this.panelOpen;
@@ -549,6 +676,7 @@ export class AgentActivity {
         this.showHighlight(
           slideId,
           entry.created ? { ...emptyDiff(), rewritten: true } : diffSlideHtml(entry.beforeHtml, slide.html),
+          entry.agent,
         );
       }
       this.render();
@@ -557,7 +685,14 @@ export class AgentActivity {
     // slideShown() shows unseen changes; seen ones are shown again from the journal.
     if (entry && !this.unseen.has(slideId)) {
       const slide = this.host.slides().find((s) => s.id === slideId);
-      if (slide) this.unseen.set(slideId, { baseHtml: entry.beforeHtml, baseTitle: slide.title, created: entry.created });
+      if (slide) {
+        this.unseen.set(slideId, {
+          baseHtml: entry.beforeHtml,
+          baseTitle: slide.title,
+          created: entry.created,
+          agent: entry.agent,
+        });
+      }
     }
     void this.host.goToSlide(slideId);
   };

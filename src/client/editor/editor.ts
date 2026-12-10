@@ -27,7 +27,7 @@ import {
   updateSlide,
   uploadAsset,
 } from "../api.js";
-import { isAgentPresence, presenceInitials } from "../collab.js";
+import { type AgentRef, isAgentPresence, presenceAvatarStyle, presenceInitials } from "../collab.js";
 import {
   createSlideFrame,
   holeClipPath,
@@ -229,6 +229,8 @@ export interface EditorStudioOptions {
   collabConnected?: boolean;
   onActiveSlideChange?: (slideId: string | null) => void;
   onOpenInvite?: () => void;
+  /** "Connect your AI agent" dialog. */
+  onConnectAgent?: () => void;
   onPinModeToggle: () => void;
   onExitEdit: () => void;
   onExitToDashboard: () => void;
@@ -387,7 +389,7 @@ export class EditorStudio {
   applyRemoteSlideUpdate(
     remoteSlide: SlideWithHtml,
     remoteManifest?: DeckManifest,
-    change: { source?: "agent"; previous?: { html: string; title: string } } = {},
+    change: { source?: "agent"; agent?: AgentRef; previous?: { html: string; title: string } } = {},
   ): void {
     if (this.destroyed) return;
     const idx = this.deck.slides.findIndex((s) => s.id === remoteSlide.id);
@@ -417,14 +419,14 @@ export class EditorStudio {
       // The agent bar says what the agent did; a toast per edit would pile up.
       if (!byAgent) this.opts.onNotify(`Slide "${remoteSlide.title}" synced from collaborator`, "info");
     }
-    this.agentActivity.slideChanged({ before, after: remoteSlide, byAgent, shown: isActive });
+    this.agentActivity.slideChanged({ before, after: remoteSlide, byAgent, agent: change.agent, shown: isActive });
   }
 
   /** After a remote slide was added and the deck reloaded: point at it, and follow the agent there. */
-  noteRemoteSlideCreated(slideId: string, source?: "agent"): void {
+  noteRemoteSlideCreated(slideId: string, source?: "agent", agent?: AgentRef): void {
     if (this.destroyed) return;
     const slide = this.deck.slides.find((s) => s.id === slideId);
-    if (slide) this.agentActivity.slideCreated(slide, source === "agent");
+    if (slide) this.agentActivity.slideCreated(slide, source === "agent", agent);
   }
 
   applyRemoteDeckState(nextDeck: FullDeckPayload): void {
@@ -482,9 +484,7 @@ export class EditorStudio {
       visible
         .map(
           (u) =>
-            `<span class="${avatarClass(u, "xs")}" style="background:${escapeHtml(
-              u.color,
-            )}" title="${escapeHtml(isAgentPresence(u) ? `${u.name}: ${u.activity || "working"}` : `${u.name} (${u.mode})`)}">${escapeHtml(
+            `<span class="${avatarClass(u, "xs")}" style="${presenceAvatarStyle(u)}" title="${escapeHtml(isAgentPresence(u) ? `${u.name}: ${u.activity || "working"}` : `${u.name} (${u.mode})`)}">${escapeHtml(
               presenceInitials(u),
             )}</span>`,
         )
@@ -516,9 +516,7 @@ export class EditorStudio {
               const tip = isAgentPresence(u)
                 ? `${u.name}${sIdx > 0 ? ` · Slide ${sIdx}` : ""} · ${u.activity || "working"}`
                 : `${u.name} (${u.role})${sIdx > 0 ? ` · Slide ${sIdx}` : ""} · ${u.mode}`;
-              return `<span class="${avatarClass(u, "sm")}" style="background:${escapeHtml(
-                u.color,
-              )}" title="${escapeHtml(tip)}">${escapeHtml(presenceInitials(u))}</span>`;
+              return `<span class="${avatarClass(u, "sm")}" style="${presenceAvatarStyle(u)}" title="${escapeHtml(tip)}">${escapeHtml(presenceInitials(u))}</span>`;
             })
             .join("") +
           (extra > 0
@@ -711,6 +709,11 @@ export class EditorStudio {
         <div class="dm-ui-studio-top-group">
           <div class="dm-ui-avatar-stack" data-top="avatars"></div>
           ${
+            this.opts.onConnectAgent
+              ? `<button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-top="connect-agent" data-tip="Connect your AI agent" data-tip-pos="bottom" aria-label="Connect your AI agent">${icon("sparkle")}</button>`
+              : ""
+          }
+          ${
             this.opts.isAdmin && this.opts.onOpenInvite
               ? `<button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="invite" data-tip="Invite by email or link" data-tip-pos="bottom">${icon("plus")}Invite</button>`
               : ""
@@ -823,6 +826,9 @@ export class EditorStudio {
     });
     this.rootEl.querySelector("[data-top='invite']")?.addEventListener("click", () => {
       this.opts.onOpenInvite?.();
+    });
+    this.rootEl.querySelector("[data-top='connect-agent']")?.addEventListener("click", () => {
+      this.opts.onConnectAgent?.();
     });
     this.rootEl.querySelector("[data-top='present']")?.addEventListener("click", async () => {
       await this.flushSlideHtmlSave();

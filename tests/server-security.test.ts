@@ -190,14 +190,42 @@ describe("Security triage fixes", () => {
     };
   }
 
-  async function mcpCall(app: ReturnType<typeof createApp>, name: string, args: Record<string, unknown>) {
-    const res = await app.request("/mcp", {
-      method: "POST",
-      headers: { ...JSON_HEADERS, ...BEARER, Accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-    });
+  async function mcpCall(
+    app: ReturnType<typeof createApp>,
+    name: string,
+    args: Record<string, unknown>,
+    auth: Record<string, string> = BEARER,
+  ) {
+    const res = await mcpRequest(app, "tools/call", { name, arguments: args }, auth);
     expect(res.status).toBe(200);
     return (await res.json()).result as { isError?: boolean; content: Array<{ text: string }> };
+  }
+
+  function mcpRequest(
+    app: ReturnType<typeof createApp>,
+    method: string,
+    params: Record<string, unknown>,
+    auth: Record<string, string> = BEARER,
+  ) {
+    return app.request("/mcp", {
+      method: "POST",
+      headers: { ...JSON_HEADERS, ...auth, Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+  }
+
+  async function mcpTools(app: ReturnType<typeof createApp>, auth: Record<string, string>): Promise<string[]> {
+    const res = await mcpRequest(app, "tools/list", {}, auth);
+    expect(res.status).toBe(200);
+    return ((await res.json()).result.tools as Array<{ name: string }>).map((t) => t.name);
+  }
+
+  /** The invited person's own agent token, created in the browser. */
+  async function agentToken(app: ReturnType<typeof createApp>, slug: string, person: { headers: Record<string, string> }) {
+    const res = await app.request(`/api/decks/${slug}/agent-token`, { method: "POST", headers: person.headers });
+    expect(res.status).toBe(201);
+    const { token } = (await res.json()) as { token: string };
+    return { token, auth: { Authorization: `Bearer ${token}` } };
   }
 
   it("F5: the insecure dev flag never opens /mcp once an admin password is set", async () => {
@@ -432,13 +460,15 @@ describe("Security triage fixes", () => {
 
     await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "02-more" });
     const reading = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
-    expect(reading).toMatchObject({ sessionId: "mcp-agent", slideId: "02-more", mode: "editing", activity: "Reading slide" });
+    expect(reading).toMatchObject({ slideId: "02-more", mode: "editing", activity: "Reading slide", name: "AI Agent" });
+    expect(reading.sessionId).toMatch(/^mcp-agent:[0-9a-f]{12}$/);
 
     await mcpCall(app, "upsert_slide", { slug: "private-deck", slideId: "02-more", html: "<h2>More, new</h2>" });
     const edited = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
     expect(edited).toMatchObject({ slideId: "02-more", activity: "Edited slide" });
     const update = await stream.next("slide_updated");
     expect(update.source).toBe("agent");
+    expect(update.agent).toMatchObject({ sessionId: reading.sessionId, name: "AI Agent" });
     expect(update.slide.id).toBe("02-more");
 
     // Deck-wide work keeps no slide.
@@ -450,10 +480,182 @@ describe("Security triage fixes", () => {
     const posing = await app.request("/api/decks/private-deck/collab/presence", {
       method: "POST",
       headers: editor.headers,
-      body: JSON.stringify({ sessionId: "mcp-agent", slideId: null }),
+      body: JSON.stringify({ sessionId: reading.sessionId, slideId: null }),
     });
     expect(posing.status).toBe(403);
-    expect(collab.listPresence("private-deck").find((u) => u.sessionId === "mcp-agent")?.kind).toBe("agent");
+    expect(collab.listPresence("private-deck").find((u) => u.sessionId === reading.sessionId)?.kind).toBe("agent");
+
+    await stream.cancel();
+    collab.dispose();
+  });
+
+  it("tells several agents apart by the name they give, else by their program", async () => {
+    const collab = new CollabHub();
+    const { app } = makeApp({ collab });
+    const admin = await adminHeaders(app);
+    const stream = sse(await app.request("/api/decks/private-deck/collab/stream?sessionId=a1", { headers: admin }));
+    await stream.next("presence");
+
+    const call = (url: string, headers: Record<string, string>) =>
+      app.request(url, {
+        method: "POST",
+        headers: { ...JSON_HEADERS, ...BEARER, Accept: "application/json, text/event-stream", ...headers },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_slide", arguments: { slug: "private-deck", slideId: "01-intro" } },
+        }),
+      });
+    const agents = async () =>
+      (await stream.next("presence")).users.filter((u: { kind?: string }) => u.kind === "agent") as Array<{
+        name: string;
+        sessionId: string;
+        color: string;
+      }>;
+
+    expect((await call("/mcp", { "X-Decktron-Agent": "Tim's Claude" })).status).toBe(200);
+    await agents();
+    expect((await call("/mcp", { "User-Agent": "codex-cli/1.2" })).status).toBe(200);
+    await agents();
+    // Any name fits in the URL; headers carry only Latin-1.
+    expect((await call(`/mcp?agent=${encodeURIComponent("Jörg’s Claude")}`, {})).status).toBe(200);
+    const three = await agents();
+    expect(three.map((u) => u.name).sort()).toEqual(["Codex", "Jörg’s Claude", "Tim's Claude"]);
+    expect(new Set(three.map((u) => u.sessionId)).size).toBe(3);
+    // UTF-8 bytes in the header are read as text.
+    expect((await call("/mcp", { "X-Decktron-Agent": Buffer.from("Zoë", "utf8").toString("latin1") })).status).toBe(200);
+    expect((await agents()).some((u) => u.name === "Zoë")).toBe(true);
+    // Names are cleaned: no control characters or bidi overrides reach other people.
+    expect((await call(`/mcp?agent=${encodeURIComponent("Ev\u202eil\u0007")}`, {})).status).toBe(200);
+    expect((await agents()).some((u) => u.name === "Evil")).toBe(true);
+
+    await stream.cancel();
+    collab.dispose();
+  });
+
+  it("an invited person's own agent token opens only their deck, with their role", async () => {
+    const collab = new CollabHub();
+    const { app } = makeApp({ collab });
+    const admin = await adminHeaders(app);
+    const elena = await invite(app, admin, "private-deck", "editor", "Elena");
+    const rita = await invite(app, admin, "private-deck", "reviewer", "Rita");
+    const elenaAgent = await agentToken(app, "private-deck", elena);
+    const ritaAgent = await agentToken(app, "private-deck", rita);
+    expect(elenaAgent.token.startsWith("dm_agt.private-deck.")).toBe(true);
+
+    // The token is shown once and only its hash is kept.
+    const status = await app.request("/api/decks/private-deck/agent-token", { headers: elena.headers });
+    expect(await status.json()).toMatchObject({ connected: true });
+    const listed = await (await app.request("/api/decks/private-deck/collaborators", { headers: admin })).json();
+    expect(JSON.stringify(listed)).not.toContain(elenaAgent.token);
+    expect(JSON.stringify(listed)).not.toContain("agentTokenHash");
+
+    // Only the tools that person may use in the browser are offered.
+    const editorTools = await mcpTools(app, elenaAgent.auth);
+    expect(editorTools).toEqual(expect.arrayContaining(["get_deck", "upsert_slide", "create_slide", "add_comment", "upload_asset"]));
+    for (const adminOnly of ["create_deck", "delete_deck", "copy_deck", "generate_image", "improve_wording", "delete_asset"]) {
+      expect(editorTools).not.toContain(adminOnly);
+    }
+    const reviewerTools = await mcpTools(app, ritaAgent.auth);
+    expect(reviewerTools).toEqual(expect.arrayContaining(["get_deck", "get_slide", "add_comment", "resolve_comment"]));
+    expect(reviewerTools).not.toContain("upsert_slide");
+    expect(reviewerTools).not.toContain("update_deck_meta");
+    const sneaky = await mcpCall(app, "upsert_slide", { slug: "private-deck", slideId: "02-more", html: "<h2>x</h2>" }, ritaAgent.auth);
+    expect(sneaky.isError).toBe(true);
+
+    // One deck only.
+    const decks = JSON.parse((await mcpCall(app, "list_decks", {}, elenaAgent.auth)).content[0].text).decks;
+    expect(decks.map((d: { slug: string }) => d.slug)).toEqual(["private-deck"]);
+    const other = await mcpCall(app, "get_deck", { slug: "public-deck" }, elenaAgent.auth);
+    expect(other.isError).toBe(true);
+    expect(other.content[0].text).toContain("only opens the deck");
+    const otherWrite = await mcpCall(app, "upsert_slide", { slug: "public-deck", slideId: "01-intro", html: "<h2>x</h2>" }, elenaAgent.auth);
+    expect(otherWrite.isError).toBe(true);
+
+    // Admin-only deck fields stay hidden and fixed.
+    const deck = JSON.parse((await mcpCall(app, "get_deck", { slug: "private-deck" }, elenaAgent.auth)).content[0].text);
+    expect(deck.manifest.shareToken).toBeUndefined();
+    expect(deck.manifest.tags).toEqual([]);
+    const share = await mcpCall(app, "update_deck_meta", { slug: "private-deck", visibility: "public" }, elenaAgent.auth);
+    expect(share.isError).toBe(true);
+    const retitled = await mcpCall(app, "update_deck_meta", { slug: "private-deck", title: "Elena’s title" }, elenaAgent.auth);
+    expect(retitled.isError).toBeFalsy();
+    const edited = await mcpCall(app, "upsert_slide", { slug: "private-deck", slideId: "02-more", html: "<h2>By Elena’s agent</h2>" }, elenaAgent.auth);
+    expect(edited.isError).toBeFalsy();
+
+    // Comments: written as the person, with the same rules as in the browser.
+    const own = JSON.parse(
+      (await mcpCall(app, "add_comment", { slug: "private-deck", slideId: "01-intro", body: "Typo here", author: "Admin" }, ritaAgent.auth))
+        .content[0].text,
+    );
+    expect(own).toMatchObject({ author: "Rita", authorId: rita.id });
+    const admins = JSON.parse(
+      (await mcpCall(app, "add_comment", { slug: "private-deck", slideId: "01-intro", body: "Admin note" })).content[0].text,
+    );
+    const reword = await mcpCall(app, "update_comment", { slug: "private-deck", commentId: admins.id, body: "Changed" }, ritaAgent.auth);
+    expect(reword.isError).toBe(true);
+    const resolved = await mcpCall(app, "update_comment", { slug: "private-deck", commentId: admins.id, status: "resolved" }, ritaAgent.auth);
+    expect(resolved.isError).toBeFalsy();
+    const deleteOthers = await mcpCall(app, "delete_comment", { slug: "private-deck", commentId: admins.id }, ritaAgent.auth);
+    expect(deleteOthers.isError).toBe(true);
+    const deleteOwn = await mcpCall(app, "delete_comment", { slug: "private-deck", commentId: own.id }, ritaAgent.auth);
+    expect(deleteOwn.isError).toBeFalsy();
+
+    // The token works on /mcp only, never on the REST API.
+    for (const [method, url] of [
+      ["GET", "/api/decks/private-deck/collaborators"],
+      ["GET", "/api/decks/private-deck/check"],
+      ["POST", "/api/decks"],
+    ] as const) {
+      const res = await app.request(url, { method, headers: { ...JSON_HEADERS, ...elenaAgent.auth }, body: method === "POST" ? "{}" : undefined });
+      expect(res.status).toBe(401);
+    }
+    collab.dispose();
+  });
+
+  it("an invited person's agent shows as theirs and stops with their invitation", async () => {
+    const collab = new CollabHub();
+    const { app } = makeApp({ collab });
+    const admin = await adminHeaders(app);
+    const elena = await invite(app, admin, "private-deck", "editor", "Elena");
+    const rita = await invite(app, admin, "private-deck", "reviewer", "Rita");
+    const elenaAgent = await agentToken(app, "private-deck", elena);
+    const stream = sse(await app.request("/api/decks/private-deck/collab/stream?sessionId=a1", { headers: admin }));
+    await stream.next("presence");
+
+    // Named after the person, whatever the agent claims to be.
+    await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "01-intro" }, { ...elenaAgent.auth, "X-Decktron-Agent": "Admin" });
+    const agent = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
+    expect(agent).toMatchObject({ name: "Elena's agent", role: "editor", actorId: elena.id });
+    expect(agent.sessionId).toMatch(/^mcp-agent:/);
+
+    // A new token replaces the old one.
+    const ritaFirst = await agentToken(app, "private-deck", rita);
+    const ritaSecond = await agentToken(app, "private-deck", rita);
+    expect((await mcpRequest(app, "tools/list", {}, ritaFirst.auth)).status).toBe(401);
+    expect((await mcpRequest(app, "tools/list", {}, ritaSecond.auth)).status).toBe(200);
+    // The person or the admin can disconnect it.
+    expect((await app.request("/api/decks/private-deck/agent-token", { method: "DELETE", headers: rita.headers })).status).toBe(200);
+    expect((await mcpRequest(app, "tools/list", {}, ritaSecond.auth)).status).toBe(401);
+    const ritaThird = await agentToken(app, "private-deck", rita);
+    const byAdmin = await app.request(`/api/decks/private-deck/collaborators/${rita.id}/agent-token`, { method: "DELETE", headers: admin });
+    expect(byAdmin.status).toBe(200);
+    expect((await mcpRequest(app, "tools/list", {}, ritaThird.auth)).status).toBe(401);
+    // Only invited people have agent tokens; the admin's agent uses the API token.
+    expect((await app.request("/api/decks/private-deck/agent-token", { method: "POST", headers: admin })).status).toBe(403);
+
+    // Tampered or made-up tokens get nowhere.
+    const tampered = elenaAgent.token.slice(0, -2) + (elenaAgent.token.endsWith("AA") ? "BB" : "AA");
+    expect((await mcpRequest(app, "tools/list", {}, { Authorization: `Bearer ${tampered}` })).status).toBe(401);
+    const forged = elenaAgent.token.replace("private-deck", "public-deck");
+    expect((await mcpRequest(app, "tools/list", {}, { Authorization: `Bearer ${forged}` })).status).toBe(401);
+
+    // Removing the person ends their agent too, including its presence.
+    const revoked = await app.request(`/api/decks/private-deck/collaborators/${elena.id}`, { method: "DELETE", headers: admin });
+    expect(revoked.status).toBe(200);
+    expect(collab.listPresence("private-deck").some((u) => u.kind === "agent")).toBe(false);
+    expect((await mcpRequest(app, "tools/list", {}, elenaAgent.auth)).status).toBe(401);
 
     await stream.cancel();
     collab.dispose();
