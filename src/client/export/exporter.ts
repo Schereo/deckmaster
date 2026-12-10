@@ -13,20 +13,23 @@ import {
  * The slides are rendered in sandboxed frames like everywhere else, and the
  * exporter reads their DOM from here. Slide HTML never enters this document.
  */
+/** A step of an export; `progress` is how far it is, 0–1. */
+export type ExportProgress = (msg: string, progress?: number) => void;
+
 export async function exportDeckToPptx(
   deck: FullDeckPayload,
   token?: string,
-  onProgress?: (msg: string) => void,
+  onProgress?: ExportProgress,
 ): Promise<void> {
   const visibleSlides = deck.slides.filter((slide) => !slide.hidden);
   if (visibleSlides.length === 0) {
     throw new Error("No visible slides available to export.");
   }
 
-  onProgress?.("Loading PPTX exporter...");
+  onProgress?.("Loading PPTX exporter…", 0.05);
   const { exportToPptx } = await import("dom-to-pptx");
 
-  onProgress?.(`Preparing ${visibleSlides.length} slides at 1920×1080...`);
+  onProgress?.(`Preparing ${visibleSlides.length} slides at 1920×1080…`, 0.15);
   const host = document.createElement("div");
   host.id = "dm-pptx-export-host";
   host.setAttribute("aria-hidden", "true");
@@ -63,7 +66,7 @@ export async function exportDeckToPptx(
   frames.forEach((frame) => frame.ensureWritten());
 
   try {
-    onProgress?.("Loading slide fonts and images...");
+    onProgress?.("Loading slide fonts and images…", 0.25);
     await waitForFrameAssets(frames, 6000);
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -76,7 +79,7 @@ export async function exportDeckToPptx(
       throw new Error("The slides could not be prepared for export.");
     }
 
-    onProgress?.("Generating PowerPoint (.pptx)...");
+    onProgress?.("Generating PowerPoint (.pptx)…", 0.5);
     await exportToPptx(slideNodes, {
       fileName: `${deck.manifest.slug}.pptx`,
       layout: "LAYOUT_WIDE",
@@ -84,8 +87,6 @@ export async function exportDeckToPptx(
       autoEmbedFonts: true,
       includePseudoElements: true,
     });
-
-    onProgress?.(`Exported ${deck.manifest.slug}.pptx`);
   } finally {
     host.remove();
   }
@@ -107,7 +108,7 @@ const LINK_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 export async function exportDeckToPdfFile(
   deck: FullDeckPayload,
   token: string | undefined,
-  options: { fileName: string; onProgress?: (msg: string) => void },
+  options: { fileName: string; onProgress?: ExportProgress },
 ): Promise<void> {
   const { fileName, onProgress } = options;
   const visibleSlides = deck.slides.filter((slide) => !slide.hidden);
@@ -115,7 +116,7 @@ export async function exportDeckToPdfFile(
     throw new Error("No visible slides available to export.");
   }
 
-  onProgress?.("Loading PDF exporter...");
+  onProgress?.("Loading PDF exporter…", 0);
   const [{ domToCanvas }, { PDFDocument, PDFString }] = await Promise.all([
     import("modern-screenshot"),
     import("pdf-lib"),
@@ -151,7 +152,7 @@ export async function exportDeckToPdfFile(
   frames.forEach((frame) => frame.ensureWritten());
 
   try {
-    onProgress?.("Loading slide fonts and images...");
+    onProgress?.("Loading slide fonts and images…", 0.03);
     await waitForFrameAssets(frames, 6000);
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
@@ -164,7 +165,7 @@ export async function exportDeckToPdfFile(
     for (const [index, frame] of frames.entries()) {
       const root = frame.root;
       if (!root) throw new Error("The slides could not be prepared for export.");
-      onProgress?.(`Rendering slide ${index + 1} of ${frames.length}...`);
+      onProgress?.(`Rendering slide ${index + 1} of ${frames.length}…`, 0.05 + (0.9 * index) / frames.length);
 
       const view = root.ownerDocument.defaultView;
       const background = view?.getComputedStyle(root).backgroundColor;
@@ -217,7 +218,7 @@ export async function exportDeckToPdfFile(
       }
     }
 
-    onProgress?.("Saving PDF...");
+    onProgress?.("Saving PDF…", 0.97);
     const bytes = await pdf.save();
     const href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
     const anchor = document.createElement("a");

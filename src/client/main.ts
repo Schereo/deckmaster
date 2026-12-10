@@ -2,6 +2,7 @@ import { AuthStatus, getAuthStatus, login } from "./api.js";
 import { openInviteAcceptModal } from "./collab.js";
 import { initUiTheme } from "./ui-theme.js";
 import { icon, type IconName } from "./ui/icons.js";
+import type { NotifyKind, NotifyOptions } from "./ui/notify.js";
 import { enhanceModal } from "./ui/modal.js";
 import { DashboardView } from "./views/dashboard.js";
 import { PlayerView } from "./views/player.js";
@@ -16,27 +17,58 @@ toastStack.setAttribute("role", "status");
 toastStack.setAttribute("aria-live", "polite");
 document.body.appendChild(toastStack);
 
-const TOAST_ICONS: Record<"info" | "success" | "error", IconName> = {
+const TOAST_ICONS: Record<NotifyKind, IconName> = {
   info: "info",
   success: "check",
   error: "alert",
 };
 
-function showToast(msg: string, kind: "info" | "success" | "error" = "info"): void {
-  const toast = document.createElement("div");
+/** A step of a longer task that has not finished yet stays up at most this long. */
+const TOAST_PENDING_MAX_MS = 120_000;
+const toastTimers = new WeakMap<HTMLElement, number>();
+
+/**
+ * Shows a short message. Messages with the same `id` share one toast that
+ * is updated in place, e.g. "Rendering slide 3 of 19…" counting up with a
+ * progress bar (`progress` 0–1). An info message with an id stays until the
+ * next message for that id; success and error close it as usual.
+ */
+function showToast(msg: string, kind: NotifyKind = "info", options: NotifyOptions = {}): void {
+  const { id, progress } = options;
+  const existing = id
+    ? [...toastStack.querySelectorAll<HTMLElement>(".dm-ui-toast[data-toast-id]")].find(
+        (el) => el.dataset.toastId === id && !el.classList.contains("is-leaving"),
+      )
+    : undefined;
+  // Kept across updates, so the bar grows smoothly instead of being redrawn.
+  const bar = existing?.querySelector<HTMLElement>(".dm-ui-toast-progress") ?? null;
+  const toast = existing ?? document.createElement("div");
   toast.className = `dm-ui-toast dm-ui-toast--${kind}`;
+  if (id) toast.dataset.toastId = id;
   toast.innerHTML = icon(TOAST_ICONS[kind]);
   const text = document.createElement("span");
   text.textContent = msg;
   toast.appendChild(text);
-  toastStack.appendChild(toast);
+  if (progress !== undefined && kind === "info") {
+    const fill = bar ?? document.createElement("i");
+    fill.className = "dm-ui-toast-progress";
+    fill.style.width = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
+    toast.appendChild(fill);
+  }
+  if (!existing) toastStack.appendChild(toast);
 
-  window.setTimeout(
-    () => {
-      toast.classList.add("is-leaving");
-      window.setTimeout(() => toast.remove(), 220);
-    },
-    kind === "error" ? 5200 : 3200,
+  const previous = toastTimers.get(toast);
+  if (previous !== undefined) window.clearTimeout(previous);
+  const pending = Boolean(id) && kind === "info";
+  toastTimers.set(
+    toast,
+    window.setTimeout(
+      () => {
+        toast.classList.add("is-leaving");
+        window.setTimeout(() => toast.remove(), 220);
+      },
+      pending ? TOAST_PENDING_MAX_MS : kind === "error" ? 5200 : 3200,
+    ),
   );
 }
 
