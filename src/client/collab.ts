@@ -31,27 +31,37 @@ export interface CollabCallbacks {
     slide: SlideWithHtml;
     manifest?: DeckManifest;
     sourceSessionId?: string;
+    /** "agent" when an AI agent made the change over MCP. */
+    source?: "agent";
   }) => void;
   onSlideCreated?: (payload: {
     slide: SlideWithHtml;
     manifest?: DeckManifest;
     sourceSessionId?: string;
+    /** "agent" when an AI agent made the change over MCP. */
+    source?: "agent";
   }) => void;
   onSlideDeleted?: (payload: {
     slideId: string;
     manifest?: DeckManifest;
     sourceSessionId?: string;
+    /** "agent" when an AI agent made the change over MCP. */
+    source?: "agent";
   }) => void;
   onSlidesReordered?: (payload: {
     slides: DeckManifest["slides"];
     manifest?: DeckManifest;
     sourceSessionId?: string;
+    /** "agent" when an AI agent made the change over MCP. */
+    source?: "agent";
   }) => void;
   onDeckUpdated?: (payload: {
     manifest: DeckManifest;
     deckCss?: string;
     themeCss?: string;
     sourceSessionId?: string;
+    /** "agent" when an AI agent made the change over MCP. */
+    source?: "agent";
   }) => void;
   onCommentAdded?: (payload: { comment: InlineComment; sourceSessionId?: string }) => void;
   onCommentUpdated?: (payload: { comment: InlineComment; sourceSessionId?: string }) => void;
@@ -137,6 +147,7 @@ export class DeckCollabClient {
         slide: SlideWithHtml;
         manifest?: DeckManifest;
         sourceSessionId?: string;
+        source?: "agent";
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideUpdated?.(data);
@@ -148,6 +159,7 @@ export class DeckCollabClient {
         slide: SlideWithHtml;
         manifest?: DeckManifest;
         sourceSessionId?: string;
+        source?: "agent";
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideCreated?.(data);
@@ -159,6 +171,7 @@ export class DeckCollabClient {
         slideId: string;
         manifest?: DeckManifest;
         sourceSessionId?: string;
+        source?: "agent";
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideDeleted?.(data);
@@ -170,6 +183,7 @@ export class DeckCollabClient {
         slides: DeckManifest["slides"];
         manifest?: DeckManifest;
         sourceSessionId?: string;
+        source?: "agent";
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlidesReordered?.(data);
@@ -284,6 +298,15 @@ export class DeckCollabClient {
 /** How a collaborator shows up in lists: name, else address, else what it is. */
 function collaboratorLabel(c: { name?: string; email?: string }): string {
   return c.name || c.email || "Invite link";
+}
+
+export function isAgentPresence(user: Pick<PresenceUser, "kind">): boolean {
+  return user.kind === "agent";
+}
+
+/** Avatar letters: "AI" for an agent, initials for people. */
+export function presenceInitials(user: Pick<PresenceUser, "kind" | "name" | "email" | "role">): string {
+  return isAgentPresence(user) ? "AI" : getInitials(user.name || user.email || user.role);
 }
 
 export function getInitials(nameOrEmail: string): string {
