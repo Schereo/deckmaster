@@ -2951,6 +2951,23 @@ body:not(.dm-deck):not(.dm-stacked) {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
+/* A longer task (export): one toast counts up, with a thin bar along its bottom. */
+.dm-ui-toast[data-toast-id] {
+  position: relative;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-ui-toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: currentColor;
+  opacity: 0.75;
+  transition: width 0.3s ease;
+}
+
 .dm-ui-toast.is-leaving {
   opacity: 0;
   transform: translateY(-6px) scale(0.98);

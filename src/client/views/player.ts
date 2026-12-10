@@ -26,6 +26,7 @@ import {
   updateDeck,
 } from "../api.js";
 import { openAgentConnectModal } from "../agent-connect.js";
+import type { Notify } from "../ui/notify.js";
 import {
   DeckCollabClient,
   isAgentPresence,
@@ -75,7 +76,7 @@ export interface PlayerViewOptions {
   getAuthStatus: () => Promise<AuthStatus>;
   onRequireAuth: () => Promise<boolean>;
   onNavigate: (path: string) => void;
-  onNotify: (msg: string, kind?: "info" | "success" | "error") => void;
+  onNotify: Notify;
 }
 
 export class PlayerView {
@@ -1720,14 +1721,16 @@ export class PlayerView {
     if (!this.deck) return;
     const slug = this.deck.manifest.slug;
     const fileName = this.opts.shareVariant ? `${slug}-share.pdf` : `${slug}.pdf`;
+    // One toast that counts up, not one per step.
+    const id = `export-pdf-${slug}`;
     try {
       await exportDeckToPdfFile(this.deck, this.effectiveToken(), {
         fileName,
-        onProgress: (msg) => this.opts.onNotify(msg, "info"),
+        onProgress: (msg, progress) => this.opts.onNotify(msg, "info", { id, progress }),
       });
-      this.opts.onNotify(`Exported ${fileName}`, "success");
+      this.opts.onNotify(`Exported ${fileName}`, "success", { id });
     } catch (err) {
-      this.opts.onNotify(err instanceof Error ? err.message : "PDF export failed", "error");
+      this.opts.onNotify(err instanceof Error ? err.message : "PDF export failed", "error", { id });
     }
   }
 
@@ -1743,16 +1746,14 @@ export class PlayerView {
 
   private async handleExportPptx(): Promise<void> {
     if (!this.deck) return;
+    const id = `export-pptx-${this.deck.manifest.slug}`;
     try {
-      await exportDeckToPptx(this.deck, this.effectiveToken(), (msg) => {
-        this.opts.onNotify(msg, "info");
+      await exportDeckToPptx(this.deck, this.effectiveToken(), (msg, progress) => {
+        this.opts.onNotify(msg, "info", { id, progress });
       });
-      this.opts.onNotify(`Exported ${this.deck.manifest.slug}.pptx`, "success");
+      this.opts.onNotify(`Exported ${this.deck.manifest.slug}.pptx`, "success", { id });
     } catch (err) {
-      this.opts.onNotify(
-        err instanceof Error ? err.message : "PPTX export failed",
-        "error",
-      );
+      this.opts.onNotify(err instanceof Error ? err.message : "PPTX export failed", "error", { id });
     }
   }
 
