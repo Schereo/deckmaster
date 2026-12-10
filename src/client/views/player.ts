@@ -1116,14 +1116,15 @@ export class PlayerView {
       onSlideUpdated: ({ slide, manifest, source }) => {
         if (!this.deck) return;
         const idx = this.deck.slides.findIndex((s) => s.id === slide.id);
-        // The editor shares this deck object; it needs the old markup to show what changed.
-        const previousHtml = idx >= 0 ? this.deck.slides[idx].html : undefined;
+        // The editor shares this deck object; it needs the old version to show what changed.
+        const old = idx >= 0 ? this.deck.slides[idx] : undefined;
+        const previous = old ? { html: old.html, title: old.title } : undefined;
         if (idx >= 0) {
           this.deck.slides[idx] = slide;
         }
         if (manifest) this.deck.manifest = manifest;
         if (this.editMode && this.editorStudio) {
-          this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, previousHtml });
+          this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, previous });
         } else if (!this.opts.print) {
           this.renderPlayerMode();
         }

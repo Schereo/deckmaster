@@ -3211,6 +3211,7 @@ body:not(.dm-deck):not(.dm-stacked) {
 /* Above the canvas while an AI agent works on the deck. */
 .dm-ui-agent-bar {
   flex: none;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3265,6 +3266,8 @@ body:not(.dm-deck):not(.dm-stacked) {
   align-items: baseline;
   gap: 6px;
   max-width: 260px;
+  min-width: 0;
+  white-space: nowrap;
   padding: 2px 8px;
   border: 1px solid rgba(139, 92, 246, 0.4);
   border-radius: var(--dm-ui-r-xs);
@@ -3276,6 +3279,8 @@ body:not(.dm-deck):not(.dm-stacked) {
 }
 
 .dm-ui-agent-slide span {
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--dm-ui-text-3);
@@ -3292,9 +3297,246 @@ body:not(.dm-deck):not(.dm-stacked) {
   cursor: default;
 }
 
-.dm-ui-agent-follow {
+.dm-ui-agent-bar {
+  position: relative;
+}
+
+.dm-ui-agent-note {
+  flex: none;
+  color: var(--dm-ui-text-3);
+  white-space: nowrap;
+}
+
+.dm-ui-agent-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
   flex: none;
+}
+
+.dm-ui-agent-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(139, 92, 246, 0.2);
+  color: var(--dm-ui-text-1);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dm-ui-agent-slide.is-gone,
+.dm-ui-agent-slide.is-static {
+  cursor: default;
+}
+
+.dm-ui-agent-slide.is-gone {
+  border-style: dashed;
+  color: var(--dm-ui-text-3);
+}
+
+/* The agent's changes in this session, newest first. */
+.dm-ui-agent-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 10px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - 20px));
+  max-height: min(70vh, 640px);
+  border: 1px solid var(--dm-ui-line-2);
+  border-radius: var(--dm-ui-r-md);
+  background: var(--dm-ui-panel);
+  box-shadow: var(--dm-ui-shadow-lg);
+  color: var(--dm-ui-text-2);
+}
+
+.dm-ui-agent-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--dm-ui-line-1);
+}
+
+.dm-ui-agent-panel-head b {
+  color: var(--dm-ui-text-1);
+  font-weight: 600;
+}
+
+.dm-ui-agent-panel-head span {
+  color: var(--dm-ui-text-3);
+  font-size: 12px;
+}
+
+.dm-ui-agent-panel-head .dm-ui-btn {
+  margin-left: auto;
+}
+
+.dm-ui-agent-panel-list {
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.dm-ui-change {
+  padding: 10px 14px;
+}
+
+.dm-ui-change + .dm-ui-change {
+  border-top: 1px solid var(--dm-ui-line-1);
+}
+
+.dm-ui-change header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.dm-ui-change header .dm-ui-agent-slide {
+  max-width: calc(100% - 80px);
+}
+
+.dm-ui-change time {
+  margin-left: auto;
+  color: var(--dm-ui-text-4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-ui-change ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dm-ui-change li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dm-ui-change li.is-note {
+  display: block;
+  color: var(--dm-ui-text-3);
+  font-style: italic;
+}
+
+.dm-ui-change-what {
+  color: var(--dm-ui-text-4);
+  font-family: var(--dm-ui-font-mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  text-align: right;
+}
+
+.dm-ui-change-text {
+  color: var(--dm-ui-text-1);
+  overflow-wrap: anywhere;
+}
+
+.dm-ui-diff-del {
+  border-radius: 3px;
+  background: var(--dm-ui-danger-soft);
+  color: var(--dm-ui-danger-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.dm-ui-diff-ins {
+  border-radius: 3px;
+  background: var(--dm-ui-ok-soft);
+  color: var(--dm-ui-ok-text);
+  text-decoration: none;
+}
+
+/* Over the canvas: what edited text said before, or that an element is new. */
+.dm-ui-remote-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  animation: dm-ui-remote-labels-fade 12s ease-in forwards;
+}
+
+@keyframes dm-ui-remote-labels-fade {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.dm-ui-remote-label {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #8b5cf6;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  font-family: var(--dm-ui-font);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.dm-ui-remote-label[data-place="above"] {
+  transform: translateY(calc(-100% - 8px));
+}
+
+.dm-ui-remote-label[data-place="inside"] {
+  transform: translateY(4px);
+}
+
+.dm-ui-remote-label.is-added {
+  background: #16a34a;
+}
+
+.dm-ui-remote-label b {
+  flex: none;
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dm-ui-remote-label span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  opacity: 0.92;
+}
+
+.dm-ui-remote-label del {
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 2px;
+  text-decoration-thickness: 1.5px;
+}
+
+/* A slide the agent changed that you have not looked at yet. */
+.dm-ui-thumb-item[data-agent-unseen] .dm-ui-thumb-box::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8b5cf6;
+  box-shadow: 0 0 0 2px var(--dm-ui-panel);
 }
 
 /* A slide that just changed remotely glows briefly in the slide list. */

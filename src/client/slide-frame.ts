@@ -113,7 +113,7 @@ body > .slide {
   --dm-remote-color: #f59e0b;
   outline: 4px solid var(--dm-remote-color) !important;
   outline-offset: 8px;
-  animation: dm-remote-fade 6s ease-in forwards;
+  animation: dm-remote-fade 12s ease-in forwards;
 }
 [data-dm-remote-agent] [data-dm-remote="changed"],
 [data-dm-remote-agent][data-dm-remote="changed"],
@@ -122,7 +122,7 @@ body > .slide {
 body > [data-dm-remote="slide"] { outline-offset: -6px; }
 @keyframes dm-remote-fade {
   0% { outline-color: transparent; }
-  6%, 70% { outline-color: var(--dm-remote-color); }
+  3%, 85% { outline-color: var(--dm-remote-color); }
   100% { outline-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
