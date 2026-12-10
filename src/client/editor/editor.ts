@@ -44,27 +44,7 @@ import {
   CommentsOverlayController,
   renderCommentsInspectorPanel,
 } from "./comments.js";
-import { describeDiff, diffSlideHtml, elementAtPath, type SlideDiff } from "./remote-changes.js";
-
-/** How long changed elements and slides stay highlighted after a remote edit. */
-const REMOTE_HIGHLIGHT_MS = 6000;
-const FOLLOW_AGENT_KEY = "decktron.followAgent";
-
-function readFollowAgent(): boolean {
-  try {
-    return window.localStorage.getItem(FOLLOW_AGENT_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-function writeFollowAgent(on: boolean): void {
-  try {
-    window.localStorage.setItem(FOLLOW_AGENT_KEY, on ? "1" : "0");
-  } catch {
-    // Not remembered in private windows; the toggle still works for this tab.
-  }
-}
+import { AgentActivity } from "./agent-activity.js";
 
 function avatarClass(user: PresenceUser, size: "xs" | "sm"): string {
   return `dm-ui-avatar dm-ui-avatar--${size}${isAgentPresence(user) ? " dm-ui-avatar--agent" : ""}`;
@@ -288,13 +268,8 @@ export class EditorStudio {
   private topAvatarsEl!: HTMLElement;
   private collabBannerEl!: HTMLElement;
   private agentBarEl!: HTMLElement;
-  /** Jump to the slide the AI agent works on, and show its edits there. */
-  private followAgent = readFollowAgent();
-  private lastAgentSlideId: string | null = null;
-  /** The agent's latest change, shown in the agent bar for a while. */
-  private lastAgentChange: { slideId: string; text: string; at: number } | null = null;
-  private remoteHighlightTimer: number | null = null;
-  private agentBarTimer: number | null = null;
+  /** What an AI agent does on the deck: bar, following, highlights, change list. */
+  private agentActivity!: AgentActivity;
   private pinBtnEl!: HTMLButtonElement;
   private assetInputEl!: HTMLInputElement;
   private formatColorInputEl!: HTMLInputElement;
@@ -331,6 +306,7 @@ export class EditorStudio {
     this.resizeObserver = new ResizeObserver(() => {
       this.fitCanvas();
       this.syncCommentsOverlay();
+      this.agentActivity.layout();
     });
     this.resizeObserver.observe(this.canvasWrapEl);
 
@@ -389,19 +365,15 @@ export class EditorStudio {
   applyRemoteSlideUpdate(
     remoteSlide: SlideWithHtml,
     remoteManifest?: DeckManifest,
-    change: { source?: "agent"; previousHtml?: string } = {},
+    change: { source?: "agent"; previous?: { html: string; title: string } } = {},
   ): void {
     if (this.destroyed) return;
     const idx = this.deck.slides.findIndex((s) => s.id === remoteSlide.id);
     if (idx < 0) return;
 
     const byAgent = change.source === "agent";
-    const diff = diffSlideHtml(change.previousHtml ?? this.deck.slides[idx].html, remoteSlide.html);
-    if (byAgent) {
-      this.lastAgentChange = { slideId: remoteSlide.id, text: describeDiff(diff), at: Date.now() };
-      this.renderAgentBar();
-    }
-
+    const current = this.deck.slides[idx];
+    const before = change.previous ?? { html: current.html, title: current.title };
     const isActive = idx === this.activeIndex;
     if (isActive && this.saveStatus === "dirty") {
       if (remoteManifest) this.syncManifestSlides(remoteManifest);
@@ -415,152 +387,22 @@ export class EditorStudio {
     this.deck.slides[idx] = remoteSlide;
     this.syncManifestSlides(remoteManifest);
     this.renderFilmstrip();
-    this.flashThumb(remoteSlide.id);
     if (isActive) {
       this.renderActiveSlide();
       if (this.activeTab === "slide") {
         this.renderInspectorBody();
       }
-      this.highlightRemoteChanges(diff, byAgent);
-      // The agent bar already says what the agent did; a toast per edit would pile up.
+      // The agent bar says what the agent did; a toast per edit would pile up.
       if (!byAgent) this.opts.onNotify(`Slide "${remoteSlide.title}" synced from collaborator`, "info");
-    } else if (byAgent && this.canFollowAgent()) {
-      this.lastAgentSlideId = remoteSlide.id;
-      void this.switchSlide(idx).then(() => {
-        if (this.activeSlide?.id === remoteSlide.id) this.highlightRemoteChanges(diff, true);
-      });
     }
+    this.agentActivity.slideChanged({ before, after: remoteSlide, byAgent, shown: isActive });
   }
 
   /** After a remote slide was added and the deck reloaded: point at it, and follow the agent there. */
   noteRemoteSlideCreated(slideId: string, source?: "agent"): void {
     if (this.destroyed) return;
-    const idx = this.deck.slides.findIndex((s) => s.id === slideId);
-    if (idx < 0) return;
-    this.flashThumb(slideId);
-    if (source !== "agent") return;
-    this.lastAgentChange = { slideId, text: "added this slide", at: Date.now() };
-    this.renderAgentBar();
-    const whole: SlideDiff = { changes: [], added: 0, changed: 0, removed: 0, rewritten: true };
-    if (idx === this.activeIndex) {
-      this.highlightRemoteChanges(whole, true);
-    } else if (this.canFollowAgent()) {
-      this.lastAgentSlideId = slideId;
-      void this.switchSlide(idx).then(() => {
-        if (this.activeSlide?.id === slideId) this.highlightRemoteChanges(whole, true);
-      });
-    }
-  }
-
-  /** Outlines what a remote edit added or changed on the canvas, then fades it out. */
-  private highlightRemoteChanges(diff: SlideDiff, byAgent: boolean): void {
-    const root = this.canvasFrame?.root;
-    if (!root) return;
-    this.clearRemoteHighlights();
-    if (diff.rewritten) {
-      root.setAttribute("data-dm-remote", "slide");
-    } else {
-      for (const change of diff.changes) {
-        const el = elementAtPath(root, change.path);
-        if (el) el.setAttribute("data-dm-remote", change.kind);
-      }
-    }
-    root.toggleAttribute("data-dm-remote-agent", byAgent);
-    this.remoteHighlightTimer = window.setTimeout(() => this.clearRemoteHighlights(), REMOTE_HIGHLIGHT_MS);
-  }
-
-  private clearRemoteHighlights(): void {
-    if (this.remoteHighlightTimer !== null) {
-      window.clearTimeout(this.remoteHighlightTimer);
-      this.remoteHighlightTimer = null;
-    }
-    const root = this.canvasFrame?.root;
-    if (!root) return;
-    root.removeAttribute("data-dm-remote-agent");
-    root.removeAttribute("data-dm-remote");
-    root.querySelectorAll("[data-dm-remote]").forEach((el) => el.removeAttribute("data-dm-remote"));
-  }
-
-  private flashThumb(slideId: string): void {
-    const item = this.thumbItems.get(slideId)?.item;
-    if (!item) return;
-    item.removeAttribute("data-remote-changed");
-    // Restarts the animation when the same slide changes again.
-    void item.offsetWidth;
-    item.setAttribute("data-remote-changed", "");
-    window.setTimeout(() => item.removeAttribute("data-remote-changed"), REMOTE_HIGHLIGHT_MS);
-  }
-
-  private getAgentPresence(): PresenceUser | undefined {
-    return this.getOtherPresenceUsers().find(isAgentPresence);
-  }
-
-  /** Following never pulls the slide away from someone who is typing or has unsaved edits. */
-  private canFollowAgent(): boolean {
-    return (
-      this.followAgent &&
-      !this.destroyed &&
-      this.saveStatus !== "dirty" &&
-      this.activeEditableEl === null &&
-      !this.conflictOpen
-    );
-  }
-
-  private followAgentNow(): void {
-    const agent = this.getAgentPresence();
-    if (!agent?.slideId || !this.canFollowAgent()) return;
-    const idx = this.deck.slides.findIndex((s) => s.id === agent.slideId);
-    if (idx >= 0 && idx !== this.activeIndex) void this.switchSlide(idx);
-  }
-
-  private renderAgentBar(): void {
-    if (!this.agentBarEl || this.destroyed) return;
-    if (this.agentBarTimer !== null) {
-      window.clearTimeout(this.agentBarTimer);
-      this.agentBarTimer = null;
-    }
-    const agent = this.getAgentPresence();
-    const recent =
-      this.lastAgentChange && Date.now() - this.lastAgentChange.at < 30_000 ? this.lastAgentChange : null;
-    if (!agent && !recent) {
-      this.agentBarEl.hidden = true;
-      this.agentBarEl.innerHTML = "";
-      return;
-    }
-    const slideLink = (slideId: string | null | undefined): string => {
-      const idx = slideId ? this.deck.slides.findIndex((s) => s.id === slideId) : -1;
-      if (idx < 0) return "";
-      const slide = this.deck.slides[idx];
-      const here = idx === this.activeIndex;
-      return `<button type="button" class="dm-ui-agent-slide${here ? " is-here" : ""}" data-agent-slide="${escapeHtml(
-        slide.id,
-      )}" ${here ? 'aria-current="true"' : ""} data-tip="${here ? "Shown on the canvas" : "Go to this slide"}">Slide ${
-        idx + 1
-      }<span>${escapeHtml(slide.title)}</span></button>`;
-    };
-    const working = agent ? `<b>${escapeHtml(agent.activity || "Working")}</b>${slideLink(agent.slideId)}` : "<b>Finished</b>";
-    const change = recent
-      ? `<span class="dm-ui-agent-change">Last change: ${
-          recent.slideId !== agent?.slideId ? `${slideLink(recent.slideId)} ` : ""
-        }${escapeHtml(recent.text)}</span>`
-      : "";
-    this.agentBarEl.hidden = false;
-    this.agentBarEl.classList.toggle("is-idle", !agent);
-    this.agentBarEl.innerHTML = `
-      <span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--agent${agent ? " is-working" : ""}" aria-hidden="true">AI</span>
-      <span class="dm-ui-agent-now">${working}</span>
-      ${change}
-      <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost dm-ui-agent-follow${
-        this.followAgent ? " is-active" : ""
-      }" data-agent="follow" aria-pressed="${this.followAgent}" data-tip="Jump to the slide the agent works on" data-tip-pos="bottom" data-tip-align="end">${icon(
-        "play",
-        12,
-      )}Follow agent</button>
-    `;
-    // The "last change" line ages out on its own, also when no event follows.
-    if (recent) {
-      this.agentBarTimer = window.setTimeout(() => this.renderAgentBar(), 30_000 - (Date.now() - recent.at) + 50);
-    }
+    const slide = this.deck.slides.find((s) => s.id === slideId);
+    if (slide) this.agentActivity.slideCreated(slide, source === "agent");
   }
 
   applyRemoteDeckState(nextDeck: FullDeckPayload): void {
@@ -677,15 +519,7 @@ export class EditorStudio {
     this.updateCollabBanner();
 
     // The agent: what it does now, and following it to its slide.
-    const agent = this.getAgentPresence();
-    const agentSlideId = agent?.slideId ?? null;
-    if (agentSlideId && agentSlideId !== this.lastAgentSlideId) {
-      this.lastAgentSlideId = agentSlideId;
-      this.followAgentNow();
-    } else if (!agent) {
-      this.lastAgentSlideId = null;
-    }
-    this.renderAgentBar();
+    this.agentActivity.setPresence(others);
   }
 
   private updateCollabBanner(): void {
@@ -790,8 +624,7 @@ export class EditorStudio {
     this.editSizeObserver.disconnect();
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("focus", this.handleWindowFocus);
-    if (this.remoteHighlightTimer !== null) window.clearTimeout(this.remoteHighlightTimer);
-    if (this.agentBarTimer !== null) window.clearTimeout(this.agentBarTimer);
+    this.agentActivity.destroy();
     this.rootEl.remove();
   }
 
@@ -909,19 +742,22 @@ export class EditorStudio {
     this.topAvatarsEl = this.rootEl.querySelector("[data-top='avatars']") as HTMLElement;
     this.collabBannerEl = this.rootEl.querySelector("[data-el='collab-banner']") as HTMLElement;
     this.agentBarEl = this.rootEl.querySelector("[data-el='agent-bar']") as HTMLElement;
-    this.agentBarEl.addEventListener("click", (e) => {
-      const target = e.target as HTMLElement;
-      if (target.closest("[data-agent='follow']")) {
-        this.followAgent = !this.followAgent;
-        writeFollowAgent(this.followAgent);
-        if (this.followAgent) this.followAgentNow();
-        this.renderAgentBar();
-        return;
-      }
-      const go = target.closest<HTMLElement>("[data-agent-slide]");
-      const idx = go ? this.deck.slides.findIndex((s) => s.id === go.dataset.agentSlide) : -1;
-      if (idx >= 0 && idx !== this.activeIndex) void this.switchSlide(idx);
-    });
+    this.agentActivity = new AgentActivity(
+      {
+        slides: () => this.deck.slides,
+        activeSlideId: () => this.activeSlide?.id ?? null,
+        goToSlide: async (slideId) => {
+          const idx = this.deck.slides.findIndex((s) => s.id === slideId);
+          if (idx >= 0 && !this.destroyed) await this.switchSlide(idx);
+        },
+        canAutoNavigate: () =>
+          !this.destroyed && this.saveStatus !== "dirty" && this.activeEditableEl === null && !this.conflictOpen,
+        canvasFrame: () => this.canvasFrame,
+        canvasOverlayHost: () => this.canvasFrameEl,
+        thumbItem: (slideId) => this.thumbItems.get(slideId)?.item,
+      },
+      this.agentBarEl,
+    );
     this.pinBtnEl = this.rootEl.querySelector("[data-top='pin-mode']") as HTMLButtonElement;
     this.assetInputEl = this.rootEl.querySelector("[data-film='file-input']") as HTMLInputElement;
     this.formatColorInputEl = this.rootEl.querySelector("[data-fmt='color']") as HTMLInputElement;
@@ -1166,6 +1002,7 @@ export class EditorStudio {
       entry.item.remove();
       this.thumbItems.delete(slideId);
     }
+    this.agentActivity?.decorateThumbs();
   }
 
   private createThumbItem(slide: SlideWithHtml, index: number): { item: HTMLElement; frame: SlideFrame } {
@@ -1366,7 +1203,7 @@ export class EditorStudio {
     this.renderActiveSlide();
     this.renderInspectorBody();
     this.updateCollabBanner();
-    this.renderAgentBar();
+    this.agentActivity.slideShown(this.activeSlide?.id ?? "");
     this.opts.onActiveSlideChange?.(this.activeSlide?.id ?? null);
     this.opts.onDeckChanged(this.deck, this.activeIndex);
   }
