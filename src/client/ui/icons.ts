@@ -32,6 +32,7 @@ const PATHS = {
   "eye-off": `<path d="M4 4l16 16"/><path d="M10 6.2A9.4 9.4 0 0 1 12 6c5 0 8.4 4.1 9.5 6a14 14 0 0 1-2.7 3.4M6.4 7.8A14.2 14.2 0 0 0 2.5 12c1.1 1.9 4.5 6 9.5 6a9.3 9.3 0 0 0 3.7-.8"/><path d="M10 10.2a3 3 0 0 0 4 4"/>`,
   image: `<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.6-4.1a1.5 1.5 0 0 1 2 0l3.9 3.5M13.7 14.5l1.4-1.3a1.5 1.5 0 0 1 2 0l3 2.8"/>`,
   sidebar: `<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/>`,
+  "sidebar-right": `<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>`,
   stack: `<rect x="5" y="4" width="14" height="6.5" rx="1.5"/><rect x="5" y="13.5" width="14" height="6.5" rx="1.5"/>`,
   expand: `<path d="M9 4.5H5.5a1 1 0 0 0-1 1V9M15 4.5h3.5a1 1 0 0 1 1 1V9M9 19.5H5.5a1 1 0 0 1-1-1V15M15 19.5h3.5a1 1 0 0 0 1-1V15"/>`,
   file: `<path d="M7 3.5h6.5l5 5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M13 3.5V9h5.5"/>`,

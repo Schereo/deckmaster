@@ -46,6 +46,26 @@ import {
 } from "./comments.js";
 import { AgentActivity } from "./agent-activity.js";
 
+const FILMSTRIP_COLLAPSED_KEY = "decktron.filmstripCollapsed";
+const INSPECTOR_COLLAPSED_KEY = "decktron.inspectorCollapsed";
+
+/** Side panel states are remembered per browser; storage may be unavailable. */
+function readFlag(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, on: boolean): void {
+  try {
+    window.localStorage.setItem(key, on ? "1" : "0");
+  } catch {
+    // Not remembered in private windows.
+  }
+}
+
 function avatarClass(user: PresenceUser, size: "xs" | "sm"): string {
   return `dm-ui-avatar dm-ui-avatar--${size}${isAgentPresence(user) ? " dm-ui-avatar--agent" : ""}`;
 }
@@ -235,7 +255,9 @@ export class EditorStudio {
   private draftTheme = "";
   private draftDeckCss = "";
   private activeTab: InspectorTab = "slide";
-  private filmstripCollapsed = false;
+  private filmstripCollapsed = readFlag(FILMSTRIP_COLLAPSED_KEY);
+  private inspectorCollapsed = readFlag(INSPECTOR_COLLAPSED_KEY);
+  private inspectorEl!: HTMLElement;
   private saveStatus: SaveStatus = "saved";
   private saveTimer: number | null = null;
   private activeEditableEl: HTMLElement | null = null;
@@ -588,8 +610,30 @@ export class EditorStudio {
     }
   }
 
+  /** Hides the inspector to a thin strip, so the canvas gets the room. */
+  private setInspectorCollapsed(collapsed: boolean): void {
+    if (this.inspectorCollapsed === collapsed) return;
+    this.inspectorCollapsed = collapsed;
+    writeFlag(INSPECTOR_COLLAPSED_KEY, collapsed);
+    this.applyInspectorCollapsed();
+    this.fitCanvas();
+    this.syncCommentsOverlay();
+  }
+
+  private applyInspectorCollapsed(): void {
+    this.inspectorEl.classList.toggle("is-collapsed", this.inspectorCollapsed);
+    const btn = this.inspectorEl.querySelector<HTMLButtonElement>("[data-el='inspector-collapse']");
+    if (!btn) return;
+    const label = this.inspectorCollapsed ? "Show inspector" : "Hide inspector";
+    btn.dataset.tip = label;
+    btn.setAttribute("aria-label", label);
+    btn.setAttribute("aria-expanded", String(!this.inspectorCollapsed));
+  }
+
   selectComment(comment: InlineComment): void {
     this.selectedCommentId = comment.id;
+    // A comment picked on the canvas opens in the inspector, so it must be visible.
+    this.setInspectorCollapsed(false);
     const slideIdx = this.deck.slides.findIndex((s) => s.id === comment.slideId);
     if (slideIdx >= 0 && slideIdx !== this.activeIndex) {
       void this.switchSlide(slideIdx);
@@ -723,11 +767,14 @@ export class EditorStudio {
             </div>
           </div>
         </main>
-        <aside class="dm-ui-inspector" aria-label="Inspector">
-          <div class="dm-ui-tabs" role="tablist" data-el="tabs">
-            <button type="button" class="dm-ui-tab is-active" role="tab" data-tab="slide">Slide</button>
-            <button type="button" class="dm-ui-tab" role="tab" data-tab="theme">Design</button>
-            <button type="button" class="dm-ui-tab" role="tab" data-tab="comments">Comments</button>
+        <aside class="dm-ui-inspector" aria-label="Inspector" data-el="inspector">
+          <div class="dm-ui-inspector-head">
+            <div class="dm-ui-tabs" role="tablist" data-el="tabs">
+              <button type="button" class="dm-ui-tab is-active" role="tab" data-tab="slide">Slide</button>
+              <button type="button" class="dm-ui-tab" role="tab" data-tab="theme">Design</button>
+              <button type="button" class="dm-ui-tab" role="tab" data-tab="comments">Comments</button>
+            </div>
+            <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" data-el="inspector-collapse" data-tip-pos="bottom" data-tip-align="end">${icon("sidebar-right")}</button>
           </div>
           <div class="dm-ui-inspector-body" data-el="inspector-body"></div>
         </aside>
@@ -825,15 +872,27 @@ export class EditorStudio {
 
     // Filmstrip controls
     const collapseBtn = this.rootEl.querySelector("[data-film='collapse']") as HTMLButtonElement;
-    collapseBtn.addEventListener("click", () => {
-      this.filmstripCollapsed = !this.filmstripCollapsed;
+    const applyFilmstrip = (): void => {
       this.filmstripEl.classList.toggle("is-collapsed", this.filmstripCollapsed);
       const label = this.filmstripCollapsed ? "Show slide list" : "Hide slide list";
       collapseBtn.dataset.tip = label;
       collapseBtn.setAttribute("aria-label", label);
       collapseBtn.setAttribute("aria-expanded", String(!this.filmstripCollapsed));
+    };
+    applyFilmstrip();
+    collapseBtn.addEventListener("click", () => {
+      this.filmstripCollapsed = !this.filmstripCollapsed;
+      writeFlag(FILMSTRIP_COLLAPSED_KEY, this.filmstripCollapsed);
+      applyFilmstrip();
       this.fitCanvas();
       this.syncCommentsOverlay();
+    });
+
+    // Inspector controls
+    this.inspectorEl = this.rootEl.querySelector("[data-el='inspector']") as HTMLElement;
+    this.applyInspectorCollapsed();
+    this.rootEl.querySelector("[data-el='inspector-collapse']")?.addEventListener("click", () => {
+      this.setInspectorCollapsed(!this.inspectorCollapsed);
     });
 
     this.rootEl.querySelector("[data-film='add']")?.addEventListener("click", () => {
