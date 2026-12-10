@@ -84,6 +84,10 @@ export class PlayerView {
   private currentVisibleIndex = 0;
   private currentStep = 0;
   private editMode = false;
+  /** The slide open in the editor; kept in the URL so a reload returns to it. */
+  private editSlideId: string | null = null;
+  /** Slide from the URL to open the editor on at load (read before the player rewrites the hash). */
+  private startSlideId: string | null = null;
   private pinMode = false;
   private notesOpen = false;
   private gridOpen = false;
@@ -231,6 +235,50 @@ export class PlayerView {
     return (this.deck?.slides || []).filter((s) => !s.hidden);
   }
 
+  /**
+   * The slide named in the URL hash: "#3" is the third visible slide,
+   * "#slide-<id>" any slide by id (the editor uses it for hidden slides).
+   */
+  private slideIdFromHash(): string | null {
+    const hash = window.location.hash.slice(1);
+    if (hash.startsWith("slide-")) {
+      let id = hash.slice(6);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        return null;
+      }
+      return this.deck?.slides.some((s) => s.id === id) ? id : null;
+    }
+    const n = parseInt(hash, 10);
+    return Number.isFinite(n) ? (this.visibleSlides[n - 1]?.id ?? null) : null;
+  }
+
+  /**
+   * Keeps mode and slide in the address, so a reload or a shared link opens
+   * the same view: "?edit=1" while editing, the slide in the hash.
+   */
+  private syncUrl(): void {
+    if (this.opts.print || this.opts.stacked) return;
+    const params = new URLSearchParams(window.location.search);
+    if (this.editMode) params.set("edit", "1");
+    else params.delete("edit");
+    let hash = "";
+    if (this.editMode) {
+      const id = this.editSlideId;
+      const visible = id ? this.visibleSlides.findIndex((s) => s.id === id) : -1;
+      if (visible >= 0) hash = `#${visible + 1}`;
+      else if (id) hash = `#slide-${encodeURIComponent(id)}`;
+    } else if (this.visibleSlides.length) {
+      hash = `#${this.currentVisibleIndex + 1}`;
+    }
+    const search = params.toString();
+    const next = `${window.location.pathname}${search ? `?${search}` : ""}${hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      history.replaceState(null, "", next);
+    }
+  }
+
   private async init(): Promise<void> {
     this.mountEl.innerHTML = `
       <div class="dm-ui-shell dm-ui-center-screen" aria-busy="true">
@@ -251,6 +299,7 @@ export class PlayerView {
       if (this.opts.stacked || this.opts.print) {
         this.renderStackedMode();
       } else {
+        this.startSlideId = this.opts.startInEdit ? this.slideIdFromHash() : null;
         this.renderPlayerMode();
         if (this.opts.startInEdit && this.opts.shareVariant) {
           this.opts.onNotify("The share version is read-only. Open the normal view to edit.", "info");
@@ -444,7 +493,15 @@ export class PlayerView {
     this.mountEl.innerHTML = "";
 
     const slides = this.visibleSlides;
-    const hashIdx = (parseInt(location.hash.slice(1), 10) || 1) - 1;
+    // A hidden slide (open in the editor before) shows the nearest visible one before it.
+    const hashId = this.slideIdFromHash();
+    let hashIdx = 0;
+    if (hashId) {
+      const all = this.deck?.slides ?? [];
+      const at = all.findIndex((s) => s.id === hashId);
+      const before = all.slice(0, at + 1).filter((s) => !s.hidden);
+      hashIdx = Math.max(0, before.length - 1);
+    }
     this.currentVisibleIndex = Math.max(0, Math.min(Math.max(0, slides.length - 1), hashIdx));
 
     const stage = document.createElement("div");
@@ -585,12 +642,7 @@ export class PlayerView {
     this.updateHudState();
     this.syncCommentsOverlay();
 
-    const search = window.location.search || "";
-    history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${search}#${this.currentVisibleIndex + 1}`,
-    );
+    this.syncUrl();
   }
 
   private stepForward(): void {
@@ -1125,6 +1177,8 @@ export class PlayerView {
         if (manifest) this.deck.manifest = manifest;
         if (this.editMode && this.editorStudio) {
           this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, previous });
+          // Hiding or showing the open slide changes how the URL names it.
+          this.syncUrl();
         } else if (!this.opts.print) {
           this.renderPlayerMode();
         }
@@ -1211,6 +1265,7 @@ export class PlayerView {
       setActiveDeckStyles(fresh.themeCss, fresh.manifest.tokens, fresh.deckCss);
       if (this.editMode && this.editorStudio) {
         this.editorStudio.applyRemoteDeckState(fresh);
+        this.syncUrl();
       } else if (!this.opts.print) {
         this.renderPlayerMode();
       }
@@ -1493,14 +1548,17 @@ export class PlayerView {
     this.notesOpen = false;
     this.editMode = true;
 
-    const currentVisible = this.visibleSlides[this.currentVisibleIndex];
-    const fullIndex = currentVisible
-      ? Math.max(
-          0,
-          this.deck.slides.findIndex((s) => s.id === currentVisible.id),
-        )
-      : 0;
-    this.collabClient?.updateState(currentVisible?.id ?? null, "editing");
+    // At load, the slide from the URL (it may be hidden, so the player could not show it).
+    const fromUrl = this.startSlideId;
+    this.startSlideId = null;
+    const startId =
+      fromUrl && this.deck.slides.some((s) => s.id === fromUrl)
+        ? fromUrl
+        : this.visibleSlides[this.currentVisibleIndex]?.id ?? null;
+    const fullIndex = Math.max(0, startId ? this.deck.slides.findIndex((s) => s.id === startId) : 0);
+    this.editSlideId = this.deck.slides[fullIndex]?.id ?? null;
+    this.syncUrl();
+    this.collabClient?.updateState(this.editSlideId, "editing");
 
     if (this.hudEl) this.hudEl.style.display = "none";
     if (this.notesEl) this.notesEl.style.display = "none";
@@ -1519,6 +1577,8 @@ export class PlayerView {
       collabSessionId: this.collabClient?.sessionId ?? null,
       collabConnected: this.collabConnected,
       onActiveSlideChange: (slideId) => {
+        this.editSlideId = slideId;
+        this.syncUrl();
         this.collabClient?.updateState(slideId, "editing");
       },
       onOpenInvite: () => {
@@ -1534,6 +1594,8 @@ export class PlayerView {
         const slide = updatedDeck.slides[idx];
         const visIdx = this.visibleSlides.findIndex((s) => s.id === slide?.id);
         if (visIdx >= 0) this.currentVisibleIndex = visIdx;
+        this.editSlideId = slide?.id ?? this.editSlideId;
+        this.syncUrl();
         this.collabClient?.updateState(slide?.id ?? null, "editing");
       },
       onExportPptx: () => this.handleExportPptx(),
@@ -1557,6 +1619,7 @@ export class PlayerView {
       this.editorStudio = null;
     }
     this.editMode = false;
+    this.editSlideId = null;
     this.renderPlayerMode();
   }
 
