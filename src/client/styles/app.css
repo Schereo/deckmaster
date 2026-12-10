@@ -2288,15 +2288,41 @@ body:not(.dm-deck):not(.dm-stacked) {
   width: 328px;
   background: var(--dm-ui-panel);
   border-left: 1px solid var(--dm-ui-line-1);
+  transition: width 0.2s var(--dm-ui-ease);
+}
+
+.dm-ui-inspector-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 42px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--dm-ui-line-1);
 }
 
 .dm-ui-tabs {
-  flex: none;
+  flex: 1;
+  min-width: 0;
   display: flex;
+  align-self: stretch;
   gap: 2px;
-  height: 42px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--dm-ui-line-1);
+}
+
+/* Collapsed: a thin strip with only the button to bring it back. */
+.dm-ui-inspector.is-collapsed {
+  width: 44px;
+}
+
+.dm-ui-inspector.is-collapsed .dm-ui-inspector-head {
+  justify-content: center;
+  padding: 0;
+}
+
+.dm-ui-inspector.is-collapsed .dm-ui-tabs,
+.dm-ui-inspector.is-collapsed .dm-ui-inspector-body {
+  display: none;
 }
 
 .dm-ui-tab {
