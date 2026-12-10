@@ -417,6 +417,48 @@ describe("Security triage fixes", () => {
     collab.dispose();
   });
 
+  it("shows what the MCP agent is doing to people with the deck open", async () => {
+    const collab = new CollabHub();
+    const { app } = makeApp({ collab });
+    const admin = await adminHeaders(app);
+    const editor = await invite(app, admin, "private-deck", "editor", "Elena");
+
+    // Nobody has the deck open: nothing is kept.
+    await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "01-intro" });
+    expect(collab.listPresence("private-deck")).toEqual([]);
+
+    const stream = sse(await app.request("/api/decks/private-deck/collab/stream?sessionId=a1", { headers: admin }));
+    await stream.next("presence");
+
+    await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "02-more" });
+    const reading = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
+    expect(reading).toMatchObject({ sessionId: "mcp-agent", slideId: "02-more", mode: "editing", activity: "Reading slide" });
+
+    await mcpCall(app, "upsert_slide", { slug: "private-deck", slideId: "02-more", html: "<h2>More, new</h2>" });
+    const edited = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
+    expect(edited).toMatchObject({ slideId: "02-more", activity: "Edited slide" });
+    const update = await stream.next("slide_updated");
+    expect(update.source).toBe("agent");
+    expect(update.slide.id).toBe("02-more");
+
+    // Deck-wide work keeps no slide.
+    await mcpCall(app, "check_deck", { slug: "private-deck" });
+    const checking = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
+    expect(checking).toMatchObject({ slideId: null, activity: "Checking the deck" });
+
+    // People cannot pose as the agent.
+    const posing = await app.request("/api/decks/private-deck/collab/presence", {
+      method: "POST",
+      headers: editor.headers,
+      body: JSON.stringify({ sessionId: "mcp-agent", slideId: null }),
+    });
+    expect(posing.status).toBe(403);
+    expect(collab.listPresence("private-deck").find((u) => u.sessionId === "mcp-agent")?.kind).toBe("agent");
+
+    await stream.cancel();
+    collab.dispose();
+  });
+
   it("F16: a stream that stops reading is dropped once its backlog is too large", async () => {
     const collab = new CollabHub({ maxBacklogBytes: 4096 });
     const { app } = makeApp({ collab });

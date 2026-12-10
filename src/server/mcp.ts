@@ -84,6 +84,13 @@ export function createDeckMcpServer(
   services: DeckMcpServices = {},
 ): McpServer {
   const { imageGen, wording, exportQueue } = services;
+  /** Shows people with the deck open what the agent is doing (see CollabHub.agentActivity). */
+  const agentAt = (slug: string, slideId: string | null | undefined, activity: string): void =>
+    collab?.agentActivity(slug, { slideId, activity });
+  const agentBusy = <T>(slug: string, slideId: string | null | undefined, activity: string, work: () => Promise<T>) =>
+    collab ? collab.agentBusy(slug, { slideId, activity }, work) : work();
+  /** Marks live events as the agent's, so editors can label and highlight its changes. */
+  const source = "agent" as const;
   const server = new McpServer(
     {
       name: "decktron",
@@ -198,6 +205,7 @@ export function createDeckMcpServer(
       runTool(async () => {
         const deck = await store.getFullDeck(slug);
         if (!deck) return errorResult(`Deck "${slug}" not found`);
+        agentAt(slug, null, "Reading the deck");
         return jsonResult(deck);
       }),
   );
@@ -306,10 +314,12 @@ export function createDeckMcpServer(
           deckCss,
         );
         if (!updated) return errorResult(`Deck "${slug}" not found`);
+        agentAt(slug, null, deckCss !== undefined || theme || tokens ? "Changing the deck design" : "Updating deck details");
         collab?.broadcast(slug, "deck_updated", {
           manifest: updated.manifest,
           deckCss: updated.deckCss,
           themeCss: updated.themeCss,
+          source,
         });
         scheduleGitCommit(store.dataDir, `mcp: update deck ${slug}`);
         return jsonResult(updated);
@@ -379,7 +389,8 @@ export function createDeckMcpServer(
         const slide = await store.createSlide(slug, input);
         if (!slide) return errorResult(`Deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
-        collab?.broadcast(slug, "slide_created", { slide, manifest });
+        agentAt(slug, slide.id, "Added a slide");
+        collab?.broadcast(slug, "slide_created", { slide, manifest, source });
         scheduleGitCommit(store.dataDir, `mcp: create slide ${slug}/${slide.id}`);
         return jsonResult(slide);
       }),
@@ -398,6 +409,7 @@ export function createDeckMcpServer(
       runTool(async () => {
         const slide = await store.getSlide(slug, slideId);
         if (!slide) return errorResult(`Slide "${slideId}" in deck "${slug}" not found`);
+        agentAt(slug, slideId, "Reading slide");
         return jsonResult(slide);
       }),
   );
@@ -432,7 +444,8 @@ export function createDeckMcpServer(
         });
         if (!slide) return errorResult(`Deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
-        collab?.broadcast(slug, "slide_updated", { slide, manifest });
+        agentAt(slug, slideId, "Edited slide");
+        collab?.broadcast(slug, "slide_updated", { slide, manifest, source });
         scheduleGitCommit(store.dataDir, `mcp: upsert slide ${slug}/${slideId}`);
         return jsonResult(slide);
       }),
@@ -452,7 +465,8 @@ export function createDeckMcpServer(
         const deleted = await store.deleteSlide(slug, slideId);
         if (!deleted) return errorResult(`Slide "${slideId}" in deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
-        collab?.broadcast(slug, "slide_deleted", { slideId, manifest });
+        agentAt(slug, null, "Deleted a slide");
+        collab?.broadcast(slug, "slide_deleted", { slideId, manifest, source });
         scheduleGitCommit(store.dataDir, `mcp: delete slide ${slug}/${slideId}`);
         return jsonResult({ ok: true, slug, slideId });
       }),
@@ -471,7 +485,8 @@ export function createDeckMcpServer(
       runTool(async () => {
         const manifest = await store.reorderSlides(slug, slideIds);
         if (!manifest) return errorResult(`Deck "${slug}" not found`);
-        collab?.broadcast(slug, "slides_reordered", { slides: manifest.slides, manifest });
+        agentAt(slug, null, "Reordered slides");
+        collab?.broadcast(slug, "slides_reordered", { slides: manifest.slides, manifest, source });
         scheduleGitCommit(store.dataDir, `mcp: reorder slides ${slug}`);
         return jsonResult({ ok: true, slug, slides: manifest.slides });
       }),
@@ -491,6 +506,7 @@ export function createDeckMcpServer(
         const manifest = await store.getDeckManifest(slug);
         if (!manifest) return errorResult(`Deck "${slug}" not found`);
         const allComments = (await store.listComments(slug)) ?? [];
+        agentAt(slug, null, "Reading review comments");
         const filtered =
           status && status !== "all"
             ? allComments.filter((c) => c.status === status)
@@ -520,6 +536,7 @@ export function createDeckMcpServer(
           status: status ?? "resolved",
         });
         if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
+        agentAt(slug, updated.slideId, updated.status === "resolved" ? "Resolved a comment" : "Reopened a comment");
         collab?.broadcast(slug, "comment_updated", { comment: updated });
         scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
         return jsonResult(updated);
@@ -547,6 +564,7 @@ export function createDeckMcpServer(
         // MCP callers hold the API token, i.e. act as the admin.
         const comment = await store.addComment(slug, { ...input, authorId: "admin" });
         if (!comment) return errorResult(`Deck "${slug}" not found`);
+        agentAt(slug, comment.slideId, "Left a comment");
         collab?.broadcast(slug, "comment_added", { comment });
         scheduleGitCommit(store.dataDir, `mcp: add comment on ${slug}/${comment.slideId}`);
         return jsonResult(comment);
@@ -661,13 +679,15 @@ export function createDeckMcpServer(
       },
       async ({ slug, prompt, aspect, filename, referenceAssets }, extra) =>
         runTool(async () => {
-          const saved = await generateDeckImage(store, imageGen, slug, {
-            prompt,
-            aspect,
-            filename,
-            referenceAssets,
-            signal: extra.signal,
-          });
+          const saved = await agentBusy(slug, undefined, "Generating an image", () =>
+            generateDeckImage(store, imageGen, slug, {
+              prompt,
+              aspect,
+              filename,
+              referenceAssets,
+              signal: extra.signal,
+            }),
+          );
           if (!saved) return errorResult(`Deck "${slug}" not found`);
           scheduleGitCommit(store.dataDir, `mcp: generate image ${saved.filename} for ${slug}`);
           return jsonResult({ ok: true, ...saved });
@@ -722,17 +742,25 @@ export function createDeckMcpServer(
             return jsonResult({ ok: true, ...(await improveText(wording, { text, context, instructions, signal: extra.signal })) });
           }
           if (!slug) return errorResult("Pass slug to improve slides, or text to improve a single text.");
-          const result = await improveDeckWording(store, wording, slug, {
-            slideIds,
-            includeNotes,
-            apply,
-            instructions,
-            signal: extra.signal,
-          });
+          const result = await agentBusy(
+            slug,
+            slideIds?.length === 1 ? slideIds[0] : null,
+            "Improving the wording",
+            () =>
+              improveDeckWording(store, wording, slug, {
+                slideIds,
+                includeNotes,
+                apply,
+                instructions,
+                signal: extra.signal,
+              }),
+          );
           if (!result) return errorResult(`Deck "${slug}" not found`);
           if (result.appliedSlides.length) {
             const manifest = await store.getDeckManifest(slug);
-            for (const slide of result.appliedSlides) collab?.broadcast(slug, "slide_updated", { slide, manifest });
+            for (const slide of result.appliedSlides) {
+              collab?.broadcast(slug, "slide_updated", { slide, manifest, source });
+            }
             scheduleGitCommit(store.dataDir, `mcp: improve wording of ${result.appliedSlides.length} slide(s) in ${slug}`);
           }
           const { appliedSlides, ...payload } = result;
@@ -799,6 +827,7 @@ export function createDeckMcpServer(
       runTool(async () => {
         const result = await checkDeckOnServer(store, slug);
         if (!result) return errorResult(`Deck "${slug}" not found`);
+        agentAt(slug, null, "Checking the deck");
         return jsonResult(result);
       }),
   );

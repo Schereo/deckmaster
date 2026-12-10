@@ -107,6 +107,27 @@ body > .slide {
   outline-offset: 4px;
   border-radius: 4px;
 }
+/* What someone else (usually the AI agent) just added or changed. The editor
+   removes the attribute after a few seconds; the outline fades out before. */
+[data-dm-remote] {
+  --dm-remote-color: #f59e0b;
+  outline: 4px solid var(--dm-remote-color) !important;
+  outline-offset: 8px;
+  animation: dm-remote-fade 6s ease-in forwards;
+}
+[data-dm-remote-agent] [data-dm-remote="changed"],
+[data-dm-remote-agent][data-dm-remote="changed"],
+[data-dm-remote-agent][data-dm-remote="slide"] { --dm-remote-color: #8b5cf6; }
+[data-dm-remote="added"] { --dm-remote-color: #22c55e; }
+body > [data-dm-remote="slide"] { outline-offset: -6px; }
+@keyframes dm-remote-fade {
+  0% { outline-color: transparent; }
+  6%, 70% { outline-color: var(--dm-remote-color); }
+  100% { outline-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-dm-remote] { animation: none; }
+}
 `;
 
 let cachedFontLinks: string | null = null;

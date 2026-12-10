@@ -86,6 +86,10 @@ export const PresenceUserSchema = z.object({
   color: z.string().max(32),
   slideId: SlideIdSchema.nullable().default(null),
   mode: z.enum(["viewing", "editing"]).default("viewing"),
+  /** "agent" for an AI agent working over MCP; people have none. Only the server sets it. */
+  kind: z.enum(["human", "agent"]).optional(),
+  /** What an agent is doing right now, e.g. "Editing slide". Generic on purpose: no slide titles. */
+  activity: z.string().max(120).optional(),
   updatedAt: z.string(),
 });
 export type PresenceUser = z.infer<typeof PresenceUserSchema>;

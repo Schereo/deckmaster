@@ -27,8 +27,9 @@ import {
 } from "../api.js";
 import {
   DeckCollabClient,
-  getInitials,
+  isAgentPresence,
   openCollaboratorsModal,
+  presenceInitials,
 } from "../collab.js";
 import {
   CommentsOverlayController,
@@ -884,9 +885,11 @@ export class PlayerView {
             ? (this.deck?.slides.findIndex((s) => s.id === u.slideId) ?? -1) + 1
             : 0;
           const tip = `${u.name} (${u.role})${slideIdx > 0 ? ` · Slide ${slideIdx}` : ""}`;
-          return `<span class="dm-ui-avatar dm-ui-avatar--sm" style="background:${escapeHtml(
-            u.color,
-          )}" title="${escapeHtml(tip)}">${escapeHtml(getInitials(u.name || u.email || u.role))}</span>`;
+          return `<span class="dm-ui-avatar dm-ui-avatar--sm${
+            isAgentPresence(u) ? " dm-ui-avatar--agent" : ""
+          }" style="background:${escapeHtml(u.color)}" title="${escapeHtml(
+            isAgentPresence(u) && u.activity ? `${tip} · ${u.activity}` : tip,
+          )}">${escapeHtml(presenceInitials(u))}</span>`;
         })
         .join("") +
       (extra > 0
@@ -1110,21 +1113,25 @@ export class PlayerView {
         this.renderHudAvatars();
         this.editorStudio?.setPresenceUsers(users, this.collabClient?.sessionId ?? null);
       },
-      onSlideUpdated: ({ slide, manifest }) => {
+      onSlideUpdated: ({ slide, manifest, source }) => {
         if (!this.deck) return;
         const idx = this.deck.slides.findIndex((s) => s.id === slide.id);
+        // The editor shares this deck object; it needs the old markup to show what changed.
+        const previousHtml = idx >= 0 ? this.deck.slides[idx].html : undefined;
         if (idx >= 0) {
           this.deck.slides[idx] = slide;
         }
         if (manifest) this.deck.manifest = manifest;
         if (this.editMode && this.editorStudio) {
-          this.editorStudio.applyRemoteSlideUpdate(slide, manifest);
+          this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, previousHtml });
         } else if (!this.opts.print) {
           this.renderPlayerMode();
         }
       },
-      onSlideCreated: () => {
-        void this.reloadDeckFromRemote();
+      onSlideCreated: ({ slide, source }) => {
+        void this.reloadDeckFromRemote().then((fresh) => {
+          if (fresh && this.editMode) this.editorStudio?.noteRemoteSlideCreated(slide.id, source);
+        });
       },
       onSlideDeleted: () => {
         void this.reloadDeckFromRemote();

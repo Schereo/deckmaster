@@ -56,6 +56,31 @@ export const DEFAULT_COLLAB_LIMITS: CollabLimits = Object.freeze({
 });
 
 const PRESENCE_TTL_MS = 45_000;
+/**
+ * An agent sends no heartbeat, only tool calls; it counts as present for this
+ * long after its last one (long tools refresh it while they run).
+ */
+export const AGENT_PRESENCE_TTL_MS = 20_000;
+/** Presence session and actor of the MCP agent. No person's id can take this form. */
+export const AGENT_SESSION_ID = "mcp-agent";
+const AGENT_PRESENCE = Object.freeze({
+  actorId: "mcp-agent",
+  name: "AI Agent",
+  role: "editor" as const,
+  color: "#8b5cf6",
+  kind: "agent" as const,
+});
+
+export interface AgentActivity {
+  /** The slide it works on; null for the deck as a whole, undefined to keep the last one. */
+  slideId?: string | null;
+  /** Short, generic description, e.g. "Editing slide". */
+  activity: string;
+}
+
+function presenceTtl(user: PresenceUser): number {
+  return user.kind === "agent" ? AGENT_PRESENCE_TTL_MS : PRESENCE_TTL_MS;
+}
 
 interface SubscriberRecord extends CollabSubscriberInfo {
   fn: CollabSubscriber;
@@ -79,7 +104,7 @@ export class CollabHub {
 
   constructor(limits: Partial<CollabLimits> = {}) {
     this.limits = { ...DEFAULT_COLLAB_LIMITS, ...limits };
-    this.cleanupTimer = setInterval(() => this.pruneExpired(), 15_000);
+    this.cleanupTimer = setInterval(() => this.pruneExpired(), 5_000);
     this.cleanupTimer.unref();
   }
 
@@ -107,7 +132,7 @@ export class CollabHub {
     const now = Date.now();
     const active: PresenceUser[] = [];
     for (const [sid, user] of room.presence.entries()) {
-      if (now - Date.parse(user.updatedAt) > PRESENCE_TTL_MS) {
+      if (now - Date.parse(user.updatedAt) > presenceTtl(user)) {
         room.presence.delete(sid);
       } else {
         active.push(user);
@@ -122,6 +147,7 @@ export class CollabHub {
    * be updated by the person who started it.
    */
   upsertPresence(slug: string, user: Omit<PresenceUser, "updatedAt">): PresenceUser[] | null {
+    if (user.sessionId === AGENT_SESSION_ID) return null;
     const room = this.getRoom(slug);
     const existing = room.presence.get(user.sessionId);
     if (existing && existing.actorId !== user.actorId) {
@@ -161,6 +187,40 @@ export class CollabHub {
       return list;
     }
     return this.listPresence(slug);
+  }
+
+  /**
+   * Shows what the MCP agent is doing on a deck, as a presence entry everyone
+   * on the deck sees. Nothing is kept for a deck nobody has open.
+   */
+  agentActivity(slug: string, info: AgentActivity): void {
+    const room = this.rooms.get(slug);
+    if (!room || room.subscribers.size === 0) return;
+    const previous = room.presence.get(AGENT_SESSION_ID);
+    const slideId = info.slideId === undefined ? previous?.slideId ?? null : info.slideId;
+    room.presence.delete(AGENT_SESSION_ID);
+    room.presence.set(AGENT_SESSION_ID, {
+      ...AGENT_PRESENCE,
+      sessionId: AGENT_SESSION_ID,
+      slideId,
+      mode: "editing",
+      activity: info.activity.slice(0, 120),
+      updatedAt: new Date().toISOString(),
+    });
+    this.broadcast(slug, "presence", { users: this.listPresence(slug) });
+  }
+
+  /** Runs `work` while the agent shows as busy with `info`, refreshed so long tools do not time out. */
+  async agentBusy<T>(slug: string, info: AgentActivity, work: () => Promise<T>): Promise<T> {
+    this.agentActivity(slug, info);
+    const keep = { ...info, slideId: undefined };
+    const timer = setInterval(() => this.agentActivity(slug, keep), AGENT_PRESENCE_TTL_MS / 2);
+    timer.unref();
+    try {
+      return await work();
+    } finally {
+      clearInterval(timer);
+    }
   }
 
   subscribe(slug: string, fn: CollabSubscriber, info: CollabSubscriberInfo = {}): () => void {
@@ -245,7 +305,7 @@ export class CollabHub {
     for (const [slug, room] of this.rooms.entries()) {
       let changed = false;
       for (const [sid, user] of room.presence.entries()) {
-        if (now - Date.parse(user.updatedAt) > PRESENCE_TTL_MS) {
+        if (now - Date.parse(user.updatedAt) > presenceTtl(user)) {
           room.presence.delete(sid);
           changed = true;
         }

@@ -3187,6 +3187,128 @@ body:not(.dm-deck):not(.dm-stacked) {
   font-weight: 600;
 }
 
+/* The AI agent: violet, with a ring that pulses while it works. */
+.dm-ui-avatar--agent {
+  background: #8b5cf6 !important;
+  letter-spacing: 0.04em;
+}
+
+.dm-ui-avatar--agent.is-working,
+.dm-ui-avatar-stack .dm-ui-avatar--agent,
+.dm-ui-thumb-presence .dm-ui-avatar--agent {
+  animation: dm-ui-agent-ring 1.6s ease-out infinite;
+}
+
+@keyframes dm-ui-agent-ring {
+  0% {
+    box-shadow: 0 0 0 2px var(--dm-ui-panel), 0 0 0 2px rgba(139, 92, 246, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 2px var(--dm-ui-panel), 0 0 0 9px rgba(139, 92, 246, 0);
+  }
+}
+
+/* Above the canvas while an AI agent works on the deck. */
+.dm-ui-agent-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px 6px 14px;
+  background: rgba(139, 92, 246, 0.08);
+  border-bottom: 2px solid rgba(139, 92, 246, 0.55);
+  color: var(--dm-ui-text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.dm-ui-agent-bar[hidden] {
+  display: none;
+}
+
+.dm-ui-agent-bar.is-idle {
+  border-bottom-color: var(--dm-ui-line-2);
+  background: var(--dm-ui-sunken);
+}
+
+.dm-ui-agent-now,
+.dm-ui-agent-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.dm-ui-agent-now b {
+  color: var(--dm-ui-text-1);
+  font-weight: 600;
+}
+
+.dm-ui-agent-change {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dm-ui-text-3);
+}
+
+.dm-ui-agent-change::before {
+  content: "";
+  width: 1px;
+  height: 14px;
+  margin-right: 2px;
+  background: var(--dm-ui-line-2);
+}
+
+.dm-ui-agent-slide {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 260px;
+  padding: 2px 8px;
+  border: 1px solid rgba(139, 92, 246, 0.4);
+  border-radius: var(--dm-ui-r-xs);
+  background: transparent;
+  color: var(--dm-ui-text-1);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dm-ui-agent-slide span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dm-ui-text-3);
+  font-weight: 400;
+}
+
+.dm-ui-agent-slide:hover {
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.dm-ui-agent-slide.is-here {
+  border-color: transparent;
+  background: rgba(139, 92, 246, 0.14);
+  cursor: default;
+}
+
+.dm-ui-agent-follow {
+  margin-left: auto;
+  flex: none;
+}
+
+/* A slide that just changed remotely glows briefly in the slide list. */
+.dm-ui-thumb-item[data-remote-changed] .dm-ui-thumb-box {
+  animation: dm-ui-thumb-changed 6s ease-out;
+}
+
+@keyframes dm-ui-thumb-changed {
+  0%,
+  60% {
+    box-shadow: 0 0 0 2px #8b5cf6, 0 0 14px rgba(139, 92, 246, 0.55);
+  }
+}
+
 .dm-ui-popover-sep {
   height: 1px;
   margin: 14px -14px;
