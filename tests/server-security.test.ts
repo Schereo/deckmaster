@@ -614,6 +614,58 @@ describe("Security triage fixes", () => {
     collab.dispose();
   });
 
+  it("the admin makes a token per agent instead of handing out the API token", async () => {
+    const collab = new CollabHub();
+    const { app } = makeApp({ collab });
+    const admin = await adminHeaders(app);
+
+    // Only the admin can make them.
+    expect((await app.request("/api/agent-tokens", { method: "POST", headers: JSON_HEADERS, body: "{}" })).status).toBe(401);
+    const elena = await invite(app, admin, "private-deck", "editor", "Elena");
+    expect((await app.request("/api/agent-tokens", { method: "POST", headers: elena.headers, body: "{}" })).status).toBe(403);
+
+    const res = await app.request("/api/agent-tokens", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ name: "Tim's Claude" }),
+    });
+    expect(res.status).toBe(201);
+    const { token, agentToken } = (await res.json()) as { token: string; agentToken: { id: string; name: string } };
+    expect(token.startsWith("dm_adm.")).toBe(true);
+    expect(agentToken.name).toBe("Tim's Claude");
+    const auth = { Authorization: `Bearer ${token}` };
+
+    // Listed by name, never with the token or its hash.
+    const listed = await (await app.request("/api/agent-tokens", { headers: admin })).json();
+    expect(listed.tokens).toEqual([expect.objectContaining({ id: agentToken.id, name: "Tim's Claude" })]);
+    expect(JSON.stringify(listed)).not.toContain(token);
+    expect(JSON.stringify(listed)).not.toContain("tokenHash");
+
+    // Full admin access over MCP, under the token's name whatever the agent sends.
+    const tools = await mcpTools(app, auth);
+    expect(tools).toEqual(expect.arrayContaining(["create_deck", "delete_deck", "upsert_theme"]));
+    const decks = JSON.parse((await mcpCall(app, "list_decks", {}, auth)).content[0].text).decks;
+    expect(decks.length).toBeGreaterThan(1);
+    const stream = sse(await app.request("/api/decks/private-deck/collab/stream?sessionId=a1", { headers: admin }));
+    await stream.next("presence");
+    await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "01-intro" }, { ...auth, "X-Decktron-Agent": "Someone else" });
+    const agent = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
+    expect(agent).toMatchObject({ name: "Tim's Claude", role: "editor" });
+    await stream.cancel();
+
+    // It is no key to the REST API, and cannot make more tokens.
+    expect((await app.request("/api/agent-tokens", { headers: auth })).status).toBe(401);
+    expect((await app.request("/api/decks/private-deck/collaborators", { headers: auth })).status).toBe(401);
+
+    // Tampered tokens fail; revoked ones stop at once.
+    const tampered = token.slice(0, -2) + (token.endsWith("AA") ? "BB" : "AA");
+    expect((await mcpRequest(app, "tools/list", {}, { Authorization: `Bearer ${tampered}` })).status).toBe(401);
+    expect((await app.request(`/api/agent-tokens/${agentToken.id}`, { method: "DELETE", headers: admin })).status).toBe(200);
+    expect((await mcpRequest(app, "tools/list", {}, auth)).status).toBe(401);
+    expect((await app.request(`/api/agent-tokens/${agentToken.id}`, { method: "DELETE", headers: admin })).status).toBe(404);
+    collab.dispose();
+  });
+
   it("an invited person's agent shows as theirs and stops with their invitation", async () => {
     const collab = new CollabHub();
     const { app } = makeApp({ collab });

@@ -3937,6 +3937,46 @@ body:not(.dm-deck):not(.dm-stacked) {
   gap: 8px;
 }
 
+.dm-ui-agent-connect-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dm-ui-agent-connect-tokens .dm-ui-section-title {
+  margin: 0 0 2px;
+}
+
+.dm-ui-agent-token-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 0 4px 10px;
+  border-radius: var(--dm-ui-r-sm, 7px);
+  background: var(--dm-ui-sunken);
+  font-size: 13px;
+}
+
+.dm-ui-agent-token-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dm-ui-text-1);
+  font-weight: 500;
+}
+
+.dm-ui-agent-token-date {
+  flex: none;
+  color: var(--dm-ui-text-3);
+  font-size: 12px;
+}
+
+.dm-ui-agent-token-row .dm-ui-btn {
+  margin-left: auto;
+}
+
 .dm-ui-agent-connect-note {
   font-size: 12.5px;
   line-height: 1.5;

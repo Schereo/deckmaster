@@ -2,8 +2,11 @@ import crypto from "node:crypto";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { cleanAgentName } from "./agent-identity.js";
 import { readDecktronEnv } from "./env.js";
 import {
+  AdminAgentTokenRecordSchema,
+  type AdminAgentTokenRecord,
   AssetFilenameSchema,
   type CollaboratorRecord,
   CollaboratorRecordSchema,
@@ -21,6 +24,7 @@ import {
   InlineCommentSchema,
   type InviteLocale,
   InviteLocaleSchema,
+  type PublicAdminAgentToken,
   type PublicCollaborator,
   PublicCollaboratorSchema,
   type SlideEntry,
@@ -121,6 +125,21 @@ function parseAgentToken(token: string): { slug: string; collabId: string } | nu
   const [slug, collabId] = parts;
   if (!SlugSchema.safeParse(slug).success || !/^col_[a-f0-9]{6,32}$/.test(collabId)) return null;
   return { slug, collabId };
+}
+
+export const ADMIN_AGENT_TOKEN_PREFIX = "dm_adm.";
+/** More would only be forgotten ones; revoke old tokens to make room. */
+export const MAX_ADMIN_AGENT_TOKENS = 50;
+
+function parseAdminAgentToken(token: string): { id: string } | null {
+  if (!token.startsWith(ADMIN_AGENT_TOKEN_PREFIX) || token.length > 200) return null;
+  const parts = token.slice(ADMIN_AGENT_TOKEN_PREFIX.length).split(".");
+  if (parts.length !== 2 || !parts[1] || !/^agt_[a-f0-9]{12}$/.test(parts[0])) return null;
+  return { id: parts[0] };
+}
+
+function toPublicAdminAgentToken({ tokenHash: _hash, ...rest }: AdminAgentTokenRecord): PublicAdminAgentToken {
+  return rest;
 }
 
 export interface CreateDeckInput {
@@ -1987,6 +2006,72 @@ export class DeckStore {
       await this.writeCollaboratorsUnsafe(validSlug, records);
       return true;
     });
+  }
+
+  // ---------- The admin's own agent tokens (workspace-wide) ----------
+
+  private get adminAgentTokensPath(): string {
+    return safeResolve(this.dataDir, "agent-tokens.json");
+  }
+
+  private async readAdminAgentTokensUnsafe(): Promise<AdminAgentTokenRecord[]> {
+    try {
+      const raw = await fs.readFile(this.adminAgentTokensPath, "utf8");
+      return parseOrThrow(AdminAgentTokenRecordSchema.array(), JSON.parse(raw), "agent tokens");
+    } catch (err) {
+      if (isEnoent(err)) return [];
+      throw err;
+    }
+  }
+
+  async listAdminAgentTokens(): Promise<PublicAdminAgentToken[]> {
+    return (await this.readAdminAgentTokensUnsafe()).map(toPublicAdminAgentToken);
+  }
+
+  /**
+   * A new token for one of the admin's agents. Only its hash is kept; the
+   * token is returned once. The agent shows under `name`.
+   */
+  async createAdminAgentToken(name: string): Promise<{ token: string; agentToken: PublicAdminAgentToken }> {
+    return this.withDeckLock("workspace:agent-tokens", async () => {
+      const records = await this.readAdminAgentTokensUnsafe();
+      if (records.length >= MAX_ADMIN_AGENT_TOKENS) {
+        throw new StoreError(409, `There are already ${MAX_ADMIN_AGENT_TOKENS} agent tokens. Revoke old ones first.`);
+      }
+      const id = `agt_${crypto.randomBytes(6).toString("hex")}`;
+      const token = `${ADMIN_AGENT_TOKEN_PREFIX}${id}.${crypto.randomBytes(32).toString("base64url")}`;
+      const record = parseOrThrow(
+        AdminAgentTokenRecordSchema,
+        { id, name: cleanAgentName(name), tokenHash: hashInviteToken(token), createdAt: new Date().toISOString() },
+        "agent token",
+      );
+      records.push(record);
+      await writeAtomicFile(this.adminAgentTokensPath, JSON.stringify(records, null, 2) + "\n");
+      return { token, agentToken: toPublicAdminAgentToken(record) };
+    });
+  }
+
+  async revokeAdminAgentToken(id: string): Promise<boolean> {
+    return this.withDeckLock("workspace:agent-tokens", async () => {
+      const records = await this.readAdminAgentTokensUnsafe();
+      const kept = records.filter((r) => r.id !== id);
+      if (kept.length === records.length) return false;
+      await writeAtomicFile(this.adminAgentTokensPath, JSON.stringify(kept, null, 2) + "\n");
+      return true;
+    });
+  }
+
+  /** The admin agent token record for a presented token, if it is valid. */
+  async findAdminAgentToken(token: string): Promise<PublicAdminAgentToken | null> {
+    const trimmed = token.trim();
+    const parsed = parseAdminAgentToken(trimmed);
+    if (!parsed) return null;
+    const rec = (await this.readAdminAgentTokensUnsafe()).find((r) => r.id === parsed.id);
+    if (!rec) return null;
+    const stored = Buffer.from(rec.tokenHash, "hex");
+    const candidate = Buffer.from(hashInviteToken(trimmed), "hex");
+    if (stored.length !== candidate.length || !crypto.timingSafeEqual(stored, candidate)) return null;
+    return toPublicAdminAgentToken(rec);
   }
 
   /** The deck and collaborator an agent token belongs to, if it is valid right now. */
