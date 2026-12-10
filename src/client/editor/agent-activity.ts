@@ -106,10 +106,19 @@ export class AgentActivity {
   private highlightTimer: number | null = null;
   private destroyed = false;
 
-  constructor(host: AgentActivityHost, barEl: HTMLElement) {
+  private readonly followEl: HTMLButtonElement;
+
+  /**
+   * `followEl`: the always visible "Follow agent" switch in the top bar, so it
+   * can be found and set before an agent starts.
+   */
+  constructor(host: AgentActivityHost, barEl: HTMLElement, followEl: HTMLButtonElement) {
     this.host = host;
     this.barEl = barEl;
+    this.followEl = followEl;
     barEl.addEventListener("click", this.handleBarClick);
+    followEl.addEventListener("click", this.toggleFollow);
+    this.renderFollow();
     document.addEventListener("pointerdown", this.handleOutside, true);
     document.addEventListener("keydown", this.handleKey, true);
   }
@@ -119,6 +128,7 @@ export class AgentActivity {
     this.queue = [];
     this.clearHighlight();
     this.barEl.removeEventListener("click", this.handleBarClick);
+    this.followEl.removeEventListener("click", this.toggleFollow);
     document.removeEventListener("pointerdown", this.handleOutside, true);
     document.removeEventListener("keydown", this.handleKey, true);
   }
@@ -377,8 +387,30 @@ export class AgentActivity {
     )}"${here ? ' aria-current="true"' : ""}>${inner}</button>`;
   }
 
+  private renderFollow(): void {
+    const el = this.followEl;
+    const working = Boolean(this.agent);
+    el.classList.toggle("is-active", this.follow);
+    el.classList.toggle("is-working", working);
+    el.setAttribute("aria-pressed", String(this.follow));
+    el.dataset.tip = this.follow
+      ? working
+        ? "Following the AI agent: the editor shows each slide it changes. Click to stop."
+        : "On: when an AI agent works on this deck, the editor shows each slide it changes."
+      : "Off: click to show each slide an AI agent changes.";
+  }
+
+  private readonly toggleFollow = (): void => {
+    this.follow = !this.follow;
+    writeFollowAgent(this.follow);
+    if (!this.follow) this.queue = [];
+    else if (this.agent?.slideId) this.enqueue(this.agent.slideId);
+    this.render();
+  };
+
   private render(): void {
     if (this.destroyed) return;
+    this.renderFollow();
     if (!this.agent && this.journal.length === 0) {
       this.barEl.hidden = true;
       this.barEl.innerHTML = "";
@@ -414,9 +446,6 @@ export class AgentActivity {
               }</span>${icon("chevron-down", 12)}</button>`
             : ""
         }
-        <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost dm-ui-agent-follow${
-          this.follow ? " is-active" : ""
-        }" data-agent="follow" aria-pressed="${this.follow}" data-tip="Visit each slide the agent changes" data-tip-pos="bottom" data-tip-align="end">Follow agent</button>
       </span>
       ${this.panelOpen ? this.renderPanel() : ""}
     `;
@@ -495,14 +524,6 @@ export class AgentActivity {
   private readonly handleBarClick = (e: MouseEvent): void => {
     const target = e.target as HTMLElement;
     const action = target.closest<HTMLElement>("[data-agent]")?.dataset.agent;
-    if (action === "follow") {
-      this.follow = !this.follow;
-      writeFollowAgent(this.follow);
-      if (!this.follow) this.queue = [];
-      else if (this.agent?.slideId) this.enqueue(this.agent.slideId);
-      this.render();
-      return;
-    }
     if (action === "changes") {
       this.panelOpen = !this.panelOpen;
       this.render();

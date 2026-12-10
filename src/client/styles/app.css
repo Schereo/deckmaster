@@ -3149,6 +3149,55 @@ body:not(.dm-deck):not(.dm-stacked) {
   line-height: 1;
 }
 
+/* Always in the top bar: follow an AI agent to the slides it changes. */
+.dm-ui-follow-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--dm-ui-line-2);
+  border-radius: var(--dm-ui-r-xs);
+  background: transparent;
+  color: var(--dm-ui-text-3);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dm-ui-follow-toggle:hover {
+  background: var(--dm-ui-hover);
+  color: var(--dm-ui-text-1);
+}
+
+.dm-ui-follow-toggle.is-active {
+  border-color: rgba(139, 92, 246, 0.5);
+  background: rgba(139, 92, 246, 0.1);
+  color: var(--dm-ui-text-1);
+}
+
+.dm-ui-follow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+}
+
+.dm-ui-follow-toggle.is-active .dm-ui-follow-dot {
+  border-color: #8b5cf6;
+  background: #8b5cf6;
+  opacity: 1;
+}
+
+.dm-ui-follow-toggle.is-active.is-working .dm-ui-follow-dot {
+  animation: dm-ui-pulse 1.4s ease-in-out infinite;
+}
+
 .dm-ui-live-dot {
   width: 6px;
   height: 6px;

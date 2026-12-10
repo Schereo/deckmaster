@@ -660,6 +660,9 @@ export class EditorStudio {
           <span class="dm-ui-live-pill" data-top="live" style="display:none" data-tip="Live collaboration is connected" data-tip-pos="bottom">
             <span class="dm-ui-live-dot"></span>Live
           </span>
+          <button type="button" class="dm-ui-follow-toggle" data-top="follow-agent" aria-pressed="false" data-tip-pos="bottom" data-tip-align="start">
+            <span class="dm-ui-follow-dot" aria-hidden="true"></span>Follow agent
+          </button>
         </div>
         <div class="dm-ui-studio-top-group">
           <div class="dm-ui-avatar-stack" data-top="avatars"></div>
@@ -757,6 +760,7 @@ export class EditorStudio {
         thumbItem: (slideId) => this.thumbItems.get(slideId)?.item,
       },
       this.agentBarEl,
+      this.rootEl.querySelector("[data-top='follow-agent']") as HTMLButtonElement,
     );
     this.pinBtnEl = this.rootEl.querySelector("[data-top='pin-mode']") as HTMLButtonElement;
     this.assetInputEl = this.rootEl.querySelector("[data-film='file-input']") as HTMLInputElement;
