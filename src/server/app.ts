@@ -48,7 +48,12 @@ import { CodexError, createCodexRunnerFromEnv } from "./codex.js";
 import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator, createImageGenerator } from "./image-gen.js";
 import { CODEX_TEXT_MODEL_ENV, WORDING_LIMITS, type WordingService, createWordingService } from "./wording.js";
 import { manifestForRole } from "./access.js";
-import { type AgentIdentity, agentIdentityFromRequest, collaboratorAgentIdentity } from "./agent-identity.js";
+import {
+  type AgentIdentity,
+  adminAgentIdentity,
+  agentIdentityFromRequest,
+  collaboratorAgentIdentity,
+} from "./agent-identity.js";
 import { ADMIN_MCP_ACCESS, type McpAccess, handleMcpRequest } from "./mcp.js";
 import {
   MAX_ASSET_BYTES,
@@ -61,7 +66,14 @@ import {
   importPptxThemeFromBytes,
   uploadAsset,
 } from "./operations.js";
-import { AGENT_TOKEN_PREFIX, DeckStore, SlideConflictError, StoreError, safeResolve } from "./store.js";
+import {
+  ADMIN_AGENT_TOKEN_PREFIX,
+  AGENT_TOKEN_PREFIX,
+  DeckStore,
+  SlideConflictError,
+  StoreError,
+  safeResolve,
+} from "./store.js";
 
 export interface CreateAppOptions {
   dataDir: string;
@@ -223,6 +235,10 @@ const PreviewInviteEmailBodySchema = z.object({
   role: CollaboratorRoleSchema.default("editor"),
   locale: InviteLocaleSchema.default("en"),
   message: z.string().max(1000).optional(),
+});
+
+const CreateAdminAgentTokenBodySchema = z.object({
+  name: z.string().max(120).default(""),
 });
 
 const UpdateCollaboratorBodySchema = z.object({
@@ -1009,6 +1025,24 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json({ ok: true, id });
   });
 
+  // --- The admin's agent tokens (one per agent, instead of handing out the API token) ---
+
+  app.get("/api/agent-tokens", auth.requireAuth, async (c) => {
+    return c.json({ tokens: await store.listAdminAgentTokens() });
+  });
+
+  /** Shown once; the agent appears under `name`. */
+  app.post("/api/agent-tokens", auth.requireAuth, async (c) => {
+    const body = parseBody(CreateAdminAgentTokenBodySchema, await readJsonBody(c));
+    return c.json(await store.createAdminAgentToken(body.name), 201);
+  });
+
+  app.delete("/api/agent-tokens/:id", auth.requireAuth, async (c) => {
+    const revoked = await store.revokeAdminAgentToken(c.req.param("id"));
+    if (!revoked) return c.json({ error: "Agent token not found" }, 404);
+    return c.json({ ok: true });
+  });
+
   // --- Own agent token (an invited person connects their AI agent) ---
 
   /** The invited person behind this request, for routes about their own agent. */
@@ -1687,11 +1721,17 @@ export function createApp(options: CreateAppOptions): Hono {
   // --- MCP Streamable HTTP ---
 
   /**
-   * Who calls /mcp: the admin with the API token, or an invited person's
-   * agent with their own agent token, limited to that deck and role.
+   * Who calls /mcp: the admin with the API token or one of their agent
+   * tokens, or an invited person's agent with their own agent token,
+   * limited to that deck and role.
    */
   const mcpCaller = async (c: Context): Promise<{ access: McpAccess; agent: AgentIdentity } | null> => {
     const bearer = extractBearerToken(c);
+    if (bearer?.startsWith(ADMIN_AGENT_TOKEN_PREFIX)) {
+      const found = await store.findAdminAgentToken(bearer);
+      if (!found) return null;
+      return { access: ADMIN_MCP_ACCESS, agent: adminAgentIdentity(c.req.raw, found) };
+    }
     if (bearer?.startsWith(AGENT_TOKEN_PREFIX)) {
       const found = await store.findCollaboratorByAgentToken(bearer);
       if (!found) return null;

@@ -75,7 +75,7 @@ Add Decktron's Streamable HTTP MCP server to Claude Code, Codex, or Cursor:
 }
 ```
 
-Everyone with the deck open sees live what an agent does. Several agents stay apart by name and color: give yours a name with `?agent=Tim%E2%80%99s%20Claude` on the URL (or an `X-Decktron-Agent` header); without one the editor shows the program (Claude Code, Codex) or “AI Agent”. **Share › Connect your AI agent** in a deck shows the setup ready to copy.
+The easiest way: open a deck, choose **Share › Connect your AI agent**, enter a name for the agent (“Tim’s Claude”) and click **Create token**. You get a token for that agent and the setup for Claude Code, Codex or JSON ready to copy. Each agent gets its own token, shown once and revocable on its own, and appears in the editor under its name and in its own color. The server's API token works too; agents on it name themselves with `?agent=Tim%E2%80%99s%20Claude` on the URL (or an `X-Decktron-Agent` header), otherwise the editor shows the program (Claude Code, Codex) or “AI Agent”. Everyone with the deck open sees live what an agent does.
 
 **People you invite connect their own agent** from the same dialog: they create a personal token there (`dm_agt.…`, shown once). Their agent opens only that deck, with their role (reviewers read and comment, editors also change slides, the deck design and uploads), and shows up as “Anna’s agent”. It stops working when you remove them, the invitation expires, or they create a new token; image generation, wording and anything outside the deck stay with you.
 

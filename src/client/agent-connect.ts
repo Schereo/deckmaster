@@ -1,17 +1,28 @@
-import type { DeckAccessRole } from "../shared/schema.js";
+import type { DeckAccessRole, PublicAdminAgentToken } from "../shared/schema.js";
 import { escapeHtml } from "../shared/utils.js";
-import { createAgentToken, formatRelativeTime, getAgentTokenStatus, revokeAgentToken } from "./api.js";
+import {
+  createAdminAgentToken,
+  createAgentToken,
+  formatRelativeTime,
+  getAgentTokenStatus,
+  listAdminAgentTokens,
+  revokeAdminAgentToken,
+  revokeAgentToken,
+} from "./api.js";
 import { icon } from "./ui/icons.js";
 import { enhanceModal } from "./ui/modal.js";
+import type { Notify } from "./ui/notify.js";
 
 /**
- * "Connect your AI agent": how to point Claude Code, Codex or any other MCP
- * client at this deck.
- * - The admin's agent uses the server's API token (all decks) and can name
- *   itself with ?agent= on the MCP URL (or the X-Decktron-Agent header), so
- *   several agents stay apart. The URL takes any name; headers only Latin-1.
- * - An invited person creates their own agent token here. It opens only this
+ * "Connect your AI agent": a token and a ready setup for Claude Code, Codex
+ * or any other MCP client.
+ * - The admin creates a token per agent. It works like the admin on every
+ *   deck and shows the agent under the name given here. The server's API
+ *   token is never shown in the browser: it cannot be revoked without a
+ *   redeploy, so a stolen session must not be able to read it.
+ * - An invited person creates their own agent token. It opens only this
  *   deck, with their role, and their agent shows as "<Name>'s agent".
+ * Every token is shown once; only its hash stays on the server.
  */
 
 type Client = "claude" | "codex" | "json";
@@ -22,42 +33,31 @@ const CLIENTS: Array<[Client, string]> = [
   ["json", "Other (JSON)"],
 ];
 
-/** Printable, one line, short: it ends up in shell commands and config files. */
-function cleanName(raw: string): string {
-  return raw
-    .replace(/[^\p{L}\p{N} '’._()-]/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 40);
-}
-
 interface Setup {
-  /** MCP endpoint, with ?agent=<name> when the admin named the agent. */
   url: string;
   serverName: string;
-  /** The token itself, or null for "use the DECKTRON_API_TOKEN variable". */
-  token: string | null;
+  token: string;
 }
 
 function snippet(client: Client, s: Setup): string {
-  const envVar = s.token ? "DECKTRON_AGENT_TOKEN" : "DECKTRON_API_TOKEN";
+  const envVar = "DECKTRON_AGENT_TOKEN";
   if (client === "claude") {
-    // Quoted: a "?" in the URL would be a glob pattern in zsh.
     return [
       `claude mcp add --transport http ${s.serverName} "${s.url}"`,
-      `  --header "Authorization: Bearer ${s.token ?? `$${envVar}`}"`,
+      `  --header "Authorization: Bearer ${s.token}"`,
     ].join(" \\\n");
   }
   if (client === "codex") {
     return [
-      ...(s.token ? [`# In your shell profile: export ${envVar}="${s.token}"`, ""] : []),
+      `# In your shell profile: export ${envVar}="${s.token}"`,
+      "",
       "# ~/.codex/config.toml",
       `[mcp_servers.${s.serverName.replace(/-/g, "_")}]`,
       `url = "${s.url}"`,
       `bearer_token_env_var = "${envVar}"`,
     ].join("\n");
   }
-  const headers = { Authorization: `Bearer ${s.token ?? "<DECKTRON_API_TOKEN>"}` };
+  const headers = { Authorization: `Bearer ${s.token}` };
   return JSON.stringify({ mcpServers: { [s.serverName]: { type: "http", url: s.url, headers } } }, null, 2);
 }
 
@@ -67,7 +67,7 @@ export function openAgentConnectModal(params: {
   role: DeckAccessRole;
   /** The invited person's name, for "<Name>'s agent". */
   personName?: string;
-  onNotify: (msg: string, kind?: "info" | "success" | "error") => void;
+  onNotify: Notify;
 }): () => void {
   const { slug, deckTitle, role, onNotify } = params;
   const isAdmin = role === "admin";
@@ -75,8 +75,13 @@ export function openAgentConnectModal(params: {
   const agentLabel = `${params.personName?.trim() || "Your name"}’s agent`;
 
   let client: Client = "claude";
+  /** The token just created, shown until the dialog closes or another is made. */
   let token: string | null = null;
+  let tokenName = "";
+  /** Invited person: whether they have a token. */
   let status: { connected: boolean; createdAt: string | null } | null = null;
+  /** Admin: their agent tokens. */
+  let adminTokens: PublicAdminAgentToken[] | null = null;
   let busy = false;
 
   const backdrop = document.createElement("div");
@@ -104,7 +109,7 @@ export function openAgentConnectModal(params: {
     }
   };
 
-  const setupBlock = (setup: Setup | null): string => {
+  const setupBlock = (setup: Setup): string => {
     const tabs = CLIENTS.map(
       ([id, label]) =>
         `<button type="button" class="dm-ui-seg-item${id === client ? " is-active" : ""}" data-client="${id}" aria-pressed="${
@@ -114,46 +119,98 @@ export function openAgentConnectModal(params: {
     return `
       <div class="dm-ui-agent-connect-setup">
         <div class="dm-ui-seg" role="group" aria-label="Agent program">${tabs}</div>
-        ${
-          setup
-            ? `<div class="dm-ui-agent-connect-code">
-                 <pre data-snippet>${escapeHtml(snippet(client, setup))}</pre>
-                 <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-copy-snippet>${icon("copy", 13)}Copy</button>
-               </div>`
-            : ""
-        }
+        <div class="dm-ui-agent-connect-code">
+          <pre data-snippet>${escapeHtml(snippet(client, setup))}</pre>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm" data-copy-snippet>${icon("copy", 13)}Copy</button>
+        </div>
       </div>`;
   };
 
-  const adminSetup = (): Setup => {
-    const name = cleanName(body.querySelector<HTMLInputElement>("[data-agent-name]")?.value ?? "");
-    return { url: name ? `${url}?agent=${encodeURIComponent(name)}` : url, serverName: "decktron", token: null };
+  /** The new token, to copy now, and the setup with it filled in. */
+  const tokenBlock = (serverName: string, warning: string): string =>
+    token
+      ? `<div class="dm-ui-warn-banner">
+           <div class="dm-ui-banner-title">Copy your token now. It is shown only once.</div>
+           <div class="dm-ui-inline-field">
+             <input class="dm-ui-input dm-ui-mono" type="text" readonly aria-label="Agent token" value="${escapeHtml(token)}" data-token-out />
+             <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-copy-token>${icon("copy", 14)}Copy</button>
+           </div>
+         </div>
+         ${setupBlock({ url, serverName, token })}
+         <p class="dm-ui-hint">${warning}</p>`
+      : "";
+
+  const renderAdmin = () => {
+    const input = body.querySelector<HTMLInputElement>("[data-agent-name]");
+    const nameValue = input?.value ?? "";
+    // The token list loads while you may already be typing the name.
+    const typing = input !== null && document.activeElement === input;
+    const list =
+      adminTokens === null
+        ? `<p class="dm-ui-hint">Loading…</p>`
+        : adminTokens.length === 0
+          ? `<p class="dm-ui-hint">No agent tokens yet.</p>`
+          : adminTokens
+              .slice()
+              .reverse()
+              .map(
+                (t) => `
+                  <div class="dm-ui-agent-token-row">
+                    <span class="dm-ui-agent-token-name">${escapeHtml(t.name || "Unnamed agent")}</span>
+                    <span class="dm-ui-agent-token-date">created ${escapeHtml(formatRelativeTime(t.createdAt))}</span>
+                    <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost dm-ui-btn--danger" data-revoke-admin="${escapeHtml(
+                      t.id,
+                    )}" ${busy ? "disabled" : ""}>Revoke</button>
+                  </div>`,
+              )
+              .join("");
+    body.innerHTML = `
+      <p class="dm-ui-agent-connect-lead">
+        Create a token for your agent. With it the agent can work on <b>every deck</b>, like you, and shows up under the
+        name you give it. Everyone with a deck open sees live what it does.
+      </p>
+      ${
+        token
+          ? `${tokenBlock(
+              "decktron",
+              `Keep it private, like a password: whoever has it can change every deck. Revoke it below when ${escapeHtml(
+                tokenName || "the agent",
+              )} no longer needs it.`,
+            )}
+             <div class="dm-ui-agent-connect-actions">
+               <button type="button" class="dm-ui-btn" data-new-token>Create another token</button>
+             </div>`
+          : `<div class="dm-ui-field">
+               <label class="dm-ui-label" for="dm-ui-agent-name">Agent name <span class="dm-ui-label-opt">Shown in the editor, tells several agents apart</span></label>
+               <div class="dm-ui-inline-field">
+                 <input class="dm-ui-input" id="dm-ui-agent-name" data-agent-name type="text" maxlength="40" placeholder="e.g. Tim’s Claude" autocomplete="off" value="${escapeHtml(
+                   nameValue,
+                 )}" />
+                 <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-create ${busy ? "disabled" : ""}>Create token</button>
+               </div>
+             </div>`
+      }
+      <div class="dm-ui-agent-connect-tokens">
+        <div class="dm-ui-section-title">Your agent tokens</div>
+        ${list}
+      </div>
+      <p class="dm-ui-hint">
+        The server’s API token (<code>DECKTRON_API_TOKEN</code>) works as well; agents on it name themselves with
+        <code>?agent=&lt;name&gt;</code> on the URL.
+      </p>
+      <div class="dm-ui-info-banner dm-ui-agent-connect-note">
+        <div class="dm-ui-banner-title">People you invite connect their own agent</div>
+        They open this dialog from the deck (Share › Connect your AI agent) and create a personal token. Their agent
+        opens only this deck, with their role, and shows up as “Name’s agent”. It stops working when you remove them.
+      </div>`;
+    if (typing) {
+      const next = body.querySelector<HTMLInputElement>("[data-agent-name]");
+      next?.focus();
+      next?.setSelectionRange(next.value.length, next.value.length);
+    }
   };
 
-  const render = () => {
-    if (isAdmin) {
-      const nameValue = body.querySelector<HTMLInputElement>("[data-agent-name]")?.value ?? "";
-      body.innerHTML = `
-        <p class="dm-ui-agent-connect-lead">
-          Your agent connects over MCP with the server’s API token
-          (<code>DECKTRON_API_TOKEN</code>) and can work on every deck. Everyone with a deck open sees live what it does.
-        </p>
-        <div class="dm-ui-field">
-          <label class="dm-ui-label" for="dm-ui-agent-name">Agent name <span class="dm-ui-label-opt">Optional · tells several agents apart in the editor</span></label>
-          <input class="dm-ui-input" id="dm-ui-agent-name" data-agent-name type="text" maxlength="40" placeholder="e.g. Tim’s Claude" autocomplete="off" value="${escapeHtml(
-            nameValue,
-          )}" />
-        </div>
-        ${setupBlock(adminSetup())}
-        <p class="dm-ui-hint">Without a name the editor shows the program (“Claude Code”, “Codex”) or “AI Agent”.</p>
-        <div class="dm-ui-info-banner dm-ui-agent-connect-note">
-          <div class="dm-ui-banner-title">People you invite connect their own agent</div>
-          They open this dialog from the deck (Share › Connect your AI agent) and create a personal token. Their agent
-          opens only this deck, with their role, and shows up as “Name’s agent”. It stops working when you remove them.
-        </div>`;
-      return;
-    }
-
+  const renderInvitee = () => {
     const roleText =
       role === "editor"
         ? "read and edit slides, change the deck design, upload images and comment"
@@ -166,15 +223,7 @@ export function openAgentConnectModal(params: {
       </p>
       ${
         token
-          ? `<div class="dm-ui-warn-banner">
-               <div class="dm-ui-banner-title">Copy your token now. It is shown only once.</div>
-               <div class="dm-ui-inline-field">
-                 <input class="dm-ui-input dm-ui-mono" type="text" readonly aria-label="Agent token" value="${escapeHtml(token)}" data-token-out />
-                 <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-copy-token>${icon("copy", 14)}Copy</button>
-               </div>
-             </div>
-             ${setupBlock({ url, serverName: `decktron-${slug}`, token })}
-             <p class="dm-ui-hint">Keep it private, like a password: whoever has it can act as you on this deck.</p>`
+          ? tokenBlock(`decktron-${slug}`, "Keep it private, like a password: whoever has it can act as you on this deck.")
           : `<div class="dm-ui-agent-connect-status${connected ? " is-on" : ""}">
                <span class="dm-ui-agent-connect-dot" aria-hidden="true"></span>
                ${
@@ -199,13 +248,45 @@ export function openAgentConnectModal(params: {
       </div>`;
   };
 
-  body.addEventListener("input", (e) => {
-    if (!(e.target as HTMLElement).matches("[data-agent-name]")) return;
-    const pre = body.querySelector<HTMLElement>("[data-snippet]");
-    if (pre) pre.textContent = snippet(client, adminSetup());
+  const render = () => (isAdmin ? renderAdmin() : renderInvitee());
+
+  const run = async (work: () => Promise<void>, failure: string) => {
+    if (busy) return;
+    busy = true;
+    render();
+    try {
+      await work();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : failure, "error");
+    } finally {
+      busy = false;
+      render();
+    }
+  };
+
+  const create = () =>
+    run(async () => {
+      if (isAdmin) {
+        const name = body.querySelector<HTMLInputElement>("[data-agent-name]")?.value.trim() ?? "";
+        const created = await createAdminAgentToken(name);
+        token = created.token;
+        tokenName = created.agentToken.name;
+        adminTokens = [...(adminTokens ?? []), created.agentToken];
+      } else {
+        const created = await createAgentToken(slug);
+        token = created.token;
+        status = { connected: true, createdAt: created.createdAt };
+      }
+    }, "Couldn’t create the token");
+
+  body.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.target as HTMLElement).matches("[data-agent-name]")) {
+      e.preventDefault();
+      void create();
+    }
   });
 
-  body.addEventListener("click", async (e) => {
+  body.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
     const tab = target.closest<HTMLElement>("[data-client]")?.dataset.client as Client | undefined;
     if (tab) {
@@ -214,48 +295,58 @@ export function openAgentConnectModal(params: {
       return;
     }
     if (target.closest("[data-copy-snippet]")) {
-      const text = body.querySelector<HTMLElement>("[data-snippet]")?.textContent ?? "";
-      void copy(text, "Setup");
+      void copy(body.querySelector<HTMLElement>("[data-snippet]")?.textContent ?? "", "Setup");
       return;
     }
     if (target.closest("[data-copy-token]") && token) {
       void copy(token, "Token");
       return;
     }
-    if (target.closest("[data-create]") && !busy) {
-      busy = true;
-      render();
-      try {
-        const created = await createAgentToken(slug);
-        token = created.token;
-        status = { connected: true, createdAt: created.createdAt };
-      } catch (err) {
-        onNotify(err instanceof Error ? err.message : "Couldn’t create the token", "error");
-      } finally {
-        busy = false;
-        render();
-      }
+    if (target.closest("[data-create]")) {
+      void create();
       return;
     }
-    if (target.closest("[data-revoke]") && !busy) {
-      busy = true;
+    if (target.closest("[data-new-token]")) {
+      token = null;
+      tokenName = "";
       render();
-      try {
+      body.querySelector<HTMLInputElement>("[data-agent-name]")?.focus();
+      return;
+    }
+    const revokeId = target.closest<HTMLElement>("[data-revoke-admin]")?.dataset.revokeAdmin;
+    if (revokeId) {
+      const name = adminTokens?.find((t) => t.id === revokeId)?.name || "The agent";
+      void run(async () => {
+        await revokeAdminAgentToken(revokeId);
+        adminTokens = (adminTokens ?? []).filter((t) => t.id !== revokeId);
+        onNotify(`${name} can no longer connect`, "info");
+      }, "Couldn’t revoke the token");
+      return;
+    }
+    if (target.closest("[data-revoke]")) {
+      void run(async () => {
         await revokeAgentToken(slug);
         token = null;
         status = { connected: false, createdAt: null };
         onNotify("Your agent is disconnected", "info");
-      } catch (err) {
-        onNotify(err instanceof Error ? err.message : "Couldn’t disconnect the agent", "error");
-      } finally {
-        busy = false;
-        render();
-      }
+      }, "Couldn’t disconnect the agent");
     }
   });
 
   render();
-  if (!isAdmin) {
+  if (isAdmin) {
+    listAdminAgentTokens()
+      .then((res) => {
+        adminTokens = res.tokens;
+        render();
+      })
+      .catch((err) => {
+        adminTokens = [];
+        render();
+        onNotify(err instanceof Error ? err.message : "Couldn’t load your agent tokens", "error");
+      });
+    window.setTimeout(() => body.querySelector<HTMLInputElement>("[data-agent-name]")?.focus(), 0);
+  } else {
     getAgentTokenStatus(slug)
       .then((s) => {
         status = s;

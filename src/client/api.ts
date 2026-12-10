@@ -8,6 +8,7 @@ import type {
   InlineComment,
   InviteLocale,
   PresenceUser,
+  PublicAdminAgentToken,
   PublicCollaborator,
   SlideWithHtml,
   ThemeManifest,
@@ -474,6 +475,24 @@ export function revokeCollaborator(slug: string, collabId: string): Promise<{ ok
     `/api/decks/${encodeURIComponent(slug)}/collaborators/${encodeURIComponent(collabId)}`,
     { method: "DELETE" },
   );
+}
+
+// ---------- The admin's agent tokens ----------
+
+export function listAdminAgentTokens(): Promise<{ tokens: PublicAdminAgentToken[] }> {
+  return requestJson<{ tokens: PublicAdminAgentToken[] }>("/api/agent-tokens");
+}
+
+/** A token for one of the admin's agents, shown once. */
+export function createAdminAgentToken(name: string): Promise<{ token: string; agentToken: PublicAdminAgentToken }> {
+  return requestJson<{ token: string; agentToken: PublicAdminAgentToken }>("/api/agent-tokens", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function revokeAdminAgentToken(id: string): Promise<{ ok: true }> {
+  return requestJson<{ ok: true }>(`/api/agent-tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 // ---------- Own AI agent (invited people) ----------

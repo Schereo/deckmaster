@@ -69,6 +69,20 @@ export const CollaboratorRecordSchema = z.object({
 export type CollaboratorRecord = z.infer<typeof CollaboratorRecordSchema>;
 
 export const PublicCollaboratorSchema = CollaboratorRecordSchema.omit({ tokenHash: true, agentTokenHash: true });
+
+/**
+ * A token the admin made for one of their own AI agents (store.createAdminAgentToken):
+ * full admin access over MCP, shown under its name, revocable one by one.
+ */
+export const AdminAgentTokenRecordSchema = z.object({
+  id: z.string().regex(/^agt_[a-f0-9]{12}$/),
+  name: z.string().max(40).default(""),
+  tokenHash: z.string().min(16).max(128),
+  createdAt: z.string(),
+});
+export type AdminAgentTokenRecord = z.infer<typeof AdminAgentTokenRecordSchema>;
+export const PublicAdminAgentTokenSchema = AdminAgentTokenRecordSchema.omit({ tokenHash: true });
+export type PublicAdminAgentToken = z.infer<typeof PublicAdminAgentTokenSchema>;
 export type PublicCollaborator = z.infer<typeof PublicCollaboratorSchema>;
 
 export const ActorInfoSchema = z.object({

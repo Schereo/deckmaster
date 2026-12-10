@@ -120,6 +120,28 @@ export function collaboratorAgentIdentity(
   };
 }
 
+/**
+ * One of the admin's own agents, connected with a token made for it. The
+ * name comes with the token (headers cannot change it); the color stays the
+ * same across restarts.
+ */
+export function adminAgentIdentity(req: Request, token: { id: string; name: string }): AgentIdentity {
+  const userAgent = req.headers.get("user-agent") ?? "";
+  const client = clientFromUserAgent(userAgent);
+  const hash = crypto
+    .createHmac("sha256", processKey)
+    .update(`admin-token\u0000${token.id}\u0000${client ?? userAgent}`)
+    .digest();
+  const name = cleanAgentName(token.name) || client || DEFAULT_AGENT_NAME;
+  const colorIndex = crypto.createHash("sha256").update(token.id).digest()[0] % AGENT_COLORS.length;
+  return {
+    sessionId: `${AGENT_SESSION_PREFIX}:${hash.toString("hex").slice(0, 12)}`,
+    name,
+    ...(client && client !== name ? { client } : {}),
+    color: AGENT_COLORS[colorIndex],
+  };
+}
+
 /** For callers without a request (tests, internal use). */
 export const DEFAULT_AGENT: AgentIdentity = Object.freeze({
   sessionId: AGENT_SESSION_PREFIX,
