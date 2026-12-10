@@ -27,7 +27,7 @@ import {
   toShareVariant,
 } from "../shared/share-variant.js";
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
-import { type AuthConfigOptions, type DeckAccessResult, createAuthService } from "./auth.js";
+import { type AuthConfigOptions, type DeckAccessResult, createAuthService, extractBearerToken } from "./auth.js";
 import { CollabHub } from "./collab.js";
 import { readDecktronEnv } from "./env.js";
 import { buildStandaloneHtmlChunks, streamChunks } from "./export-html.js";
@@ -47,7 +47,9 @@ import { getMailStatus, renderInviteEmail, sendMail } from "./mailer.js";
 import { CodexError, createCodexRunnerFromEnv } from "./codex.js";
 import { ASPECT_RATIOS, IMAGE_GEN_LIMITS, type ImageGenerator, createImageGenerator } from "./image-gen.js";
 import { CODEX_TEXT_MODEL_ENV, WORDING_LIMITS, type WordingService, createWordingService } from "./wording.js";
-import { handleMcpRequest } from "./mcp.js";
+import { manifestForRole } from "./access.js";
+import { type AgentIdentity, agentIdentityFromRequest, collaboratorAgentIdentity } from "./agent-identity.js";
+import { ADMIN_MCP_ACCESS, type McpAccess, handleMcpRequest } from "./mcp.js";
 import {
   MAX_ASSET_BYTES,
   MAX_IMPORT_BYTES,
@@ -59,7 +61,7 @@ import {
   importPptxThemeFromBytes,
   uploadAsset,
 } from "./operations.js";
-import { DeckStore, SlideConflictError, StoreError, safeResolve } from "./store.js";
+import { AGENT_TOKEN_PREFIX, DeckStore, SlideConflictError, StoreError, safeResolve } from "./store.js";
 
 export interface CreateAppOptions {
   dataDir: string;
@@ -435,13 +437,7 @@ function resolvePublicBaseUrl(c: Context): string {
  * admin's tags are for admins only, so every manifest that leaves the server
  * for another role, in a response or a live event, goes through here.
  */
-export function manifestForRole<T extends DeckManifest | null | undefined>(
-  manifest: T,
-  role: DeckAccessResult["role"],
-): T {
-  if (!manifest || role === "admin") return manifest;
-  return { ...manifest, shareToken: undefined, tags: [] };
-}
+export { manifestForRole };
 
 /**
  * Anonymous viewers (share link, public deck) always get the share version.
@@ -1011,6 +1007,49 @@ export function createApp(options: CreateAppOptions): Hono {
     // Their open streams get the notice above, then close; reconnecting fails.
     collab.disconnectCollaborator(slug, id);
     return c.json({ ok: true, id });
+  });
+
+  // --- Own agent token (an invited person connects their AI agent) ---
+
+  /** The invited person behind this request, for routes about their own agent. */
+  const requireCollaborator = async (c: Context, slug: string) => {
+    const gate = await requireDeckRole(c, slug, ["editor", "reviewer"]);
+    if ("response" in gate) return gate;
+    if (!gate.access.collaboratorId) return { response: c.json({ error: "Only invited people use agent tokens" }, 403) };
+    return { collaboratorId: gate.access.collaboratorId };
+  };
+
+  app.get("/api/decks/:slug/agent-token", async (c) => {
+    const slug = c.req.param("slug");
+    const gate = await requireCollaborator(c, slug);
+    if ("response" in gate) return gate.response;
+    const record = await store.findCollaboratorById(slug, gate.collaboratorId);
+    return c.json({ connected: Boolean(record?.agentTokenCreatedAt), createdAt: record?.agentTokenCreatedAt ?? null });
+  });
+
+  /** Creates the person's agent token, replacing (and so disconnecting) an earlier one. Shown once. */
+  app.post("/api/decks/:slug/agent-token", async (c) => {
+    const slug = c.req.param("slug");
+    const gate = await requireCollaborator(c, slug);
+    if ("response" in gate) return gate.response;
+    const created = await store.createAgentToken(slug, gate.collaboratorId);
+    if (!created) return c.json({ error: "Invitation not found" }, 404);
+    return c.json(created, 201);
+  });
+
+  app.delete("/api/decks/:slug/agent-token", async (c) => {
+    const slug = c.req.param("slug");
+    const gate = await requireCollaborator(c, slug);
+    if ("response" in gate) return gate.response;
+    await store.revokeAgentToken(slug, gate.collaboratorId);
+    return c.json({ ok: true });
+  });
+
+  /** The admin can disconnect an invited person's agent without revoking the person. */
+  app.delete("/api/decks/:slug/collaborators/:id/agent-token", auth.requireAuth, async (c) => {
+    const revoked = await store.revokeAgentToken(c.req.param("slug"), c.req.param("id"));
+    if (!revoked) return c.json({ error: "No agent connected" }, 404);
+    return c.json({ ok: true });
   });
 
   app.get("/api/decks/:slug/collab/stream", async (c) => {
@@ -1647,10 +1686,44 @@ export function createApp(options: CreateAppOptions): Hono {
 
   // --- MCP Streamable HTTP ---
 
-  app.all("/mcp", auth.requireMcpAuth, async (c) => {
+  /**
+   * Who calls /mcp: the admin with the API token, or an invited person's
+   * agent with their own agent token, limited to that deck and role.
+   */
+  const mcpCaller = async (c: Context): Promise<{ access: McpAccess; agent: AgentIdentity } | null> => {
+    const bearer = extractBearerToken(c);
+    if (bearer?.startsWith(AGENT_TOKEN_PREFIX)) {
+      const found = await store.findCollaboratorByAgentToken(bearer);
+      if (!found) return null;
+      const person = found.collaborator;
+      return {
+        access: {
+          kind: "collaborator",
+          slug: found.slug,
+          role: person.role,
+          collaboratorId: person.id,
+          name: person.name || "Guest",
+        },
+        agent: collaboratorAgentIdentity(c.req.raw, person),
+      };
+    }
+    if (!auth.canMcpAccess(c)) return null;
+    return { access: ADMIN_MCP_ACCESS, agent: agentIdentityFromRequest(c.req.raw, clientAddress(c, trustProxyHops)) };
+  };
+
+  app.all("/mcp", async (c) => {
+    const caller = await mcpCaller(c);
+    if (!caller) return c.json({ error: "Unauthorized" }, 401);
     let response: Response | undefined;
     try {
-      response = await handleMcpRequest(c.req.raw, store, collab, { imageGen, wording, exportQueue });
+      response = await handleMcpRequest(
+        c.req.raw,
+        store,
+        collab,
+        { imageGen, wording, exportQueue },
+        caller.agent,
+        caller.access,
+      );
     } catch (err) {
       if (!bodyWasTooLarge(c)) throw err;
     }

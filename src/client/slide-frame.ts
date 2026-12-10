@@ -107,8 +107,9 @@ body > .slide {
   outline-offset: 4px;
   border-radius: 4px;
 }
-/* What someone else (usually the AI agent) just added or changed. The editor
-   removes the attribute after a few seconds; the outline fades out before. */
+/* What someone else (usually an AI agent) just added or changed. The editor
+   removes the attribute after a few seconds; the outline fades out before.
+   Agent changes take the agent's color (--dm-agent-color on <html>). */
 [data-dm-remote] {
   --dm-remote-color: #f59e0b;
   outline: 4px solid var(--dm-remote-color) !important;
@@ -117,7 +118,7 @@ body > .slide {
 }
 [data-dm-remote-agent] [data-dm-remote="changed"],
 [data-dm-remote-agent][data-dm-remote="changed"],
-[data-dm-remote-agent][data-dm-remote="slide"] { --dm-remote-color: #8b5cf6; }
+[data-dm-remote-agent][data-dm-remote="slide"] { --dm-remote-color: var(--dm-agent-color, #8b5cf6); }
 [data-dm-remote="added"] { --dm-remote-color: #22c55e; }
 body > [data-dm-remote="slide"] { outline-offset: -6px; }
 @keyframes dm-remote-fade {

@@ -10,6 +10,7 @@ import type {
 import { escapeHtml } from "../shared/utils.js";
 import {
   acceptInviteToken,
+  disconnectCollaboratorAgent,
   formatRelativeTime,
   inviteCollaborator,
   listCollaborators,
@@ -25,6 +26,13 @@ import {
 import { icon } from "./ui/icons.js";
 import { enhanceModal } from "./ui/modal.js";
 
+/** The AI agent behind a live change (server: mcp.ts `by`). */
+export interface AgentRef {
+  sessionId: string;
+  name: string;
+  color: string;
+}
+
 export interface CollabCallbacks {
   onPresence?: (users: PresenceUser[]) => void;
   onSlideUpdated?: (payload: {
@@ -33,6 +41,8 @@ export interface CollabCallbacks {
     sourceSessionId?: string;
     /** "agent" when an AI agent made the change over MCP. */
     source?: "agent";
+    /** Which agent, when source is "agent". */
+    agent?: AgentRef;
   }) => void;
   onSlideCreated?: (payload: {
     slide: SlideWithHtml;
@@ -40,6 +50,8 @@ export interface CollabCallbacks {
     sourceSessionId?: string;
     /** "agent" when an AI agent made the change over MCP. */
     source?: "agent";
+    /** Which agent, when source is "agent". */
+    agent?: AgentRef;
   }) => void;
   onSlideDeleted?: (payload: {
     slideId: string;
@@ -47,6 +59,8 @@ export interface CollabCallbacks {
     sourceSessionId?: string;
     /** "agent" when an AI agent made the change over MCP. */
     source?: "agent";
+    /** Which agent, when source is "agent". */
+    agent?: AgentRef;
   }) => void;
   onSlidesReordered?: (payload: {
     slides: DeckManifest["slides"];
@@ -54,6 +68,8 @@ export interface CollabCallbacks {
     sourceSessionId?: string;
     /** "agent" when an AI agent made the change over MCP. */
     source?: "agent";
+    /** Which agent, when source is "agent". */
+    agent?: AgentRef;
   }) => void;
   onDeckUpdated?: (payload: {
     manifest: DeckManifest;
@@ -62,6 +78,8 @@ export interface CollabCallbacks {
     sourceSessionId?: string;
     /** "agent" when an AI agent made the change over MCP. */
     source?: "agent";
+    /** Which agent, when source is "agent". */
+    agent?: AgentRef;
   }) => void;
   onCommentAdded?: (payload: { comment: InlineComment; sourceSessionId?: string }) => void;
   onCommentUpdated?: (payload: { comment: InlineComment; sourceSessionId?: string }) => void;
@@ -148,6 +166,7 @@ export class DeckCollabClient {
         manifest?: DeckManifest;
         sourceSessionId?: string;
         source?: "agent";
+        agent?: AgentRef;
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideUpdated?.(data);
@@ -160,6 +179,7 @@ export class DeckCollabClient {
         manifest?: DeckManifest;
         sourceSessionId?: string;
         source?: "agent";
+        agent?: AgentRef;
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideCreated?.(data);
@@ -172,6 +192,7 @@ export class DeckCollabClient {
         manifest?: DeckManifest;
         sourceSessionId?: string;
         source?: "agent";
+        agent?: AgentRef;
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlideDeleted?.(data);
@@ -184,6 +205,7 @@ export class DeckCollabClient {
         manifest?: DeckManifest;
         sourceSessionId?: string;
         source?: "agent";
+        agent?: AgentRef;
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onSlidesReordered?.(data);
@@ -196,6 +218,8 @@ export class DeckCollabClient {
         deckCss?: string;
         themeCss?: string;
         sourceSessionId?: string;
+        source?: "agent";
+        agent?: AgentRef;
       }>(ev as MessageEvent);
       if (data && data.sourceSessionId !== this.sessionId) {
         this.callbacks.onDeckUpdated?.(data);
@@ -304,9 +328,22 @@ export function isAgentPresence(user: Pick<PresenceUser, "kind">): boolean {
   return user.kind === "agent";
 }
 
-/** Avatar letters: "AI" for an agent, initials for people. */
+/** Avatar letters: initials for people and named agents ("Anna's agent" → "A"), "AI" otherwise. */
 export function presenceInitials(user: Pick<PresenceUser, "kind" | "name" | "email" | "role">): string {
-  return isAgentPresence(user) ? "AI" : getInitials(user.name || user.email || user.role);
+  return isAgentPresence(user) ? agentInitials(user.name) : getInitials(user.name || user.email || user.role);
+}
+
+export function agentInitials(name: string): string {
+  const owner = /^(.+?)['’]s agent$/i.exec(name.trim())?.[1];
+  if (owner) return getInitials(owner);
+  if (!name.trim() || /^ai agent$/i.test(name.trim())) return "AI";
+  return getInitials(name);
+}
+
+/** Inline style for an avatar: the person's or agent's color (agents also tint their ring). */
+export function presenceAvatarStyle(user: Pick<PresenceUser, "kind" | "color">): string {
+  const color = escapeHtml(user.color);
+  return isAgentPresence(user) ? `background:${color};--dm-agent-color:${color}` : `background:${color}`;
 }
 
 export function getInitials(nameOrEmail: string): string {
@@ -496,7 +533,14 @@ export function openCollaboratorsModal(params: {
 
     listEl.innerHTML = "";
     for (const c of collaborators) {
-      const online = presenceUsers.find((p) => p.actorId === c.id);
+      // Their own agent shares their id but does not make them online.
+      const online = presenceUsers.find((p) => p.actorId === c.id && !isAgentPresence(p));
+      const agentAt = presenceUsers.find((p) => p.actorId === c.id && isAgentPresence(p));
+      const agentState = agentAt
+        ? `<span class="dm-ui-collab-agent is-working">Agent working${agentAt.activity ? `: ${escapeHtml(agentAt.activity)}` : ""}</span>`
+        : c.agentTokenCreatedAt
+          ? `<span class="dm-ui-collab-agent">Agent connected ${escapeHtml(formatRelativeTime(c.agentTokenCreatedAt))}</span>`
+          : "";
       const slideNum = online?.slideId ? slideIndexById.get(online.slideId) : undefined;
       const row = document.createElement("div");
       row.className = "dm-ui-collab-row";
@@ -513,7 +557,7 @@ export function openCollaboratorsModal(params: {
                 : c.acceptedAt
                   ? `Joined ${escapeHtml(formatRelativeTime(c.acceptedAt))}`
                   : `Invite pending · ${c.email && mailStatus.configured ? "sent" : "created"} ${escapeHtml(formatRelativeTime(c.createdAt))}`
-            }
+            }${agentState}
           </div>
         </div>
         <div class="dm-ui-collab-actions">
@@ -522,6 +566,11 @@ export function openCollaboratorsModal(params: {
             <option value="reviewer" ${c.role === "reviewer" ? "selected" : ""}>Reviewer</option>
           </select>
           <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-resend="${escapeHtml(c.id)}" title="Creates a fresh personal link and emails it if email is set up">New link</button>
+          ${
+            c.agentTokenCreatedAt
+              ? `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost" data-disconnect-agent="${escapeHtml(c.id)}" title="Their AI agent loses access; they keep theirs">Disconnect agent</button>`
+              : ""
+          }
           <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--ghost dm-ui-btn--danger" data-revoke="${escapeHtml(c.id)}">Remove</button>
         </div>
       `;
@@ -548,6 +597,17 @@ export function openCollaboratorsModal(params: {
           await load();
         } catch (err) {
           onNotify(err instanceof Error ? err.message : "Failed to resend invite", "error");
+        }
+      });
+
+      row.querySelector(`[data-disconnect-agent='${c.id}']`)?.addEventListener("click", async () => {
+        try {
+          await disconnectCollaboratorAgent(slug, c.id);
+          c.agentTokenCreatedAt = undefined;
+          renderCollaborators();
+          onNotify(`Disconnected ${collaboratorLabel(c)}’s agent`, "info");
+        } catch (err) {
+          onNotify(err instanceof Error ? err.message : "Failed to disconnect the agent", "error");
         }
       });
 

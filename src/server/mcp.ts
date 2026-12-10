@@ -3,13 +3,17 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
+  type CollaboratorRole,
   DeckBrandSchema,
   DeckVisibilitySchema,
+  type InlineComment,
   SlideIdSchema,
   SlugSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
+import { manifestForRole } from "./access.js";
+import { type AgentIdentity, DEFAULT_AGENT } from "./agent-identity.js";
 import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import type { SlotQueue } from "./guards.js";
@@ -69,6 +73,57 @@ export interface DeckMcpServices {
   exportQueue?: SlotQueue;
 }
 
+/**
+ * Who is calling. The API token is the admin. A collaborator's own agent
+ * token (store.createAgentToken) opens one deck with that person's role.
+ */
+export type McpAccess =
+  | { kind: "admin" }
+  | { kind: "collaborator"; slug: string; role: CollaboratorRole; collaboratorId: string; name: string };
+
+export const ADMIN_MCP_ACCESS: McpAccess = Object.freeze({ kind: "admin" });
+
+/**
+ * Tools a collaborator's agent may use, with the lowest role for each; they
+ * match what that person may do in the browser. Everything not listed
+ * (themes, creating, copying, deleting or importing decks, bundles, deleting
+ * assets, and the Codex tools that run on the owner's subscription) stays
+ * with the admin and is not even offered to such an agent.
+ */
+const COLLABORATOR_TOOLS: Readonly<Record<string, CollaboratorRole>> = Object.freeze({
+  list_themes: "reviewer",
+  get_theme: "reviewer",
+  list_decks: "reviewer",
+  get_deck: "reviewer",
+  get_slide: "reviewer",
+  list_comments: "reviewer",
+  add_comment: "reviewer",
+  update_comment: "reviewer",
+  resolve_comment: "reviewer",
+  delete_comment: "reviewer",
+  list_assets: "reviewer",
+  get_asset: "reviewer",
+  check_deck: "reviewer",
+  export_html: "reviewer",
+  create_slide: "editor",
+  upsert_slide: "editor",
+  delete_slide: "editor",
+  reorder_slides: "editor",
+  update_deck_meta: "editor",
+  upload_asset: "editor",
+});
+
+export function mcpToolAllowed(access: McpAccess, tool: string): boolean {
+  if (access.kind === "admin") return true;
+  const needed = Object.hasOwn(COLLABORATOR_TOOLS, tool) ? COLLABORATOR_TOOLS[tool] : undefined;
+  if (!needed) return false;
+  return needed === "reviewer" || access.role === "editor";
+}
+
+function ownsComment(comment: InlineComment, actorId: string): boolean {
+  return comment.authorId === actorId;
+}
+
 /** Sent to every MCP client on initialize, so agents without the decktron skill get the essentials. */
 export const MCP_INSTRUCTIONS = [
   "Decktron builds 1920x1080 HTML slide decks. Follow the decktron skill when you have it.",
@@ -82,22 +137,56 @@ export function createDeckMcpServer(
   store: DeckStore,
   collab?: CollabHub,
   services: DeckMcpServices = {},
+  /** Who makes these calls, for the live view of agents (see agent-identity.ts). */
+  agent: AgentIdentity = DEFAULT_AGENT,
+  /** What the caller may do; a collaborator's agent sees only its deck and role. */
+  access: McpAccess = ADMIN_MCP_ACCESS,
 ): McpServer {
   const { imageGen, wording, exportQueue } = services;
   /** Shows people with the deck open what the agent is doing (see CollabHub.agentActivity). */
   const agentAt = (slug: string, slideId: string | null | undefined, activity: string): void =>
-    collab?.agentActivity(slug, { slideId, activity });
+    collab?.agentActivity(slug, { slideId, activity }, agent);
   const agentBusy = <T>(slug: string, slideId: string | null | undefined, activity: string, work: () => Promise<T>) =>
-    collab ? collab.agentBusy(slug, { slideId, activity }, work) : work();
-  /** Marks live events as the agent's, so editors can label and highlight its changes. */
+    collab ? collab.agentBusy(slug, { slideId, activity }, work, agent) : work();
+  /** Marks live events as this agent's, so editors can label and highlight its changes. */
   const source = "agent" as const;
-  const server = new McpServer(
+  const by = { sessionId: agent.sessionId, name: agent.name, color: agent.color };
+  const scoped = access.kind === "collaborator" ? access : null;
+  const instructions = scoped
+    ? [
+        `This connection belongs to ${scoped.name}, invited to the deck "${scoped.slug}" as ${scoped.role}. ` +
+          `It opens that deck only: pass slug "${scoped.slug}" to every tool.` +
+          (scoped.role === "reviewer"
+            ? " As reviewer you can read the deck and add or answer review comments, but not change slides."
+            : " Themes, other decks and image generation stay with the deck owner."),
+        MCP_INSTRUCTIONS,
+      ].join("\n")
+    : MCP_INSTRUCTIONS;
+  const mcp = new McpServer(
     {
       name: "decktron",
       version: "0.1.0",
     },
-    { instructions: MCP_INSTRUCTIONS },
+    { instructions },
   );
+  const registerTool = mcp.registerTool.bind(mcp) as unknown as (name: string, config: unknown, cb: unknown) => unknown;
+  /**
+   * Registers a tool only if this caller may use it, and keeps a
+   * collaborator's agent on its own deck: any other slug is refused before
+   * the tool runs.
+   */
+  const server = {
+    registerTool: ((name: string, config: unknown, cb: (...params: unknown[]) => unknown) => {
+      if (!mcpToolAllowed(access, name)) return undefined;
+      return registerTool(name, config, (...params: unknown[]) => {
+        const args = params[0];
+        if (scoped && typeof args === "object" && args !== null && "slug" in args && args.slug !== scoped.slug) {
+          return errorResult(`This connection only opens the deck "${scoped.slug}".`);
+        }
+        return cb(...params);
+      });
+    }) as unknown as McpServer["registerTool"],
+  };
 
   server.registerTool(
     "list_themes",
@@ -175,7 +264,8 @@ export function createDeckMcpServer(
     async () =>
       runTool(async () => {
         // The compact list needs no thumbnails, so no slide or CSS files are read.
-        const decks = await store.listDecks({ previews: false });
+        const all = await store.listDecks({ previews: false });
+        const decks = scoped ? all.filter((d) => d.slug === scoped.slug) : all;
         const compact = decks.map((d) => ({
           slug: d.slug,
           title: d.title,
@@ -183,7 +273,7 @@ export function createDeckMcpServer(
           author: d.author,
           theme: d.theme,
           visibility: d.visibility,
-          tags: d.tags,
+          tags: scoped ? [] : d.tags,
           slideCount: d.slideCount,
           openCommentCount: d.openCommentCount,
           createdAt: d.createdAt,
@@ -206,7 +296,7 @@ export function createDeckMcpServer(
         const deck = await store.getFullDeck(slug);
         if (!deck) return errorResult(`Deck "${slug}" not found`);
         agentAt(slug, null, "Reading the deck");
-        return jsonResult(deck);
+        return jsonResult(scoped ? { ...deck, manifest: manifestForRole(deck.manifest, scoped.role) } : deck);
       }),
   );
 
@@ -295,6 +385,11 @@ export function createDeckMcpServer(
       deckCss,
     }) =>
       runTool(async () => {
+        // As in the browser: editors may not touch sharing or tags.
+        if (scoped && (visibility !== undefined || shareToken !== undefined || regenerateShareToken !== undefined)) {
+          return errorResult("Only the deck owner may change visibility or share links.");
+        }
+        if (scoped && tags !== undefined) return errorResult("Only the deck owner may change tags.");
         const updated = await store.updateDeckManifest(
           slug,
           {
@@ -320,9 +415,10 @@ export function createDeckMcpServer(
           deckCss: updated.deckCss,
           themeCss: updated.themeCss,
           source,
+          agent: by,
         });
         scheduleGitCommit(store.dataDir, `mcp: update deck ${slug}`);
-        return jsonResult(updated);
+        return jsonResult(scoped ? { ...updated, manifest: manifestForRole(updated.manifest, scoped.role) } : updated);
       }),
   );
 
@@ -390,7 +486,7 @@ export function createDeckMcpServer(
         if (!slide) return errorResult(`Deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
         agentAt(slug, slide.id, "Added a slide");
-        collab?.broadcast(slug, "slide_created", { slide, manifest, source });
+        collab?.broadcast(slug, "slide_created", { slide, manifest, source, agent: by });
         scheduleGitCommit(store.dataDir, `mcp: create slide ${slug}/${slide.id}`);
         return jsonResult(slide);
       }),
@@ -445,7 +541,7 @@ export function createDeckMcpServer(
         if (!slide) return errorResult(`Deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
         agentAt(slug, slideId, "Edited slide");
-        collab?.broadcast(slug, "slide_updated", { slide, manifest, source });
+        collab?.broadcast(slug, "slide_updated", { slide, manifest, source, agent: by });
         scheduleGitCommit(store.dataDir, `mcp: upsert slide ${slug}/${slideId}`);
         return jsonResult(slide);
       }),
@@ -466,7 +562,7 @@ export function createDeckMcpServer(
         if (!deleted) return errorResult(`Slide "${slideId}" in deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
         agentAt(slug, null, "Deleted a slide");
-        collab?.broadcast(slug, "slide_deleted", { slideId, manifest, source });
+        collab?.broadcast(slug, "slide_deleted", { slideId, manifest, source, agent: by });
         scheduleGitCommit(store.dataDir, `mcp: delete slide ${slug}/${slideId}`);
         return jsonResult({ ok: true, slug, slideId });
       }),
@@ -486,7 +582,7 @@ export function createDeckMcpServer(
         const manifest = await store.reorderSlides(slug, slideIds);
         if (!manifest) return errorResult(`Deck "${slug}" not found`);
         agentAt(slug, null, "Reordered slides");
-        collab?.broadcast(slug, "slides_reordered", { slides: manifest.slides, manifest, source });
+        collab?.broadcast(slug, "slides_reordered", { slides: manifest.slides, manifest, source, agent: by });
         scheduleGitCommit(store.dataDir, `mcp: reorder slides ${slug}`);
         return jsonResult({ ok: true, slug, slides: manifest.slides });
       }),
@@ -561,8 +657,14 @@ export function createDeckMcpServer(
     },
     async ({ slug, ...input }) =>
       runTool(async () => {
-        // MCP callers hold the API token, i.e. act as the admin.
-        const comment = await store.addComment(slug, { ...input, authorId: "admin" });
+        // The API token is the admin, who may sign with any name. A
+        // collaborator's agent always writes as that person.
+        const comment = await store.addComment(
+          slug,
+          scoped
+            ? { ...input, author: scoped.name, authorId: scoped.collaboratorId }
+            : { ...input, authorId: "admin" },
+        );
         if (!comment) return errorResult(`Deck "${slug}" not found`);
         agentAt(slug, comment.slideId, "Left a comment");
         collab?.broadcast(slug, "comment_added", { comment });
@@ -584,7 +686,12 @@ export function createDeckMcpServer(
     },
     async ({ slug, commentId, body, status }) =>
       runTool(async () => {
-        const updated = await store.updateComment(slug, commentId, { body, status });
+        // As in the browser: anyone may resolve or reopen, only the author or the admin may reword.
+        const updated = await store.updateComment(slug, commentId, { body, status }, (existing) => {
+          if (scoped && body !== undefined && body !== existing.body && !ownsComment(existing, scoped.collaboratorId)) {
+            throw new StoreError(403, "You can only edit the text of your own comments");
+          }
+        });
         if (!updated) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
         collab?.broadcast(slug, "comment_updated", { comment: updated });
         scheduleGitCommit(store.dataDir, `mcp: update comment ${slug}/${commentId}`);
@@ -603,7 +710,12 @@ export function createDeckMcpServer(
     },
     async ({ slug, commentId }) =>
       runTool(async () => {
-        const deleted = await store.deleteComment(slug, commentId);
+        // As in the browser: reviewers delete only their own comments.
+        const deleted = await store.deleteComment(slug, commentId, (existing) => {
+          if (scoped?.role === "reviewer" && !ownsComment(existing, scoped.collaboratorId)) {
+            throw new StoreError(403, "Reviewers can only delete their own comments");
+          }
+        });
         if (!deleted) return errorResult(`Comment "${commentId}" in deck "${slug}" not found`);
         collab?.broadcast(slug, "comment_deleted", { id: commentId });
         scheduleGitCommit(store.dataDir, `mcp: delete comment ${slug}/${commentId}`);
@@ -759,7 +871,7 @@ export function createDeckMcpServer(
           if (result.appliedSlides.length) {
             const manifest = await store.getDeckManifest(slug);
             for (const slide of result.appliedSlides) {
-              collab?.broadcast(slug, "slide_updated", { slide, manifest, source });
+              collab?.broadcast(slug, "slide_updated", { slide, manifest, source, agent: by });
             }
             scheduleGitCommit(store.dataDir, `mcp: improve wording of ${result.appliedSlides.length} slide(s) in ${slug}`);
           }
@@ -933,7 +1045,7 @@ export function createDeckMcpServer(
       }),
   );
 
-  return server;
+  return mcp;
 }
 
 /**
@@ -945,6 +1057,8 @@ export async function handleMcpRequest(
   store: DeckStore,
   collab?: CollabHub,
   services: DeckMcpServices = {},
+  agent: AgentIdentity = DEFAULT_AGENT,
+  access: McpAccess = ADMIN_MCP_ACCESS,
 ): Promise<Response> {
   let transportReq = req;
   if (req.method === "POST") {
@@ -965,7 +1079,7 @@ export async function handleMcpRequest(
     }
   }
 
-  const server = createDeckMcpServer(store, collab, services);
+  const server = createDeckMcpServer(store, collab, services, agent, access);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

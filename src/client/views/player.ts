@@ -25,10 +25,12 @@ import {
   updateComment,
   updateDeck,
 } from "../api.js";
+import { openAgentConnectModal } from "../agent-connect.js";
 import {
   DeckCollabClient,
   isAgentPresence,
   openCollaboratorsModal,
+  presenceAvatarStyle,
   presenceInitials,
 } from "../collab.js";
 import {
@@ -114,6 +116,7 @@ export class PlayerView {
   private presenceUsers: PresenceUser[] = [];
   private collabConnected = false;
   private closeInviteModalFn: (() => void) | null = null;
+  private closeAgentModalFn: (() => void) | null = null;
   private themeUnsubs: Array<() => void> = [];
 
   constructor(mountEl: HTMLElement, opts: PlayerViewOptions) {
@@ -204,6 +207,8 @@ export class PlayerView {
     this.stackedObserver = null;
     this.closeInviteModalFn?.();
     this.closeInviteModalFn = null;
+    this.closeAgentModalFn?.();
+    this.closeAgentModalFn = null;
     if (this.collabClient) {
       this.collabClient.destroy();
       this.collabClient = null;
@@ -939,7 +944,7 @@ export class PlayerView {
           const tip = `${u.name} (${u.role})${slideIdx > 0 ? ` · Slide ${slideIdx}` : ""}`;
           return `<span class="dm-ui-avatar dm-ui-avatar--sm${
             isAgentPresence(u) ? " dm-ui-avatar--agent" : ""
-          }" style="background:${escapeHtml(u.color)}" title="${escapeHtml(
+          }" style="${presenceAvatarStyle(u)}" title="${escapeHtml(
             isAgentPresence(u) && u.activity ? `${tip} · ${u.activity}` : tip,
           )}">${escapeHtml(presenceInitials(u))}</span>`;
         })
@@ -1090,9 +1095,14 @@ export class PlayerView {
             }</p>`
       }
       ${
-        isAdmin
+        isAdmin || this.canConnectAgent()
           ? `<div class="dm-ui-popover-sep"></div>
-             <button type="button" class="dm-ui-btn dm-ui-btn--block" data-share="invite">${icon("plus", 15)}Invite people</button>`
+             ${isAdmin ? `<button type="button" class="dm-ui-btn dm-ui-btn--block" data-share="invite">${icon("plus", 15)}Invite people</button>` : ""}
+             ${
+               this.canConnectAgent()
+                 ? `<button type="button" class="dm-ui-btn dm-ui-btn--block" data-share="agent">${icon("sparkle", 15)}Connect your AI agent</button>`
+                 : ""
+             }`
           : ""
       }
     `;
@@ -1151,6 +1161,29 @@ export class PlayerView {
       this.closePopover();
       void this.openInviteModal();
     });
+
+    pop.querySelector("[data-share='agent']")?.addEventListener("click", () => {
+      this.closePopover();
+      this.openAgentModal();
+    });
+  }
+
+  /** The admin and invited people can connect an AI agent; anonymous viewers cannot. */
+  private canConnectAgent(): boolean {
+    const role = this.deck?.accessRole;
+    return !this.opts.shareVariant && (role === undefined || role === "admin" || role === "editor" || role === "reviewer");
+  }
+
+  private openAgentModal(): void {
+    if (!this.deck || !this.canConnectAgent()) return;
+    this.closeAgentModalFn?.();
+    this.closeAgentModalFn = openAgentConnectModal({
+      slug: this.deck.manifest.slug,
+      deckTitle: this.deck.manifest.title,
+      role: this.deck.accessRole ?? "admin",
+      personName: this.deck.currentActor?.name,
+      onNotify: this.opts.onNotify,
+    });
   }
 
   private startCollabClient(): void {
@@ -1165,7 +1198,7 @@ export class PlayerView {
         this.renderHudAvatars();
         this.editorStudio?.setPresenceUsers(users, this.collabClient?.sessionId ?? null);
       },
-      onSlideUpdated: ({ slide, manifest, source }) => {
+      onSlideUpdated: ({ slide, manifest, source, agent }) => {
         if (!this.deck) return;
         const idx = this.deck.slides.findIndex((s) => s.id === slide.id);
         // The editor shares this deck object; it needs the old version to show what changed.
@@ -1176,16 +1209,16 @@ export class PlayerView {
         }
         if (manifest) this.deck.manifest = manifest;
         if (this.editMode && this.editorStudio) {
-          this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, previous });
+          this.editorStudio.applyRemoteSlideUpdate(slide, manifest, { source, agent, previous });
           // Hiding or showing the open slide changes how the URL names it.
           this.syncUrl();
         } else if (!this.opts.print) {
           this.renderPlayerMode();
         }
       },
-      onSlideCreated: ({ slide, source }) => {
+      onSlideCreated: ({ slide, source, agent }) => {
         void this.reloadDeckFromRemote().then((fresh) => {
-          if (fresh && this.editMode) this.editorStudio?.noteRemoteSlideCreated(slide.id, source);
+          if (fresh && this.editMode) this.editorStudio?.noteRemoteSlideCreated(slide.id, source, agent);
         });
       },
       onSlideDeleted: () => {
@@ -1584,6 +1617,7 @@ export class PlayerView {
       onOpenInvite: () => {
         void this.openInviteModal();
       },
+      onConnectAgent: () => this.openAgentModal(),
       onPinModeToggle: () => this.togglePinMode(),
       onExitEdit: () => {
         void this.exitEditMode();

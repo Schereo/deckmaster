@@ -23,6 +23,16 @@ Decktron serves a **Streamable HTTP MCP server** at `/mcp` authenticated with `A
 | Export single-file HTML | `GET …/export/html` (`?variant=share` for the share version) | `export_html` (`variant: "share"`) |
 | Sync bundle | `GET …/sync/bundle`, `POST …/sync/import` | `export_deck_bundle`, `import_deck_bundle` |
 
+### Several agents, and agents of invited people
+
+- **Names and colors:** every agent shows in the editor with a name, color and avatar of its own. It names itself with `?agent=<name>` on the MCP URL (URL-encoded, any language) or an `X-Decktron-Agent` header (Latin-1 or UTF-8 bytes); otherwise the client is read from the `User-Agent` (Claude Code, Codex, Cursor, …), falling back to “AI Agent”. Names are cut to 40 printable characters. Agents with the same name are kept apart by a hash of where their requests come from, keyed with a secret that never leaves the server process, so no address reaches other people. The editor's agent bar has a row per agent, labels on the canvas and entries in **Changes** say whose change it is, and **Follow only** follows one agent.
+- **Personal agent tokens:** an invited editor or reviewer opens **Share › Connect your AI agent** and creates a token (`POST /api/decks/:slug/agent-token`; `GET` shows whether one exists, `DELETE` removes it). The token is shown once, only its hash is stored, and a new one replaces the old. It is accepted on `/mcp` only, never by the REST API. The agent:
+  - opens only that deck: `list_decks` lists just it, and a call with any other `slug` is refused;
+  - gets only the tools of the person's role (checked on every call, so a role change applies at once). Reviewers get `list_themes`, `get_theme`, `list_decks`, `get_deck`, `get_slide`, the comment tools, `list_assets`, `get_asset`, `check_deck` and `export_html`. Editors also get `create_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`, `update_deck_meta` (no visibility, share link or tags) and `upload_asset`. Everything else, including `generate_image`, `improve_wording` and `delete_asset`, is not offered;
+  - comments as the person (their name and id, whatever `author` it sends) and follows the browser rules: only the author rewords a comment, and reviewers delete only their own;
+  - is shown as “<Name>'s agent” in the person's color, whatever name it sends;
+  - stops working when the admin removes the person (its presence goes too), when the invitation expires, or with **Disconnect agent** (person: `DELETE /api/decks/:slug/agent-token`; admin: `DELETE /api/decks/:slug/collaborators/:id/agent-token`).
+
 *PDF and PowerPoint (`.pptx`) export render inside the browser studio and are not run headlessly. **Export → PDF** downloads a 16:9 file without margins (one image per slide at 3840×2160, links stay clickable); **Export → Print layout** (`?print`) opens the browser's print dialog for a PDF with selectable text.* `generate_image` and `improve_wording` optionally use the bundled Codex CLI under a server ChatGPT login; see [DEPLOYMENT.md, step 5d](../DEPLOYMENT.md#5d-image-generation-over-a-chatgpt-subscription-optional).*
 
 ---
@@ -122,7 +132,7 @@ decktron/
 
 - **Sandboxed Slides:** Every slide renders inside an `<iframe sandbox="allow-same-origin">` so authored HTML/CSS cannot execute scripts or leak styles into the app shell. Uploaded assets and HTML exports are served with `Content-Security-Policy: sandbox`.
 - **Deck Visibility:** `public` (listed & readable by anyone), `unlisted` (accessible only via `shareToken`), or `private` (accessible only to admins, invited collaborators, or Bearer API token holders). Tags and `shareToken` are stripped from non-admin payloads.
-- **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKTRON_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKTRON_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`). Legacy `DECKMASTER_*` variable names are also accepted as fallbacks.
+- **Authentication:** Admin sessions use HMAC-SHA256 signed `HttpOnly` cookies (`DECKTRON_SESSION_SECRET`); remote automation uses Bearer tokens (`DECKTRON_API_TOKEN`); collaborators use revocable per-deck Magic Links (`?invite=<token>`), and their AI agents personal per-deck MCP tokens limited to their role (see [Several agents](#several-agents-and-agents-of-invited-people)). Legacy `DECKMASTER_*` variable names are also accepted as fallbacks.
 
 See **[SECURITY.md](../SECURITY.md)** for full details and vulnerability reporting.
 

@@ -476,6 +476,36 @@ export function revokeCollaborator(slug: string, collabId: string): Promise<{ ok
   );
 }
 
+// ---------- Own AI agent (invited people) ----------
+
+export interface AgentTokenStatus {
+  connected: boolean;
+  createdAt: string | null;
+}
+
+export function getAgentTokenStatus(slug: string): Promise<AgentTokenStatus> {
+  return requestJson<AgentTokenStatus>(`/api/decks/${encodeURIComponent(slug)}/agent-token`);
+}
+
+/** A new token for the signed-in invitee's agent; replaces (disconnects) an earlier one. Shown once. */
+export function createAgentToken(slug: string): Promise<{ token: string; createdAt: string }> {
+  return requestJson<{ token: string; createdAt: string }>(`/api/decks/${encodeURIComponent(slug)}/agent-token`, {
+    method: "POST",
+  });
+}
+
+export function revokeAgentToken(slug: string): Promise<{ ok: true }> {
+  return requestJson<{ ok: true }>(`/api/decks/${encodeURIComponent(slug)}/agent-token`, { method: "DELETE" });
+}
+
+/** Admin: takes an invited person's agent offline without removing the person. */
+export function disconnectCollaboratorAgent(slug: string, collabId: string): Promise<{ ok: true }> {
+  return requestJson<{ ok: true }>(
+    `/api/decks/${encodeURIComponent(slug)}/collaborators/${encodeURIComponent(collabId)}/agent-token`,
+    { method: "DELETE" },
+  );
+}
+
 export function previewInviteToken(slug: string, token: string): Promise<InviteTokenPreview> {
   return requestJson<InviteTokenPreview>(
     `/api/invites/preview?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`,
