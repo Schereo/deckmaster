@@ -17,7 +17,8 @@ import {
  * - a bar above the canvas with what each agent does now and where, each in
  *   its own color and name (several people can bring their own agent),
  * - "Follow agent": visits the slides it changes one after another, with
- *   time to look at each, instead of jumping through a burst of edits,
+ *   time to look at each, instead of jumping through a burst of edits (only
+ *   while the tab is in front),
  * - on the canvas, outlines of added and edited elements, and above edited
  *   text what it said before,
  * - a list of all its changes in this session with word-level before/after,
@@ -313,8 +314,10 @@ export class AgentActivity {
       while (this.queue.length && !this.destroyed && this.follow) {
         const slideId = this.queue.shift()!;
         if (!this.host.slides().some((s) => s.id === slideId)) continue;
-        if (!this.host.canAutoNavigate()) {
-          // You are working on a slide: the dots in the slide list keep the rest.
+        // Not while you work on a slide, and not in a background tab: nobody
+        // would see the tour there, and the others on the deck would see you
+        // wander along with the agent. The dots in the slide list keep the rest.
+        if (!this.host.canAutoNavigate() || document.visibilityState === "hidden") {
           this.queue = [];
           break;
         }
