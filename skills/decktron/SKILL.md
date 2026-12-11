@@ -282,6 +282,7 @@ Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`,
 - **Roles:** Admins can invite per-deck **Editors** (live Studio editing, slide edits, pins) and **Reviewers** (live view & comment pins only) via **Share → Invite Collaborators** or `+ Invite` in Edit Studio.
 - **Bilingual Email Invites & Magic Links:** Invites render HTML + plain-text emails in **English** or **Deutsch** (via `RESEND_API_KEY` or `SMTP_*`), with an always-available copyable Magic Link fallback (`?invite=<token>`). An address is needed only to send by email; a link-only invite needs neither address nor name, and the invitee enters a name when accepting.
 - **Live Presence & Conflict Protection:** Connected viewers/editors stream updates in real time over SSE (`/collab/stream`)—including `decktron push` and MCP edits—while slide saves send `baseRevision` and open a 3-way conflict resolver on `409 SLIDE_CONFLICT`.
+- **Who is really there:** the avatars in the editor bar and the presentation bar show each person once, with a dot: green when they typed, clicked or scrolled in the last two minutes, amber when their tab is open but untouched, grey when the tab is in the background. Hover, focus or tap an avatar for a card with name, role, status, when they were last active, their slide (with **Go there** in the editor) and how many tabs they have open. Your own other tabs are left out.
 
 ---
 

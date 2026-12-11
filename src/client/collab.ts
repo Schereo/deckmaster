@@ -25,6 +25,7 @@ import {
 } from "./api.js";
 import { icon } from "./ui/icons.js";
 import { enhanceModal } from "./ui/modal.js";
+import { msSinceUserActivity, noteUserActivity, onUserActivityResume, watchUserActivity } from "./user-activity.js";
 
 /** The AI agent behind a live change (server: mcp.ts `by`). */
 export interface AgentRef {
@@ -96,6 +97,19 @@ function createTabSessionId(): string {
   return `sess_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 }
 
+/** How far this computer's clock is ahead of the server's, from the last presence update. */
+let serverClockOffsetMs = 0;
+
+function noteServerTime(iso: string | undefined): void {
+  const server = iso ? Date.parse(iso) : Number.NaN;
+  if (Number.isFinite(server)) serverClockOffsetMs = Date.now() - server;
+}
+
+/** The server's time now, for "last active 3 min ago" from server timestamps. */
+export function serverNow(): number {
+  return Date.now() - serverClockOffsetMs;
+}
+
 export class DeckCollabClient {
   readonly slug: string;
   readonly sessionId: string;
@@ -106,6 +120,7 @@ export class DeckCollabClient {
   private currentMode: "viewing" | "editing" = "viewing";
   private presenceUsers: PresenceUser[] = [];
   private destroyed = false;
+  private stopResumeWatch: (() => void) | null = null;
 
   constructor(slug: string, callbacks: CollabCallbacks = {}) {
     this.slug = slug;
@@ -153,7 +168,8 @@ export class DeckCollabClient {
     };
 
     es.addEventListener("presence", (ev) => {
-      const data = parseJson<{ users?: PresenceUser[] }>(ev as MessageEvent);
+      const data = parseJson<{ users?: PresenceUser[]; now?: string }>(ev as MessageEvent);
+      noteServerTime(data?.now);
       if (data?.users) {
         this.presenceUsers = data.users;
         this.callbacks.onPresence?.(data.users);
@@ -263,7 +279,17 @@ export class DeckCollabClient {
     }, 15_000);
 
     window.addEventListener("pagehide", this.handlePageHide);
+    // Others see at once when this tab goes to the background, or someone comes back to it.
+    watchUserActivity(window);
+    this.stopResumeWatch = onUserActivityResume(() => void this.pushPresence());
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
   }
+
+  private handleVisibilityChange = (): void => {
+    // Switching back to the tab is using it, even before the first click.
+    if (document.visibilityState === "visible") noteUserActivity();
+    void this.pushPresence();
+  };
 
   updateState(slideId: string | null, mode: "viewing" | "editing"): void {
     const changed = this.currentSlideId !== slideId || this.currentMode !== mode;
@@ -281,7 +307,10 @@ export class DeckCollabClient {
         sessionId: this.sessionId,
         slideId: this.currentSlideId,
         mode: this.currentMode,
+        idleMs: Math.round(msSinceUserActivity()),
+        hidden: document.visibilityState === "hidden",
       });
+      noteServerTime(res.now);
       this.presenceUsers = res.users;
       this.callbacks.onPresence?.(res.users);
     } catch {
@@ -306,6 +335,9 @@ export class DeckCollabClient {
     if (this.destroyed) return;
     this.destroyed = true;
     window.removeEventListener("pagehide", this.handlePageHide);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    this.stopResumeWatch?.();
+    this.stopResumeWatch = null;
     if (this.heartbeatTimer !== null) {
       window.clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

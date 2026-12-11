@@ -21,6 +21,7 @@
 import type { DeckManifest, SlideWithHtml } from "../shared/schema.js";
 import { buildSlideMarkup, buildTokenOverrideCss, type SlideMarkupOptions } from "./api.js";
 import slideBaseCss from "./styles/slide-base.css?inline";
+import { watchUserActivity } from "./user-activity.js";
 
 export interface DeckStyles {
   themeCss: string;
@@ -246,6 +247,8 @@ export class SlideFrame {
         `</head><body></body></html>`,
     );
     doc.close();
+    // Typing and clicking on the canvas happen in here, not in the app document.
+    watchUserActivity(doc);
 
     const style = (name: string): HTMLStyleElement =>
       doc.querySelector(`style[data-dm="${name}"]`) as HTMLStyleElement;

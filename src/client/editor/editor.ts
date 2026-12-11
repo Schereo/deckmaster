@@ -28,6 +28,7 @@ import {
   uploadAsset,
 } from "../api.js";
 import { type AgentRef, isAgentPresence, presenceAvatarStyle, presenceInitials } from "../collab.js";
+import { PresenceStack } from "../ui/presence-stack.js";
 import {
   createSlideFrame,
   holeClipPath,
@@ -294,6 +295,7 @@ export class EditorStudio {
   private agentBarEl!: HTMLElement;
   /** What an AI agent does on the deck: bar, following, highlights, change list. */
   private agentActivity!: AgentActivity;
+  private presenceStack: PresenceStack | null = null;
   private pinBtnEl!: HTMLButtonElement;
   private assetInputEl!: HTMLInputElement;
   private formatColorInputEl!: HTMLInputElement;
@@ -500,30 +502,8 @@ export class EditorStudio {
     if (this.destroyed) return;
     const others = this.getOtherPresenceUsers();
 
-    // Topbar avatar stack
-    if (this.topAvatarsEl) {
-      if (others.length === 0) {
-        this.topAvatarsEl.innerHTML = "";
-      } else {
-        const visible = others.slice(0, 5);
-        const extra = others.length - visible.length;
-        this.topAvatarsEl.innerHTML =
-          visible
-            .map((u) => {
-              const sIdx = u.slideId
-                ? this.deck.slides.findIndex((s) => s.id === u.slideId) + 1
-                : 0;
-              const tip = isAgentPresence(u)
-                ? `${u.name}${sIdx > 0 ? ` · Slide ${sIdx}` : ""} · ${u.activity || "working"}`
-                : `${u.name} (${u.role})${sIdx > 0 ? ` · Slide ${sIdx}` : ""} · ${u.mode}`;
-              return `<span class="${avatarClass(u, "sm")}" style="${presenceAvatarStyle(u)}" title="${escapeHtml(tip)}">${escapeHtml(presenceInitials(u))}</span>`;
-            })
-            .join("") +
-          (extra > 0
-            ? `<span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--more">+${extra}</span>`
-            : "");
-      }
-    }
+    // Topbar avatar stack, with a card per person on hover
+    this.presenceStack?.render();
 
     // Filmstrip presence badges
     if (this.filmstripListEl) {
@@ -667,6 +647,7 @@ export class EditorStudio {
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("focus", this.handleWindowFocus);
     this.agentActivity.destroy();
+    this.presenceStack?.destroy();
     this.rootEl.remove();
   }
 
@@ -795,6 +776,20 @@ export class EditorStudio {
     this.topAvatarsEl = this.rootEl.querySelector("[data-top='avatars']") as HTMLElement;
     this.collabBannerEl = this.rootEl.querySelector("[data-el='collab-banner']") as HTMLElement;
     this.agentBarEl = this.rootEl.querySelector("[data-el='agent-bar']") as HTMLElement;
+    this.presenceStack = new PresenceStack(this.topAvatarsEl, {
+      users: () => this.presenceUsers,
+      selfSessionId: () => this.collabSessionId,
+      max: 5,
+      slideInfo: (slideId) => {
+        const idx = this.deck.slides.findIndex((s) => s.id === slideId);
+        return idx >= 0 ? { number: idx + 1, title: this.deck.slides[idx].title } : null;
+      },
+      currentSlideId: () => this.activeSlide?.id ?? null,
+      goToSlide: (slideId) => {
+        const idx = this.deck.slides.findIndex((s) => s.id === slideId);
+        if (idx >= 0 && !this.destroyed) void this.switchSlide(idx);
+      },
+    });
     this.agentActivity = new AgentActivity(
       {
         slides: () => this.deck.slides,

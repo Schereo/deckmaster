@@ -3170,6 +3170,193 @@ body:not(.dm-deck):not(.dm-stacked) {
   padding: 0 6px 0 4px;
 }
 
+/* Presence avatars are buttons: hover, focus or tap one for its card. */
+.dm-ui-presence-avatar {
+  position: relative;
+  border: 0;
+  padding: 0;
+  cursor: default;
+  transition: opacity 0.2s var(--dm-ui-ease), filter 0.2s var(--dm-ui-ease);
+}
+
+/* Less overlap than plain avatars: each one's status dot sits over the next. */
+.dm-ui-avatar-stack .dm-ui-presence-avatar + .dm-ui-presence-avatar {
+  margin-left: -3px;
+}
+
+.dm-ui-presence-avatar:focus-visible {
+  outline: 2px solid var(--dm-ui-accent);
+  outline-offset: 2px;
+}
+
+/* Only someone at work right now shows at full strength. */
+.dm-ui-presence-avatar.is-idle {
+  opacity: 0.72;
+}
+
+.dm-ui-presence-avatar.is-away {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.dm-ui-presence-avatar:hover,
+.dm-ui-presence-avatar[aria-expanded="true"] {
+  opacity: 1;
+  filter: none;
+}
+
+.dm-ui-presence-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dm-ui-text-4);
+}
+
+.dm-ui-presence-dot[data-status="active"],
+.dm-ui-presence-dot[data-status="online"] {
+  background: #22c55e;
+}
+
+.dm-ui-presence-dot[data-status="idle"] {
+  background: #f59e0b;
+}
+
+.dm-ui-presence-dot[data-status="working"] {
+  background: var(--dm-agent-color, #8b5cf6);
+}
+
+.dm-ui-presence-avatar .dm-ui-presence-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  box-shadow: 0 0 0 2px var(--dm-ui-panel);
+}
+
+/* "Tab open" without activity data: a ring, not a filled dot. */
+.dm-ui-presence-dot[data-status="online"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px #22c55e;
+}
+
+.dm-ui-presence-avatar .dm-ui-presence-dot[data-status="online"] {
+  background: var(--dm-ui-panel);
+  box-shadow: inset 0 0 0 2px #22c55e, 0 0 0 2px var(--dm-ui-panel);
+}
+
+.dm-ui-presence-card {
+  z-index: var(--dm-ui-z-popover);
+  width: 260px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+  display: grid;
+  /* One column that never grows past the card: long slide titles get an ellipsis. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.dm-ui-presence-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.dm-ui-presence-card-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+  animation: none !important;
+}
+
+.dm-ui-presence-card-who {
+  min-width: 0;
+}
+
+.dm-ui-presence-card-name {
+  overflow: hidden;
+  color: var(--dm-ui-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-ui-presence-card-role,
+.dm-ui-presence-card-meta {
+  color: var(--dm-ui-text-3);
+  font-size: 12px;
+}
+
+.dm-ui-presence-card-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dm-ui-text-1);
+  font-weight: 500;
+}
+
+.dm-ui-presence-card-where {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dm-ui-line-1);
+  font-size: 12px;
+}
+
+.dm-ui-presence-card-slide {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-ui-presence-card-slide span {
+  color: var(--dm-ui-text-3);
+}
+
+.dm-ui-presence-card-list {
+  display: grid;
+  gap: 8px;
+}
+
+.dm-ui-presence-card-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+}
+
+.dm-ui-presence-card-row-name {
+  overflow: hidden;
+  color: var(--dm-ui-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-ui-presence-card-row-status {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dm-ui-text-3);
+  font-size: 12px;
+}
+
+.dm-ui-presence-card-row-status .dm-ui-presence-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.dm-ui-presence-card-row .dm-ui-avatar {
+  grid-row: span 2;
+  animation: none !important;
+}
+
 .dm-ui-studio-topbar .dm-ui-avatar-stack:not(:empty) {
   margin-right: 6px;
 }

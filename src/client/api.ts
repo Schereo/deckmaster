@@ -551,10 +551,14 @@ export function sendPresence(
     sessionId: string;
     slideId?: string | null;
     mode?: "viewing" | "editing";
+    /** Milliseconds since the person last used this tab. */
+    idleMs?: number;
+    /** The tab is in the background. */
+    hidden?: boolean;
     leave?: boolean;
   },
-): Promise<{ ok: true; users: PresenceUser[] }> {
-  return requestJson<{ ok: true; users: PresenceUser[] }>(
+): Promise<{ ok: true; users: PresenceUser[]; now?: string }> {
+  return requestJson<{ ok: true; users: PresenceUser[]; now?: string }>(
     `/api/decks/${encodeURIComponent(slug)}/collab/presence`,
     {
       method: "POST",

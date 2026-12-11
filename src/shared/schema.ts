@@ -109,6 +109,13 @@ export const PresenceUserSchema = z.object({
   activity: z.string().max(120).optional(),
   /** For agents: the client program (e.g. "Claude Code") when it is not already the name. */
   client: z.string().max(60).optional(),
+  /**
+   * When the person last used the page (typed, clicked, scrolled), in server
+   * time; for agents, their last tool call. Missing from clients that predate it.
+   */
+  lastActiveAt: z.string().optional(),
+  /** The tab is open but in the background (another tab, a minimized window). */
+  hidden: z.boolean().optional(),
   updatedAt: z.string(),
 });
 export type PresenceUser = z.infer<typeof PresenceUserSchema>;
