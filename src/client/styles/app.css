@@ -2022,8 +2022,64 @@ body.dm-presenting {
 
 .dm-ui-presenter-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 560px);
+  grid-template-columns: minmax(0, 1fr) 14px var(--dm-presenter-side, clamp(300px, 30vw, 560px));
   min-height: 0;
+}
+
+/* Between the notes and the slides: drag to size the slides. */
+.dm-ui-presenter-divider {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.dm-ui-presenter-divider::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  bottom: 20px;
+  left: 50%;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--dm-ui-line-1);
+  transform: translateX(-50%);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.dm-ui-presenter-divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 44px;
+  border-radius: 3px;
+  background: var(--dm-ui-line-3);
+  transform: translate(-50%, -50%);
+  transition: background-color 0.15s ease;
+}
+
+.dm-ui-presenter-divider:hover::before,
+.dm-ui-presenter-divider:focus-visible::before,
+body.dm-presenter-resizing .dm-ui-presenter-divider::before {
+  width: 3px;
+  background: var(--dm-ui-accent);
+}
+
+.dm-ui-presenter-divider:hover::after,
+.dm-ui-presenter-divider:focus-visible::after,
+body.dm-presenter-resizing .dm-ui-presenter-divider::after {
+  background: var(--dm-ui-accent);
+}
+
+.dm-ui-presenter-divider:focus-visible {
+  outline: none;
+}
+
+body.dm-presenter-resizing,
+body.dm-presenter-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 .dm-ui-presenter-notes {
@@ -2097,7 +2153,7 @@ body.dm-presenting {
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 20px 20px 20px 4px;
+  padding: 20px 20px 20px 0;
   overflow-y: auto;
 }
 
@@ -2194,6 +2250,10 @@ body.dm-presenting {
   .dm-ui-presenter-side {
     order: -1;
     padding: 12px 16px 0;
+  }
+
+  .dm-ui-presenter-divider {
+    display: none;
   }
 
   .dm-ui-presenter-next,
