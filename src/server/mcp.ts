@@ -15,7 +15,7 @@ import { TEMPLATE_CATEGORIES } from "../shared/templates/kit.js";
 import { TemplateFillError, renderTemplate, templateCatalog, templateDetails } from "../shared/templates/registry.js";
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
 import { manifestForRole } from "./access.js";
-import { type AgentIdentity, DEFAULT_AGENT } from "./agent-identity.js";
+import { type AgentIdentity, DEFAULT_AGENT, agentOwnerId } from "./agent-identity.js";
 import type { CollabHub } from "./collab.js";
 import { buildStandaloneHtml } from "./export-html.js";
 import type { SlotQueue } from "./guards.js";
@@ -174,7 +174,7 @@ export function createDeckMcpServer(
     collab ? collab.agentBusy(slug, { slideId, activity }, work, agent) : work();
   /** Marks live events as this agent's, so editors can label and highlight its changes. */
   const source = "agent" as const;
-  const by = { sessionId: agent.sessionId, name: agent.name, color: agent.color };
+  const by = { sessionId: agent.sessionId, name: agent.name, color: agent.color, actorId: agentOwnerId(agent) };
   const scoped = access.kind === "collaborator" ? access : null;
   const instructions = scoped
     ? [

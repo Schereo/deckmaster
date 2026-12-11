@@ -708,6 +708,7 @@ export class EditorStudio {
         },
         canAutoNavigate: () =>
           !this.destroyed && this.saveStatus !== "dirty" && this.activeEditableEl === null && !this.conflictOpen,
+        selfActorId: () => this.deck.currentActor?.actorId ?? null,
         canvasFrame: () => this.canvasFrame,
         canvasOverlayHost: () => this.canvasFrameEl,
         thumbItem: (slideId) => this.thumbItems.get(slideId)?.item,

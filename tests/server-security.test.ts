@@ -563,7 +563,8 @@ describe("Security triage fixes", () => {
 
     await mcpCall(app, "get_slide", { slug: "private-deck", slideId: "02-more" });
     const reading = (await stream.next("presence")).users.find((u: { kind?: string }) => u.kind === "agent");
-    expect(reading).toMatchObject({ slideId: "02-more", mode: "editing", activity: "Reading slide", name: "AI Agent" });
+    // On the API token it is the admin's agent: editors follow their own agents only.
+    expect(reading).toMatchObject({ slideId: "02-more", mode: "editing", activity: "Reading slide", name: "AI Agent", actorId: "admin" });
     expect(reading.sessionId).toMatch(/^mcp-agent:[0-9a-f]{12}$/);
 
     await mcpCall(app, "upsert_slide", { slug: "private-deck", slideId: "02-more", html: "<h2>More, new</h2>" });
@@ -571,7 +572,7 @@ describe("Security triage fixes", () => {
     expect(edited).toMatchObject({ slideId: "02-more", activity: "Edited slide" });
     const update = await stream.next("slide_updated");
     expect(update.source).toBe("agent");
-    expect(update.agent).toMatchObject({ sessionId: reading.sessionId, name: "AI Agent" });
+    expect(update.agent).toMatchObject({ sessionId: reading.sessionId, name: "AI Agent", actorId: "admin" });
     expect(update.slide.id).toBe("02-more");
 
     // Deck-wide work keeps no slide.
@@ -586,6 +587,14 @@ describe("Security triage fixes", () => {
       body: JSON.stringify({ sessionId: reading.sessionId, slideId: null }),
     });
     expect(posing.status).toBe(403);
+    expect(collab.listPresence("private-deck").find((u) => u.sessionId === reading.sessionId)?.kind).toBe("agent");
+    // Nor sign it out, not even the admin it belongs to.
+    const leaving = await app.request("/api/decks/private-deck/collab/presence", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ sessionId: reading.sessionId, leave: true }),
+    });
+    expect(leaving.status).toBe(200);
     expect(collab.listPresence("private-deck").find((u) => u.sessionId === reading.sessionId)?.kind).toBe("agent");
 
     await stream.cancel();

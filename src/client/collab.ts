@@ -32,6 +32,8 @@ export interface AgentRef {
   sessionId: string;
   name: string;
   color: string;
+  /** Whose agent it is: an invited person's actorId, or "admin" for the owner's agents. */
+  actorId?: string;
 }
 
 export interface CollabCallbacks {

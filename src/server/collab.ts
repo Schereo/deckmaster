@@ -1,5 +1,5 @@
 import type { PresenceUser } from "../shared/schema.js";
-import { type AgentIdentity, DEFAULT_AGENT, isAgentSessionId } from "./agent-identity.js";
+import { type AgentIdentity, DEFAULT_AGENT, agentOwnerId, isAgentSessionId } from "./agent-identity.js";
 
 export type CollabEventName =
   | "presence"
@@ -184,7 +184,9 @@ export class CollabHub {
     const room = this.rooms.get(slug);
     if (!room) return [];
     const existing = room.presence.get(sessionId);
-    if (existing && (actorId === undefined || existing.actorId === actorId)) {
+    // An agent shares its person's actorId, but only the server ends its entry.
+    const own = actorId === undefined || (existing?.actorId === actorId && !isAgentSessionId(sessionId));
+    if (existing && own) {
       room.presence.delete(sessionId);
       const list = this.listPresence(slug);
       this.broadcast(slug, "presence", presencePayload(list));
@@ -207,7 +209,7 @@ export class CollabHub {
     room.presence.delete(agent.sessionId);
     room.presence.set(agent.sessionId, {
       sessionId: agent.sessionId,
-      actorId: agent.actorId ?? agent.sessionId,
+      actorId: agentOwnerId(agent),
       name: agent.name,
       ...(agent.client ? { client: agent.client } : {}),
       role: agent.role ?? "editor",

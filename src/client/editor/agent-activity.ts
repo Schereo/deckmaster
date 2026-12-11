@@ -16,9 +16,10 @@ import {
  * Makes the work of AI agents on a deck easy to follow in the editor:
  * - a bar above the canvas with what each agent does now and where, each in
  *   its own color and name (several people can bring their own agent),
- * - "Follow agent": visits the slides it changes one after another, with
- *   time to look at each, instead of jumping through a burst of edits (only
- *   while the tab is in front),
+ * - "Follow agent": visits the slides your agent changes one after another,
+ *   with time to look at each, instead of jumping through a burst of edits.
+ *   Only your own agents, unless you pick another one in the bar, and only
+ *   while the tab is in front: nobody gets pulled away by someone else's agent,
  * - on the canvas, outlines of added and edited elements, and above edited
  *   text what it said before,
  * - a list of all its changes in this session with word-level before/after,
@@ -45,6 +46,8 @@ export interface AgentActivityHost {
   goToSlide(slideId: string): Promise<void>;
   /** False while the person types, has unsaved edits or resolves a conflict. */
   canAutoNavigate(): boolean;
+  /** Who has this editor open, to tell their own agents from other people's. */
+  selfActorId(): string | null;
   canvasFrame(): SlideFrame | null;
   /** Element over the canvas, sized like it, that holds the before-labels. */
   canvasOverlayHost(): HTMLElement;
@@ -108,8 +111,10 @@ export class AgentActivity {
   private agents: PresenceUser[] = [];
   /** Every agent seen in this session, for names and colors after it went quiet. */
   private known = new Map<string, AgentRef>();
+  /** Whose each agent is (session id → actorId). */
+  private owners = new Map<string, string>();
   private lastSlideByAgent = new Map<string, string>();
-  /** Follow just this agent (session id); null follows all of them. */
+  /** Follow just this agent (session id), yours or someone else's; null follows your own. */
   private followOnly: string | null = null;
   private journal: JournalEntry[] = [];
   private nextId = 1;
@@ -157,7 +162,7 @@ export class AgentActivity {
     const present = new Set<string>();
     for (const agent of this.agents) {
       present.add(agent.sessionId);
-      this.remember({ sessionId: agent.sessionId, name: agent.name, color: agent.color });
+      this.remember({ sessionId: agent.sessionId, name: agent.name, color: agent.color, actorId: agent.actorId });
       const slideId = agent.slideId ?? null;
       if (slideId && slideId !== this.lastSlideByAgent.get(agent.sessionId)) {
         this.lastSlideByAgent.set(agent.sessionId, slideId);
@@ -281,7 +286,15 @@ export class AgentActivity {
   private remember(agent: AgentRef): AgentRef {
     const ref = { sessionId: agent.sessionId, name: agent.name || UNKNOWN_AGENT.name, color: agent.color || UNKNOWN_AGENT.color };
     this.known.set(ref.sessionId, ref);
+    if (agent.actorId) this.owners.set(ref.sessionId, agent.actorId);
     return ref;
+  }
+
+  /** An agent of the person with this editor open. */
+  private isOwn(agentId: string): boolean {
+    const owner = this.owners.get(agentId);
+    const self = this.host.selfActorId();
+    return owner !== undefined && self !== null && owner === self;
   }
 
   /** Several agents seen in this session: then names go on labels and list entries. */
@@ -296,8 +309,13 @@ export class AgentActivity {
 
   // ---------- Following ----------
 
+  /** The agents "Follow agent" shows: the one picked in the bar, else your own. */
+  private followed(agentId: string): boolean {
+    return this.followOnly !== null ? this.followOnly === agentId : this.isOwn(agentId);
+  }
+
   private follows(agentId: string): boolean {
-    return this.follow && (this.followOnly === null || this.followOnly === agentId);
+    return this.follow && this.followed(agentId);
   }
 
   private enqueue(slideId: string, agentId: string): void {
@@ -456,18 +474,18 @@ export class AgentActivity {
 
   private renderFollow(): void {
     const el = this.followEl;
-    const working = this.agents.length > 0;
+    const working = this.agents.filter((a) => this.followed(a.sessionId)).length;
     const only = this.followOnly ? this.known.get(this.followOnly) : undefined;
     el.classList.toggle("is-active", this.follow);
-    el.classList.toggle("is-working", working);
+    el.classList.toggle("is-working", working > 0);
     el.setAttribute("aria-pressed", String(this.follow));
     el.dataset.tip = this.follow
       ? only
         ? `Following only ${only.name}: the editor shows each slide it changes. Click to stop.`
         : working
-          ? `Following ${this.agents.length > 1 ? "the AI agents" : "the AI agent"}: the editor shows each slide changed. Click to stop.`
-          : "On: when an AI agent works on this deck, the editor shows each slide it changes."
-      : "Off: click to show each slide an AI agent changes.";
+          ? `Following ${working > 1 ? "your AI agents" : "your AI agent"}: the editor shows each slide it changes. Click to stop.`
+          : "On: when your AI agent works on this deck, the editor shows each slide it changes. Agents of others only when you pick Follow in the agent bar."
+      : "Off: click to show each slide your AI agent changes.";
   }
 
   /** Turns following on and shows where a followed agent is now. */
@@ -496,17 +514,27 @@ export class AgentActivity {
       return;
     }
     const several = this.severalAgents;
+    const ownAgents = agents.filter((a) => this.isOwn(a.sessionId)).length;
     const rows = agents.length
       ? agents
           .slice(0, MAX_AGENT_ROWS)
           .map((agent) => {
             const following = this.followOnly === agent.sessionId;
-            const followOne = several
+            const name = escapeHtml(agent.name);
+            // Your own agents are followed anyway: a choice only among several.
+            // Someone else's agent is followed only when you pick it here.
+            const own = this.isOwn(agent.sessionId);
+            const choice = own
+              ? ownAgents > 1 || following
+                ? { label: "Follow only", tip: `Follow only ${name}`, back: "Follow all your agents again" }
+                : null
+              : { label: "Follow", tip: `Show each slide ${name} changes, instead of your own agent's`, back: "Stop following, back to your own agent" };
+            const followOne = choice
               ? `<button type="button" class="dm-ui-agent-only${following ? " is-active" : ""}" data-agent-follow="${escapeHtml(
                   agent.sessionId,
-                )}" aria-pressed="${following}" data-tip="${
-                  following ? "Follow all agents again" : `Follow only ${escapeHtml(agent.name)}`
-                }" data-tip-pos="bottom">${following ? "Following" : "Follow only"}</button>`
+                )}" aria-pressed="${following}" data-tip="${following ? choice.back : choice.tip}" data-tip-pos="bottom">${
+                  following ? "Following" : choice.label
+                }</button>`
               : "";
             return `
               <span class="dm-ui-agent-row" style="--dm-agent-color:${escapeHtml(agent.color)}">

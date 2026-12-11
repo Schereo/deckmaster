@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import type { ActorInfo, DeckAccessRole, DeckManifest } from "../shared/schema.js";
+import { ADMIN_ACTOR_ID } from "../shared/presence.js";
 import { readDecktronEnv } from "./env.js";
 import type { DeckStore } from "./store.js";
 
@@ -401,7 +402,7 @@ export function createAuthService(options?: AuthConfigOptions): AuthService {
         allowed: true,
         role: "admin",
         actor: {
-          actorId: "admin",
+          actorId: ADMIN_ACTOR_ID,
           name: readDecktronEnv("INVITER_NAME")?.trim() || "Admin",
           color: "#0284c7",
         },

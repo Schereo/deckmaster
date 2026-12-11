@@ -26,6 +26,7 @@ import {
   shareVariantAssets,
   toShareVariant,
 } from "../shared/share-variant.js";
+import { ADMIN_ACTOR_ID } from "../shared/presence.js";
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, type DeckAccessResult, createAuthService, extractBearerToken } from "./auth.js";
 import { CollabHub, presencePayload } from "./collab.js";
@@ -1100,7 +1101,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
     const sessionId = (c.req.query("sessionId") || "").trim();
     const role = gate.access.role;
-    const actorId = gate.access.actor?.actorId ?? "admin";
+    const actorId = gate.access.actor?.actorId ?? ADMIN_ACTOR_ID;
     const collaboratorId = gate.access.collaboratorId;
     c.header("Cache-Control", "no-cache, no-transform");
     c.header("X-Accel-Buffering", "no");
@@ -1203,7 +1204,7 @@ export function createApp(options: CreateAppOptions): Hono {
     const body = parseBody(PresenceBodySchema, rawJson);
 
     const actor = gate.access.actor ?? {
-      actorId: "admin",
+      actorId: ADMIN_ACTOR_ID,
       name: readDecktronEnv("INVITER_NAME")?.trim() || "Admin",
       color: "#0284c7",
     };
@@ -1396,7 +1397,7 @@ export function createApp(options: CreateAppOptions): Hono {
     const comment = await store.addComment(slug, {
       ...body,
       author: isAdmin ? body.author?.trim() || actor?.name : actor?.name,
-      authorId: actor?.actorId ?? (isAdmin ? "admin" : undefined),
+      authorId: actor?.actorId ?? (isAdmin ? ADMIN_ACTOR_ID : undefined),
     });
     if (!comment) {
       return c.json({ error: "Deck not found" }, 404);
