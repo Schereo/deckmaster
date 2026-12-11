@@ -1818,8 +1818,27 @@ body:not(.dm-deck):not(.dm-stacked) {
   color: var(--dm-ui-text-1);
   font-size: 15.5px;
   line-height: 1.6;
-  white-space: pre-wrap;
   text-wrap: pretty;
+}
+
+.dm-ui-notes-body :is(ul, ol, p, h4) {
+  margin: 0 0 6px;
+}
+
+.dm-ui-notes-body :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.dm-ui-notes-body :is(ul, ol) :is(ul, ol) {
+  margin: 2px 0 4px;
+  color: var(--dm-ui-text-2);
+}
+
+.dm-ui-notes-body h4 {
+  color: var(--dm-ui-accent-text);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .dm-ui-notes-body.is-empty {
@@ -1850,6 +1869,415 @@ body:not(.dm-deck):not(.dm-stacked) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+/* ============================================================
+   Presenter view (?presenter): the notes large, the slide small
+   ============================================================ */
+body.dm-presenting {
+  background: var(--dm-ui-bg);
+}
+
+.dm-ui-presenter {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--dm-ui-bg);
+  color: var(--dm-ui-text-1);
+  font-family: var(--dm-ui-font);
+}
+
+.dm-ui-presenter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--dm-ui-line-1);
+  background: var(--dm-ui-panel);
+}
+
+.dm-ui-presenter-where {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dm-ui-presenter-where b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dm-ui-presenter-where [data-p="title"] {
+  overflow: hidden;
+  color: var(--dm-ui-text-3);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-ui-presenter-steps {
+  color: var(--dm-ui-accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dm-ui-presenter-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-ui-presenter-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--dm-ui-r-md);
+  background: none;
+  color: var(--dm-ui-text-1);
+  font: 600 26px/1 var(--dm-ui-font-mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dm-ui-presenter-timer:hover {
+  background: var(--dm-ui-hover);
+}
+
+.dm-ui-presenter-timer small {
+  color: var(--dm-ui-text-3);
+  font: 600 10.5px var(--dm-ui-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dm-ui-presenter-timer.is-paused {
+  color: var(--dm-ui-text-3);
+}
+
+.dm-ui-presenter-clock {
+  color: var(--dm-ui-text-3);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-ui-presenter-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dm-ui-presenter-tools .dm-ui-btn.is-active {
+  border-color: var(--dm-ui-accent-line);
+  background: var(--dm-ui-accent-soft);
+  color: var(--dm-ui-accent-text);
+}
+
+.dm-ui-presenter-tools [data-p="laser"].is-active {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.dm-ui-presenter-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 6px;
+  color: var(--dm-ui-text-3);
+  font-size: 12.5px;
+}
+
+.dm-ui-presenter-audience i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dm-ui-text-4);
+}
+
+.dm-ui-presenter-audience[data-state="connected"] i {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+}
+
+.dm-ui-presenter-audience[data-state="waiting"] i {
+  background: #f59e0b;
+}
+
+.dm-ui-presenter-audience[data-state="closed"] {
+  color: var(--dm-ui-text-2);
+}
+
+.dm-ui-presenter-audience[data-state="closed"] i {
+  background: #ef4444;
+}
+
+.dm-ui-presenter-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 560px);
+  min-height: 0;
+}
+
+.dm-ui-presenter-notes {
+  min-height: 0;
+  overflow-y: auto;
+  padding: clamp(24px, 3.5vw, 56px) clamp(24px, 4.5vw, 72px);
+  color: var(--dm-ui-text-1);
+  font-size: var(--dm-presenter-notes-size, 32px);
+  line-height: 1.38;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dm-ui-line-3) transparent;
+}
+
+.dm-ui-presenter-notes-body {
+  max-width: 34em;
+  text-wrap: pretty;
+}
+
+.dm-ui-presenter-notes-body :is(ul, ol) {
+  margin: 0 0 0.6em;
+  padding-left: 1.05em;
+}
+
+.dm-ui-presenter-notes-body li {
+  margin: 0.3em 0;
+  padding-left: 0.15em;
+}
+
+.dm-ui-presenter-notes-body li::marker {
+  color: var(--dm-ui-accent);
+}
+
+.dm-ui-presenter-notes-body :is(ul, ol) :is(ul, ol) {
+  margin: 0.12em 0 0.2em;
+  color: var(--dm-ui-text-2);
+  font-size: 0.8em;
+}
+
+.dm-ui-presenter-notes-body strong {
+  padding: 0 0.1em;
+  border-radius: 0.15em;
+  background: var(--dm-ui-accent-soft);
+  color: var(--dm-ui-text-1);
+  font-weight: 700;
+}
+
+.dm-ui-presenter-notes-body h4 {
+  margin: 1em 0 0.35em;
+  color: var(--dm-ui-accent-text);
+  font-size: 0.5em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dm-ui-presenter-notes-body h4:first-child {
+  margin-top: 0;
+}
+
+.dm-ui-presenter-notes-body p {
+  margin: 0 0 0.6em;
+}
+
+.dm-ui-presenter-notes-empty {
+  color: var(--dm-ui-text-4);
+  font-size: 0.6em;
+}
+
+.dm-ui-presenter-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 20px 20px 20px 4px;
+  overflow-y: auto;
+}
+
+.dm-ui-presenter-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dm-ui-text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dm-ui-presenter-label span + span {
+  color: var(--dm-ui-accent-text);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dm-ui-presenter-current {
+  position: relative;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--dm-ui-r-lg);
+  background: #000;
+  box-shadow: var(--dm-ui-shadow-md), 0 0 0 1px var(--dm-ui-line-2);
+}
+
+.dm-ui-presenter.is-laser .dm-ui-presenter-current {
+  box-shadow: var(--dm-ui-shadow-md), 0 0 0 2px #ef4444;
+}
+
+.dm-ui-presenter-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.dm-ui-presenter-nav .dm-ui-btn {
+  flex: 1;
+  height: 40px;
+}
+
+.dm-ui-presenter-next {
+  position: relative;
+  flex: none;
+  width: 72%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--dm-ui-r-md);
+  background: var(--dm-ui-sunken);
+  box-shadow: 0 0 0 1px var(--dm-ui-line-2);
+}
+
+.dm-ui-presenter-next-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.dm-ui-presenter-next-stage > .dm-slide {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+.dm-ui-presenter-end {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dm-ui-text-3);
+  font-size: 13px;
+}
+
+.dm-ui-presenter-next-stage[hidden],
+.dm-ui-presenter-end[hidden] {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .dm-ui-presenter-main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .dm-ui-presenter-side {
+    order: -1;
+    padding: 12px 16px 0;
+  }
+
+  .dm-ui-presenter-next,
+  .dm-ui-presenter-side > .dm-ui-presenter-label:nth-of-type(2) {
+    display: none;
+  }
+}
+
+/* Laser pointer: a red dot over the slide, in slide pixels so it scales with it. */
+.dm-ui-laser {
+  position: absolute;
+  z-index: 6;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 14%, #ff2d2d 30%, rgba(255, 45, 45, 0.55) 55%, rgba(255, 45, 45, 0) 72%);
+  box-shadow: 0 0 26px 10px rgba(255, 40, 40, 0.42);
+  pointer-events: none;
+}
+
+/* In the small "Now" slide the dot is drawn larger, so the presenter sees where it is. */
+.dm-ui-presenter-current .dm-ui-laser {
+  transform: scale(2.4);
+}
+
+.dm-ui-laser[hidden],
+.dm-ui-blackout[hidden] {
+  display: none;
+}
+
+.dm-ui-stage-guard.is-laser {
+  cursor: none !important;
+}
+
+.dm-ui-blackout {
+  position: fixed;
+  inset: 0;
+  z-index: var(--dm-ui-z-drawer);
+  background: #000;
+}
+
+.dm-ui-presenter-current .dm-ui-blackout {
+  position: absolute;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  font: 600 13px var(--dm-ui-font);
+  pointer-events: none;
+}
+
+/* The audience window, until it is full screen. */
+.dm-ui-fullscreen-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: var(--dm-ui-z-popover);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 14px 14px 20px;
+  border: 1px solid var(--dm-ui-line-2);
+  border-radius: var(--dm-ui-r-xl);
+  background: var(--dm-ui-overlay);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: var(--dm-ui-shadow-lg), var(--dm-ui-edge);
+  color: var(--dm-ui-text-1);
+  font-family: var(--dm-ui-font);
+  transform: translateX(-50%);
+}
+
+.dm-ui-fullscreen-hint > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+
+.dm-ui-fullscreen-hint > div span {
+  color: var(--dm-ui-text-3);
+  font-size: 12.5px;
 }
 
 /* ============================================================

@@ -2093,7 +2093,7 @@ export class EditorStudio {
         <div class="dm-ui-section">
           <div class="dm-ui-field">
             <label class="dm-ui-label" for="dm-ui-meta-notes">Speaker notes</label>
-            <textarea class="dm-ui-textarea dm-ui-textarea--tall" id="dm-ui-meta-notes" name="notes" placeholder="Talking points. Shown with N while presenting and exported to PowerPoint.">${escapeHtml(slide.notes || "")}</textarea>
+            <textarea class="dm-ui-textarea dm-ui-textarea--tall" id="dm-ui-meta-notes" name="notes" placeholder="- Short points, one per line&#10;  - two spaces for a sub-point&#10;- **bold** the word to stress&#10;Shown large in the presenter view (P).">${escapeHtml(slide.notes || "")}</textarea>
           </div>
         </div>
 

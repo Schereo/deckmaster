@@ -272,6 +272,8 @@ async function renderRoute(): Promise<void> {
     print,
     shareVariant,
     startInEdit,
+    presenter: searchParams.get("presenter"),
+    audience: searchParams.get("audience"),
     getAuthStatus: fetchAuthStatus,
     onRequireAuth: openLoginModal,
     onNavigate: navigate,

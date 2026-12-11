@@ -1,3 +1,4 @@
+import { formatNotesHtml } from "./notes.js";
 import type { DeckManifest, InlineComment, SlideEntry, SlideWithHtml } from "./schema.js";
 
 export function slugify(input: string): string {
@@ -240,6 +241,10 @@ body.stacked .frame > .slide {
   display: none; z-index: 40;
 }
 .notes.show { display: block; }
+.notes-body { margin-top: 6px; }
+.notes-body :is(ul, ol, p, h4) { margin: 0 0 6px; }
+.notes-body :is(ul, ol) { padding-left: 1.2em; }
+.notes-body h4 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
 body.deck .slide[data-transition="zoom"] { transform: scale(0.95); }
 body.deck .slide[data-transition="zoom"].active { transform: none; }
 body.deck .slide[data-transition="blur"] { filter: blur(10px); transform: scale(1.015); }
@@ -558,6 +563,8 @@ export function buildStandaloneHtmlParts(
       `data-title="${escapeHtml(slide.title)}"`,
       `data-notes="${escapeHtml(slide.notes || "")}"`,
     ];
+    // Formatted here, escaped: the page only shows it, it never builds markup from notes.
+    if (slide.notes?.trim()) attrs.push(`data-notes-html="${escapeHtml(formatNotesHtml(slide.notes))}"`);
     if (slide.section) attrs.push(`data-sec="${escapeHtml(slide.section)}"`);
     if (slide.demoUrl) attrs.push(`data-demo="${escapeHtml(slide.demoUrl)}"`);
     if (slide.demoLabel) attrs.push(`data-demo-label="${escapeHtml(slide.demoLabel)}"`);
@@ -973,8 +980,19 @@ function standaloneTail(manifest: DeckManifest): string {
     if (prev && prev !== slide) resetSlide(prev);
     currentStep = playSlide(slide, Boolean(revealAll));
     const url = resolveDemoUrl(slide);
-    notes.innerHTML = "<b>" + (current + 1) + " / " + total + "</b> · " + (slide.dataset.notes || "(no speaker notes)")
-      + (url ? '<div style="opacity:.75;margin-top:6px">LIVE: ' + url + '</div>' : "");
+    const count = document.createElement("b");
+    count.textContent = (current + 1) + " / " + total;
+    const body = document.createElement("div");
+    body.className = "notes-body";
+    if (slide.dataset.notesHtml) body.innerHTML = slide.dataset.notesHtml;
+    else body.textContent = "(no speaker notes)";
+    notes.replaceChildren(count, body);
+    if (url) {
+      const live = document.createElement("div");
+      live.style.cssText = "opacity:.75;margin-top:6px";
+      live.textContent = "LIVE: " + url;
+      notes.append(live);
+    }
     history.replaceState(null, "", "#" + (current + 1));
   };
   const stepForward = () => {

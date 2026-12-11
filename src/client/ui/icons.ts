@@ -22,6 +22,8 @@ const PATHS = {
   moon: `<path d="M20.5 12.8A8.5 8.5 0 1 1 11.2 3.5a6.6 6.6 0 0 0 9.3 9.3z"/>`,
   monitor: `<rect x="3.5" y="5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16.5V20"/>`,
   notes: `<rect x="4.5" y="4.5" width="15" height="15" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h4.5"/>`,
+  presenter: `<rect x="2.5" y="5" width="11" height="8" rx="1.5"/><path d="M6 17h4M8 13v4"/><path d="M16.5 7.5h5M16.5 11h5M16.5 14.5h3.5"/>`,
+  laser: `<circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/>`,
   comment: `<path d="M5 6.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5.5L8 20v-3.5H7a2 2 0 0 1-2-2z"/>`,
   share: `<path d="M12 15V3.8M8 7.6l4-3.9 4 3.9"/><path d="M7.5 11.5H6A1.5 1.5 0 0 0 4.5 13v5.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V13a1.5 1.5 0 0 0-1.5-1.5h-1.5"/>`,
   download: `<path d="M12 4v11M8 11.2l4 3.9 4-3.9"/><path d="M5 19.5h14"/>`,

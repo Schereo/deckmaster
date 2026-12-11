@@ -163,7 +163,7 @@ export function wordingPrompt(req: WordingRequest): string {
     ].join("\n");
   }
   const notesRule = req.includeNotes
-    ? "Speaker notes are for the presenter: keep them as notes, improve their clarity with the same rules."
+    ? 'Speaker notes are for the presenter, read at a glance while talking: short bullet points, one per line starting with "- ", a few words each, not full sentences; keep **bold** on the word to stress and lines starting with "#". Improve their clarity with the same rules.'
     : "Return every slide's notes field exactly as given.";
   return [
     "You are a copy editor for presentation slides. Improve the wording of the slides below.",
