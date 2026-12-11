@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { ADMIN_ACTOR_ID } from "../shared/presence.js";
 
 /**
  * Who an MCP agent is, as far as the editor shows it. Agents on the API token
@@ -17,7 +18,10 @@ export interface AgentIdentity {
   /** The client program, when known and not already the name. */
   client?: string;
   color: string;
-  /** The invited person behind it, so revoking them clears their agent too. */
+  /**
+   * The invited person behind it, so revoking them clears their agent too.
+   * Unset for the admin's agents (see agentOwnerId).
+   */
   actorId?: string;
   /** That person's role; agents on the API token count as editors. */
   role?: "editor" | "reviewer";
@@ -148,6 +152,15 @@ export const DEFAULT_AGENT: AgentIdentity = Object.freeze({
   name: DEFAULT_AGENT_NAME,
   color: AGENT_COLORS[0],
 });
+
+/**
+ * Whose agent it is: the invited person's, else the admin's. The API token and
+ * the agent tokens made in the connect dialog belong to the admin. Editors
+ * follow their own agents only.
+ */
+export function agentOwnerId(agent: AgentIdentity): string {
+  return agent.actorId ?? ADMIN_ACTOR_ID;
+}
 
 export function isAgentSessionId(sessionId: string): boolean {
   return sessionId === AGENT_SESSION_PREFIX || sessionId.startsWith(`${AGENT_SESSION_PREFIX}:`);

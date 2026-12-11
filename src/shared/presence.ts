@@ -1,5 +1,8 @@
 import type { PresenceUser } from "./schema.js";
 
+/** The deck owner's actor id, in presence and as comment author. Their agents carry it too. */
+export const ADMIN_ACTOR_ID = "admin";
+
 /** Someone who typed, clicked or scrolled within this long counts as active. */
 export const ACTIVE_WITHIN_MS = 2 * 60 * 1000;
 
