@@ -297,6 +297,10 @@ async function hasSubdirectories(dir: string): Promise<boolean> {
   }
 }
 
+/** Sample images of the template library, as examples reference them. */
+const TEMPLATE_SAMPLE_NAME = /^sample-[a-z0-9-]{1,40}\.(?:svg|jpg)$/;
+const TEMPLATE_SAMPLE_REF = /assets\/(sample-[a-z0-9-]{1,40}\.(?:svg|jpg))\b/g;
+
 async function writeAtomicFile(filePath: string, data: string | Uint8Array): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
@@ -1081,6 +1085,7 @@ export class DeckStore {
 
       const slidesDir = safeResolve(this.decksDir, validSlug, "slides");
       await writeAtomicFile(safeResolve(slidesDir, entry.file), html);
+      await this.addTemplateSamples(validSlug, html);
 
       const nextSlides = [...manifest.slides];
       if (input.insertAfterId) {
@@ -1167,6 +1172,7 @@ export class DeckStore {
         this.assertSlideHtmlSize(html);
         await this.assertDiskSpace(Buffer.byteLength(html, "utf8"));
         await writeAtomicFile(safeResolve(slidesDir, entry.file), html);
+        await this.addTemplateSamples(validSlug, html);
 
         const nextManifest = parseOrThrow(
           DeckManifestSchema,
@@ -1218,6 +1224,7 @@ export class DeckStore {
         if (Buffer.byteLength(html, "utf8") > existingBytes) this.assertSlideHtmlSize(html);
         await this.assertDiskSpace(Buffer.byteLength(html, "utf8") - existingBytes);
         await writeAtomicFile(safeResolve(slidesDir, nextEntry.file), html);
+        await this.addTemplateSamples(validSlug, html);
       } else {
         html = existingHtml;
       }
@@ -1542,6 +1549,38 @@ export class DeckStore {
    * Opens an asset for streaming: the caller reads ranges from `handle` and
    * must close it (a read stream created from it closes it when done).
    */
+  /**
+   * Library examples show sample images (assets/sample-photo.svg and so on). A
+   * slide saved with one still in it gets the file copied into its deck, so a
+   * template picked as is never shows a broken image. Deck files win.
+   */
+  private async addTemplateSamples(slug: string, html: string): Promise<void> {
+    if (!this.seedDir) return;
+    const names = new Set(Array.from(html.matchAll(TEMPLATE_SAMPLE_REF), (m) => m[1]!));
+    for (const name of names) {
+      const target = safeResolve(this.decksDir, slug, "assets", name);
+      if (await pathExists(target)) continue;
+      try {
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.copyFile(safeResolve(this.seedDir, "template-samples", name), target, fs.constants.COPYFILE_EXCL);
+      } catch (err) {
+        if (!isEnoent(err) && (err as { code?: string }).code !== "EEXIST") throw err;
+      }
+    }
+  }
+
+  /** A sample image of the template library, for previews outside a deck. */
+  async openTemplateSample(filename: string): Promise<{ data: Buffer; mimeType: string } | null> {
+    if (!this.seedDir || !TEMPLATE_SAMPLE_NAME.test(filename)) return null;
+    try {
+      const data = await fs.readFile(safeResolve(this.seedDir, "template-samples", filename));
+      return { data, mimeType: mimeTypeForFilename(filename) };
+    } catch (err) {
+      if (isEnoent(err)) return null;
+      throw err;
+    }
+  }
+
   async openAsset(
     slug: string,
     filename: string,

@@ -238,6 +238,19 @@ body.dm-stacked .dm-frame > .slide {
   color: var(--dm-ink);
 }
 
+/* Over a dark photo or a light one, a slide can ask for chrome that stays
+   readable whatever the theme: data-chrome="light" or "dark" on any element. */
+.dm-slide:has([data-chrome="light"]) :is(.dm-brand, .dm-brand .sub, .dm-pageno, .dm-pageno b) {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.dm-slide:has([data-chrome="light"]) .dm-brand .div { background: rgba(255, 255, 255, 0.5); }
+.dm-slide:has([data-chrome="dark"]) :is(.dm-brand, .dm-brand .sub, .dm-pageno, .dm-pageno b) {
+  color: #11151c;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+.dm-slide:has([data-chrome="dark"]) .dm-brand .div { background: rgba(17, 21, 28, 0.4); }
+
 .dm-live {
   position: absolute;
   left: 120px;
@@ -881,13 +894,15 @@ body.dm-deck .dm-slide[data-transition="none"].active {
   from { opacity: 0; filter: blur(14px); transform: scale(0.98); }
   to { opacity: 1; filter: blur(0); transform: scale(1); }
 }
+/* Both end beyond the element's box: fill-mode keeps the last frame, and an
+   inset(0) would keep cutting descenders, italic overhangs and shadows. */
 @keyframes dmAnimClipReveal {
-  from { opacity: 0.2; clip-path: inset(0 100% 0 0); }
-  to { opacity: 1; clip-path: inset(0 0 0 0); }
+  from { opacity: 0.2; clip-path: inset(-40% 100% -40% -6%); }
+  to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); }
 }
 @keyframes dmAnimClipUp {
-  from { opacity: 0.2; clip-path: inset(100% 0 0 0); }
-  to { opacity: 1; clip-path: inset(0 0 0 0); }
+  from { opacity: 0.2; clip-path: inset(100% -6% -40% -6%); }
+  to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); }
 }
 @keyframes dmAnimFlipIn {
   from { opacity: 0; transform: perspective(1000px) rotateX(16deg) translateY(20px); }
@@ -938,7 +953,7 @@ body.dm-deck .dm-slide[data-transition="none"].active {
 }
 
 /* Initial hidden state ONLY while in live player mode before dm-anim-play starts */
-body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim]:not([data-anim="draw"]) {
+body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim]:not([data-anim="draw"], [data-anim="highlight"], [data-anim="strike"]) {
   opacity: 0;
 }
 body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="draw"],
@@ -961,6 +976,10 @@ body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="draw"] polygon {
 body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) {
   opacity: 0 !important;
   pointer-events: none;
+  animation: none !important;
+}
+/* What sits inside a hidden step waits too, so its own entrance plays when the step is revealed. */
+body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) :is([data-anim], [data-anim] *, .dm-wi) {
   animation: none !important;
 }
 :is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
@@ -1018,6 +1037,197 @@ body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) {
   animation: dmAnimDraw var(--dm-anim-duration, 1200ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 120ms) both;
 }
 
+/* ---------- Bold motion: rise, mask-up, words, zoom-in, highlight, grow, type ----------
+   Static views (thumbnails, print, PDF) show the finished state: every rule
+   that hides something is scoped to the presenter before play. */
+@keyframes dmAnimRise {
+  from { opacity: 0; transform: translate3d(0, var(--dm-rise-y, 96px), 0) scale(var(--dm-rise-scale, 0.96)); filter: blur(10px); }
+  55% { filter: blur(0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+}
+@keyframes dmAnimMaskUp {
+  from { opacity: 1; transform: translate3d(0, 100%, 0); clip-path: inset(0 -20% 100% -20%); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); clip-path: inset(-30% -20% -14% -20%); }
+}
+@keyframes dmAnimWord {
+  from { opacity: 0; transform: translate3d(0, 108%, 0) rotate(3deg); }
+  30% { opacity: 1; }
+  to { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes dmAnimZoomIn {
+  from { opacity: 0; transform: scale(1.32); filter: blur(16px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes dmAnimHighlight {
+  from { background-size: 0% var(--dm-highlight-height, 0.36em); }
+  to { background-size: 100% var(--dm-highlight-height, 0.36em); }
+}
+@keyframes dmAnimGrowX {
+  from { opacity: 1; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+@keyframes dmAnimGrowY {
+  from { opacity: 1; transform: scaleY(0); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+@keyframes dmAnimType {
+  from { opacity: 1; clip-path: inset(-20% 100% -20% 0); }
+  to { opacity: 1; clip-path: inset(-20% 0 -20% 0); }
+}
+@keyframes dmAnimSettle {
+  from { opacity: 0; transform: scale(var(--dm-settle-from, 1.1)); filter: blur(6px); }
+  40% { opacity: 1; }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes dmAnimClipDown {
+  from { opacity: 0.2; clip-path: inset(-6% -6% 100% -6%); }
+  to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); }
+}
+@keyframes dmAnimClipRevealRight {
+  from { opacity: 0.2; clip-path: inset(-40% -6% -40% 100%); }
+  to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); }
+}
+@keyframes dmAnimStrike {
+  from { background-size: 0% var(--dm-strike-width, 0.08em); }
+  to { background-size: 100% var(--dm-strike-width, 0.08em); }
+}
+@keyframes dmCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* Word boxes made by the runtime (presenter and read-only previews only). */
+.dm-slide .dm-w {
+  display: inline-block;
+  overflow-x: visible;
+  overflow-y: clip;
+  padding: 0.06em 0 0.16em;
+  margin: -0.06em 0 -0.16em;
+}
+.dm-slide .dm-wi { display: inline-block; }
+.dm-slide :is(.dm-w, .dm-wi) { text-indent: 0; text-decoration: inherit; }
+/* Parts of one word split by a tag ("<em>faster</em>.") stay on one line. */
+.dm-slide .dm-wg, .dm-slide .dm-wg * { white-space: nowrap; }
+
+.dm-slide [data-anim="grow-x"] { transform-origin: 0 50%; transform-box: fill-box; }
+.dm-slide [data-anim="grow-y"] { transform-origin: 50% 100%; transform-box: fill-box; }
+.dm-slide [data-anim="grow-x"][data-origin="center"],
+.dm-slide [data-anim="grow-y"][data-origin="center"] { transform-origin: 50% 50%; }
+.dm-slide [data-anim="grow-x"][data-origin="right"] { transform-origin: 100% 50%; }
+.dm-slide [data-anim="grow-y"][data-origin="top"] { transform-origin: 50% 0; }
+/* SVG marks (dots, bars) scale and pop around their own center unless a template says otherwise. */
+:where(.dm-slide svg [data-anim]:not([data-anim="draw"])) { transform-box: fill-box; transform-origin: center; }
+/* A line through the text that follows it across line breaks (color: --dm-strike, width: --dm-strike-width). */
+.dm-slide [data-anim="strike"] {
+  background-image: linear-gradient(var(--dm-strike, currentColor), var(--dm-strike, currentColor));
+  background-repeat: no-repeat;
+  background-position: 0 58%;
+  background-size: 100% var(--dm-strike-width, 0.08em);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="strike"] {
+  background-size: 0% var(--dm-strike-width, 0.08em);
+}
+.dm-slide [data-anim="type"] { width: fit-content; max-width: 100%; }
+.dm-slide [data-caret]::after {
+  content: "";
+  display: inline-block;
+  width: 0.58em;
+  height: 1.1em;
+  margin-left: 0.14em;
+  vertical-align: -0.18em;
+  background: currentColor;
+}
+.dm-slide [data-anim="highlight"] {
+  background-image: linear-gradient(var(--dm-highlight, color-mix(in srgb, var(--dm-accent) 36%, transparent)), var(--dm-highlight, color-mix(in srgb, var(--dm-accent) 36%, transparent)));
+  background-repeat: no-repeat;
+  background-position: 0 90%;
+  background-size: 100% var(--dm-highlight-height, 0.36em);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.dm-slide mark[data-anim="highlight"] { background-color: transparent; color: inherit; }
+body.dm-deck .dm-slide:not(.dm-anim-play) [data-anim="highlight"] {
+  background-size: 0% var(--dm-highlight-height, 0.36em);
+}
+
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="rise"] {
+  animation: dmAnimRise var(--dm-anim-duration, 980ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="mask-up"],
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="words"]:not(.dm-words) {
+  animation: dmAnimMaskUp var(--dm-anim-duration, 900ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="words"].dm-words {
+  animation: none;
+  opacity: 1;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="words"].dm-words .dm-wi {
+  animation: dmAnimWord var(--dm-anim-duration, 860ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) calc(var(--dm-anim-delay, 0ms) + var(--dm-wi, 0) * var(--dm-word-stagger, 55ms)) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="zoom-in"] {
+  animation: dmAnimZoomIn var(--dm-anim-duration, 1100ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="highlight"] {
+  animation: dmAnimHighlight var(--dm-anim-duration, 820ms) var(--dm-anim-ease, cubic-bezier(0.65, 0, 0.35, 1)) var(--dm-anim-delay, 400ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="grow-x"] {
+  animation: dmAnimGrowX var(--dm-anim-duration, 1000ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="grow-y"] {
+  animation: dmAnimGrowY var(--dm-anim-duration, 1000ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="type"] {
+  animation: dmAnimType var(--dm-anim-duration, calc(var(--dm-chars, 24) * 34ms)) steps(calc(var(--dm-chars, 24) + 1), jump-none) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="settle"] {
+  animation: dmAnimSettle var(--dm-anim-duration, 1800ms) var(--dm-anim-ease, cubic-bezier(0.3, 0.1, 0.2, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="clip-down"] {
+  animation: dmAnimClipDown var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="clip-reveal"][data-origin="right"] {
+  animation-name: dmAnimClipRevealRight;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="strike"] {
+  animation: dmAnimStrike var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.65, 0, 0.35, 1)) var(--dm-anim-delay, 300ms) both;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame) .dm-slide.active [data-caret]::after {
+  animation: dmCaretBlink 1.05s steps(1, end) infinite;
+}
+
+/* ---------- Click spotlight (data-focus) ----------
+   The runtime marks the elements a click step names with .dm-focus and the
+   slide with .dm-focusing; everything else in the group steps back. */
+.dm-slide [data-focus],
+.dm-slide [data-focus-group] > * {
+  transition: opacity 0.45s ease, filter 0.45s ease, background-color 0.45s ease, color 0.45s ease, box-shadow 0.45s ease, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dm-slide.dm-focusing [data-focus]:not(.dm-focus):not(:has(.dm-focus)):not([data-step]:not(.dm-step-visible)),
+.dm-slide.dm-focusing [data-focus-group] > :not(.dm-focus):not(:has(.dm-focus)):not([data-step]:not(.dm-step-visible)) {
+  opacity: var(--dm-focus-dim, 0.24) !important;
+  filter: var(--dm-focus-filter, saturate(0.3)) !important;
+}
+
+/* scale and translate, not transform: they combine with a transform-based data-anim on the same element. */
+@keyframes dmMotionKenBurns {
+  from { scale: 1; translate: 0 0; }
+  to { scale: 1.12; translate: -1.5% -1%; }
+}
+@keyframes dmMotionDrift {
+  0%, 100% { translate: 0 0; scale: 1; }
+  33% { translate: 4% -3%; scale: 1.06; }
+  66% { translate: -3% 2%; scale: 0.97; }
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="ken-burns"] {
+  animation: dmMotionKenBurns 22s ease-in-out infinite alternate;
+  transform-origin: 60% 40%;
+}
+:is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="drift"] {
+  animation: dmMotionDrift 18s ease-in-out infinite;
+}
+
 /* Continuous ambient motion (Presenter, Previews & Edit Studio Canvas) */
 :is(body.dm-deck, body.dm-stacked:not(.dm-printing), .dm-ui-canvas-frame, .dm-ui-card-preview-stage, .dm-ui-overview-grid .dm-ui-thumb-stage) .dm-slide.active [data-motion="float"] {
   animation: dmMotionFloat 6s ease-in-out infinite;
@@ -1062,6 +1272,8 @@ body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) {
   .dm-slide [data-step],
   .dm-slide [data-motion],
   .dm-slide [data-motion="shimmer"]::after,
+  .dm-slide [data-caret]::after,
+  .dm-slide .dm-wi,
   .dm-slide [data-anim="draw"] path,
   .dm-slide [data-anim="draw"] line,
   .dm-slide [data-anim="draw"] circle,
@@ -1077,11 +1289,22 @@ body.dm-deck .dm-slide [data-step]:not(.dm-step-visible) {
     stroke-dashoffset: 0 !important;
     pointer-events: auto !important;
   }
+  .dm-slide [data-anim="highlight"] {
+    background-size: 100% var(--dm-highlight-height, 0.36em) !important;
+  }
+  .dm-slide [data-anim="strike"] {
+    background-size: 100% var(--dm-strike-width, 0.08em) !important;
+  }
+  .dm-slide [data-motion] {
+    scale: none !important;
+    translate: none !important;
+  }
 }
 
 body.dm-printing .dm-slide [data-anim],
 body.dm-printing .dm-slide [data-step],
 body.dm-printing .dm-slide [data-motion],
+body.dm-printing .dm-slide [data-caret]::after,
 body.dm-printing .dm-slide [data-anim="draw"] * {
   opacity: 1 !important;
   transform: none !important;

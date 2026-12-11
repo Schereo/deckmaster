@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { cls, defineTemplate, line, reveal, rich, richLine, scopedStyle, step, text } from "../kit.js";
 
+/** Words as the presenter counts them: punctuation touching a tag belongs to its word. */
+const wordCount = (html: string) => html.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").split(/\s+/).filter(Boolean).length;
+
 const css = `
 .t-claim-evidence .split { grid-template-columns: 6fr 5fr; gap: 128px; align-items: center; }
 .t-claim-evidence .t-claim { font-size: 76px; line-height: 1.06; max-width: none; }
+.t-claim-evidence .rules { --dm-focus-dim: 0.38; }
 .t-claim-evidence .t-context { margin-top: 36px; max-width: 760px; font-size: 28px; }
 .t-claim-evidence .rules > li { position: relative; padding: 30px 0 30px 0; }
 .t-claim-evidence .rules > li::before {
@@ -28,9 +32,9 @@ export default defineTemplate({
   name: "Claim and evidence",
   category: "statement",
   useWhen: "A claim on the left, proven by two to four points on the right.",
-  motion: ["entrance", "stagger", "steps"],
+  motion: ["entrance", "stagger", "steps", "spotlight"],
   notes:
-    "The claim is an .statement h2 (size via .t-claim), the points a .rules list whose accent tick is li::before. Swap the column ratio on .split (6fr 5fr) to give the claim more or less room. Four points switch to the compact .is-dense spacing, a claim over 100 characters to the smaller .is-long size. With reveal \"click\" each point carries data-step; keep the claim visible from the start.",
+    "The claim is an .statement h2 (size via .t-claim), the points a .rules list whose accent tick is li::before. Swap the column ratio on .split (6fr 5fr) to give the claim more or less room. Four points switch to the compact .is-dense spacing, a claim over 100 characters to the smaller .is-long size. The claim rises word by word (data-word-stagger set from its length) and is visible from the start; context and points follow in one rise stagger from about 520 ms. With reveal \"click\" the list is a data-focus-group and each point carries data-step and data-focus: it rises on its click and takes the spotlight while earlier points dim to --dm-focus-dim (0.38, on .rules).",
   fill: z.object({
     claim: richLine(150, "The claim as a full sentence; mark the decisive words."),
     context: line(170, "One sentence of context under the claim.").optional(),
@@ -44,8 +48,8 @@ export default defineTemplate({
       .min(2)
       .max(4)
       .describe("Two to four points that prove the claim, strongest first."),
-    source: line(120, "Where the figures come from.").optional(),
-    reveal,
+    source: line(120, 'Where the figures come from; shown after "Source:".').optional(),
+    reveal: reveal.describe('"click" reveals one point per click/→ while the claim stays; "auto" shows them with the slide.'),
   }),
   example: {
     claim: "Building permits take 11 weeks because three offices review <em>one after another</em>.",
@@ -88,22 +92,29 @@ export default defineTemplate({
   title: (fill) => fill.claim.replace(/<[^>]+>/g, ""),
   render: (fill) => {
     const click = fill.reveal === "click";
+    // Hero: the claim word by word from 80 ms; context and points follow in one stagger from ~520 ms.
+    const claim = rich(fill.claim);
+    const n = wordCount(claim);
+    const pace = Math.min(60, Math.max(22, Math.round(480 / Math.max(1, n - 1))));
+    // Click: each point rises on its click and takes the spotlight; earlier points step back.
     const points = fill.points
       .map(
         (p, i) =>
-          `<li${click ? ` data-anim="fade-up"${step(fill.reveal, i + 1)}` : ""}><strong>${text(p.head)}</strong><p>${text(p.body)}</p></li>`,
+          `<li${click ? ` data-anim="rise" data-duration="640ms"${step(fill.reveal, i + 1)} data-focus="${i + 1}"` : ""}><strong>${text(p.head)}</strong><p>${text(p.body)}</p></li>`,
       )
       .join("");
+    const pointsAt = fill.context ? 600 : 520;
+    const sourceAt = click ? 760 : pointsAt + fill.points.length * 80 + 200;
     return `${scopedStyle(css)}
 <div class="${cls("content", "t-claim-evidence", fill.points.length > 3 && "is-dense", fill.claim.length > 100 && "is-long")}">
   <div class="split">
     <div>
-      <h2 class="statement t-claim" data-anim="fade-up">${rich(fill.claim)}</h2>
-      ${fill.context ? `<p class="sub t-context" data-anim="fade-up" data-delay="160ms">${text(fill.context)}</p>` : ""}
+      <h2 class="statement t-claim" data-anim="words" data-word-stagger="${pace}ms" data-delay="80ms" data-duration="760ms">${claim}</h2>
+      ${fill.context ? `<p class="sub t-context" data-anim="fade-up" data-delay="520ms" data-duration="640ms">${text(fill.context)}</p>` : ""}
     </div>
-    <ul class="rules"${click ? "" : ` data-stagger="110ms" data-anim-children="fade-up" data-delay="320ms"`}>${points}</ul>
+    <ul class="rules"${click ? " data-focus-group" : ` data-stagger="80ms" data-anim-children="rise" data-delay="${pointsAt}ms" data-duration="820ms"`}>${points}</ul>
   </div>
-  ${fill.source ? `<p class="t-source" data-anim="fade" data-delay="700ms">Source: ${text(fill.source)}</p>` : ""}
+  ${fill.source ? `<p class="t-source" data-anim="fade" data-delay="${sourceAt}ms">Source: ${text(fill.source)}</p>` : ""}
 </div>`;
   },
 });

@@ -1403,6 +1403,43 @@ describe("DeckMaster Backend Server", () => {
     expect(exported.headers.get("content-security-policy")).not.toContain("allow-same-origin");
   });
 
+  it("gives a slide that keeps a library sample image its own copy, and serves the samples for previews", async () => {
+    fs.mkdirSync(path.join(seedDir, "template-samples"), { recursive: true });
+    fs.writeFileSync(path.join(seedDir, "template-samples", "sample-photo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    fs.writeFileSync(path.join(seedDir, "template-samples", "sample-portrait.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>');
+    const app = createTestApp();
+    const auth = { Authorization: `Bearer ${API_TOKEN}`, "Content-Type": "application/json" };
+
+    // A deck's own file of the same name wins.
+    const form = new FormData();
+    form.append("file", new File(["<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>"], "sample-portrait.svg", { type: "image/svg+xml" }));
+    const upload = await app.request("/api/decks/public-demo/assets", { method: "POST", headers: { Authorization: auth.Authorization }, body: form });
+    expect(upload.status).toBe(201);
+
+    const created = await app.request("/api/decks/public-demo/slides", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        title: "Harbour",
+        html: '<div class="content"><img src="assets/sample-photo.svg" alt=""><img src="assets/sample-portrait.svg" alt=""><img src="assets/sample-missing.svg" alt=""></div>',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const photo = await app.request("/decks/public-demo/assets/sample-photo.svg");
+    expect(photo.status).toBe(200);
+    expect(await photo.text()).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    expect(await (await app.request("/decks/public-demo/assets/sample-portrait.svg")).text()).toContain("<rect/>");
+    expect((await app.request("/decks/public-demo/assets/sample-missing.svg")).status).toBe(404);
+
+    const preview = await app.request("/template-samples/sample-photo.svg");
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("content-type")).toContain("image/svg+xml");
+    expect(preview.headers.get("content-security-policy")).toBe("sandbox");
+    for (const name of ["deck.json", "..%2Fseed%2Fthemes", "sample-photo.html"]) {
+      expect((await app.request(`/template-samples/${name}`)).status).toBe(404);
+    }
+  });
+
   it("serves byte ranges of assets for video playback", async () => {
     const app = createTestApp();
     const auth = { Authorization: `Bearer ${API_TOKEN}` };

@@ -17,6 +17,7 @@ export const TEMPLATE_CATEGORIES = [
   "data",
   "process",
   "comparison",
+  "code",
   "visual",
   "people",
   "closing",
@@ -27,7 +28,8 @@ export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 export type TemplateKind = "slide" | "block";
 
 /** Motion a template brings, so an agent can pick by it. */
-export type TemplateMotion = "entrance" | "stagger" | "steps" | "counter" | "draw" | "ambient";
+/** `spotlight`: click steps that put one part in focus (data-focus); `typing`: typewriter lines. */
+export type TemplateMotion = "entrance" | "stagger" | "steps" | "counter" | "draw" | "ambient" | "spotlight" | "typing";
 
 export type FillSchema = z.ZodObject<z.ZodRawShape>;
 
@@ -109,9 +111,32 @@ export function text(value: string | number | null | undefined): string {
 
 /** Escaped text with <em>, <strong> and <br> kept (no attributes, nothing else). */
 export function rich(value: string | null | undefined): string {
-  return escapeHtml(String(value ?? ""))
+  const html = escapeHtml(String(value ?? ""))
     .replace(/&lt;(\/?)(em|strong)&gt;/g, "<$1$2>")
     .replace(/&lt;br\s*\/?&gt;/g, "<br>");
+  return balanceInline(html);
+}
+
+/**
+ * Closes what rich text leaves open and drops stray closing tags, so an
+ * unclosed <em> (say, from truncated text) cannot run over the rest of the slide.
+ */
+function balanceInline(html: string): string {
+  const open: string[] = [];
+  const out = html.replace(/<(\/?)(em|strong)>/g, (_m, slash: string, tag: string) => {
+    if (!slash) {
+      open.push(tag);
+      return `<${tag}>`;
+    }
+    const at = open.lastIndexOf(tag);
+    if (at < 0) return "";
+    const inner = open.splice(at);
+    inner.shift();
+    open.push(...inner);
+    // Close the tags opened inside it, close it, then reopen those.
+    return [...inner].reverse().map((t) => `</${t}>`).join("") + `</${tag}>` + inner.map((t) => `<${t}>`).join("");
+  });
+  return out + [...open].reverse().map((t) => `</${t}>`).join("");
 }
 
 /** For attribute values. */

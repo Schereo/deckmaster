@@ -176,6 +176,10 @@ body.stacked .frame > .slide {
   line-height: 1; letter-spacing: .1em; font-variant-numeric: tabular-nums; color: var(--dm-ink-3); z-index: 5;
 }
 .dm-pageno b { color: var(--dm-ink); }
+.slide:has([data-chrome="light"]) :is(.dm-brand, .dm-brand .sub, .dm-pageno, .dm-pageno b) { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+.slide:has([data-chrome="light"]) .dm-brand .div { background: rgba(255, 255, 255, 0.5); }
+.slide:has([data-chrome="dark"]) :is(.dm-brand, .dm-brand .sub, .dm-pageno, .dm-pageno b) { color: #11151c; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5); }
+.slide:has([data-chrome="dark"]) .dm-brand .div { background: rgba(17, 21, 28, 0.4); }
 .dm-live {
   position: absolute; left: 120px; bottom: 42px; display: inline-flex; align-items: center; gap: 14px;
   padding: 8px 20px 8px 8px; border-radius: 999px; background: var(--dm-card);
@@ -251,8 +255,8 @@ body.deck .slide[data-transition="none"].active { transform: none !important; tr
 @keyframes dmAnimFadeRight { from { opacity: 0; transform: translate3d(-42px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes dmAnimScaleIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
 @keyframes dmAnimBlurIn { from { opacity: 0; filter: blur(14px); transform: scale(0.98); } to { opacity: 1; filter: blur(0); transform: scale(1); } }
-@keyframes dmAnimClipReveal { from { opacity: 0.2; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
-@keyframes dmAnimClipUp { from { opacity: 0.2; clip-path: inset(100% 0 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes dmAnimClipReveal { from { opacity: 0.2; clip-path: inset(-40% 100% -40% -6%); } to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); } }
+@keyframes dmAnimClipUp { from { opacity: 0.2; clip-path: inset(100% -6% -40% -6%); } to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); } }
 @keyframes dmAnimFlipIn { from { opacity: 0; transform: perspective(1000px) rotateX(16deg) translateY(20px); } to { opacity: 1; transform: perspective(1000px) rotateX(0) translateY(0); } }
 @keyframes dmAnimPop { 0% { opacity: 0; transform: scale(0.84); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
 @keyframes dmAnimDraw { from { stroke-dashoffset: var(--dm-path-len, 1000); } to { stroke-dashoffset: 0; } }
@@ -264,7 +268,7 @@ body.deck .slide[data-transition="none"].active { transform: none !important; tr
 @keyframes dmMotionShimmer { 0%, 60% { transform: translateX(-140%) skewX(-18deg); opacity: 0; } 72% { opacity: 0.55; } 100% { transform: translateX(260%) skewX(-18deg); opacity: 0; } }
 @keyframes dmMotionFlow { from { stroke-dashoffset: 44; } to { stroke-dashoffset: 0; } }
 @keyframes dmMotionOrbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-body.deck .slide:not(.dm-anim-play) [data-anim]:not([data-anim="draw"]) { opacity: 0; }
+body.deck .slide:not(.dm-anim-play) [data-anim]:not([data-anim="draw"], [data-anim="highlight"], [data-anim="strike"]) { opacity: 0; }
 body.deck .slide:not(.dm-anim-play) [data-anim="draw"] path,
 body.deck .slide:not(.dm-anim-play) [data-anim="draw"] line,
 body.deck .slide:not(.dm-anim-play) [data-anim="draw"] circle,
@@ -281,6 +285,7 @@ body.deck .slide:not(.dm-anim-play) polygon[data-anim="draw"] {
   stroke-dashoffset: var(--dm-path-len, 1000);
 }
 body.deck .slide [data-step]:not(.dm-step-visible) { opacity: 0 !important; pointer-events: none; animation: none !important; }
+body.deck .slide [data-step]:not(.dm-step-visible) :is([data-anim], [data-anim] *, .dm-wi) { animation: none !important; }
 :is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-step].dm-step-visible:not([data-anim]) {
   animation: dmAnimFadeUp 520ms var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) 0ms both;
 }
@@ -310,6 +315,65 @@ body.deck .slide [data-step]:not(.dm-step-visible) { opacity: 0 !important; poin
   stroke-dasharray: var(--dm-path-len, 1000);
   animation: dmAnimDraw var(--dm-anim-duration, 1200ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 120ms) both;
 }
+@keyframes dmAnimRise { from { opacity: 0; transform: translate3d(0, var(--dm-rise-y, 96px), 0) scale(var(--dm-rise-scale, 0.96)); filter: blur(10px); } 55% { filter: blur(0); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); } }
+@keyframes dmAnimMaskUp { from { opacity: 1; transform: translate3d(0, 100%, 0); clip-path: inset(0 -20% 100% -20%); } to { opacity: 1; transform: translate3d(0, 0, 0); clip-path: inset(-30% -20% -14% -20%); } }
+@keyframes dmAnimWord { from { opacity: 0; transform: translate3d(0, 108%, 0) rotate(3deg); } 30% { opacity: 1; } to { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); } }
+@keyframes dmAnimZoomIn { from { opacity: 0; transform: scale(1.32); filter: blur(16px); } to { opacity: 1; transform: scale(1); filter: blur(0); } }
+@keyframes dmAnimHighlight { from { background-size: 0% var(--dm-highlight-height, 0.36em); } to { background-size: 100% var(--dm-highlight-height, 0.36em); } }
+@keyframes dmAnimGrowX { from { opacity: 1; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes dmAnimGrowY { from { opacity: 1; transform: scaleY(0); } to { opacity: 1; transform: scaleY(1); } }
+@keyframes dmAnimType { from { opacity: 1; clip-path: inset(-20% 100% -20% 0); } to { opacity: 1; clip-path: inset(-20% 0 -20% 0); } }
+@keyframes dmAnimSettle { from { opacity: 0; transform: scale(var(--dm-settle-from, 1.1)); filter: blur(6px); } 40% { opacity: 1; } to { opacity: 1; transform: scale(1); filter: blur(0); } }
+@keyframes dmAnimClipDown { from { opacity: 0.2; clip-path: inset(-6% -6% 100% -6%); } to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); } }
+@keyframes dmAnimClipRevealRight { from { opacity: 0.2; clip-path: inset(-40% -6% -40% 100%); } to { opacity: 1; clip-path: inset(-40% -6% -40% -6%); } }
+@keyframes dmAnimStrike { from { background-size: 0% var(--dm-strike-width, 0.08em); } to { background-size: 100% var(--dm-strike-width, 0.08em); } }
+@keyframes dmCaretBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes dmMotionKenBurns { from { scale: 1; translate: 0 0; } to { scale: 1.12; translate: -1.5% -1%; } }
+@keyframes dmMotionDrift { 0%, 100% { translate: 0 0; scale: 1; } 33% { translate: 4% -3%; scale: 1.06; } 66% { translate: -3% 2%; scale: 0.97; } }
+.slide .dm-w { display: inline-block; overflow-x: visible; overflow-y: clip; padding: 0.06em 0 0.16em; margin: -0.06em 0 -0.16em; }
+.slide .dm-wi { display: inline-block; }
+.slide :is(.dm-w, .dm-wi) { text-indent: 0; text-decoration: inherit; }
+.slide .dm-wg, .slide .dm-wg * { white-space: nowrap; }
+.slide [data-anim="grow-x"] { transform-origin: 0 50%; transform-box: fill-box; }
+.slide [data-anim="grow-y"] { transform-origin: 50% 100%; transform-box: fill-box; }
+.slide [data-anim="grow-x"][data-origin="center"], .slide [data-anim="grow-y"][data-origin="center"] { transform-origin: 50% 50%; }
+.slide [data-anim="grow-x"][data-origin="right"] { transform-origin: 100% 50%; }
+.slide [data-anim="grow-y"][data-origin="top"] { transform-origin: 50% 0; }
+:where(.slide svg [data-anim]:not([data-anim="draw"])) { transform-box: fill-box; transform-origin: center; }
+.slide [data-anim="strike"] {
+  background-image: linear-gradient(var(--dm-strike, currentColor), var(--dm-strike, currentColor));
+  background-repeat: no-repeat; background-position: 0 58%; background-size: 100% var(--dm-strike-width, 0.08em);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+body.deck .slide:not(.dm-anim-play) [data-anim="strike"] { background-size: 0% var(--dm-strike-width, 0.08em); }
+.slide [data-anim="type"] { width: fit-content; max-width: 100%; }
+.slide [data-caret]::after { content: ""; display: inline-block; width: 0.58em; height: 1.1em; margin-left: 0.14em; vertical-align: -0.18em; background: currentColor; }
+.slide [data-anim="highlight"] {
+  background-image: linear-gradient(var(--dm-highlight, color-mix(in srgb, var(--dm-accent) 36%, transparent)), var(--dm-highlight, color-mix(in srgb, var(--dm-accent) 36%, transparent)));
+  background-repeat: no-repeat; background-position: 0 90%; background-size: 100% var(--dm-highlight-height, 0.36em);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.slide mark[data-anim="highlight"] { background-color: transparent; color: inherit; }
+body.deck .slide:not(.dm-anim-play) [data-anim="highlight"] { background-size: 0% var(--dm-highlight-height, 0.36em); }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="rise"] { animation: dmAnimRise var(--dm-anim-duration, 980ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="mask-up"], :is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="words"]:not(.dm-words) { animation: dmAnimMaskUp var(--dm-anim-duration, 900ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="words"].dm-words { animation: none; opacity: 1; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="words"].dm-words .dm-wi { animation: dmAnimWord var(--dm-anim-duration, 860ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) calc(var(--dm-anim-delay, 0ms) + var(--dm-wi, 0) * var(--dm-word-stagger, 55ms)) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="zoom-in"] { animation: dmAnimZoomIn var(--dm-anim-duration, 1100ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="highlight"] { animation: dmAnimHighlight var(--dm-anim-duration, 820ms) var(--dm-anim-ease, cubic-bezier(0.65, 0, 0.35, 1)) var(--dm-anim-delay, 400ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="grow-x"] { animation: dmAnimGrowX var(--dm-anim-duration, 1000ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="grow-y"] { animation: dmAnimGrowY var(--dm-anim-duration, 1000ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="type"] { animation: dmAnimType var(--dm-anim-duration, calc(var(--dm-chars, 24) * 34ms)) steps(calc(var(--dm-chars, 24) + 1), jump-none) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="settle"] { animation: dmAnimSettle var(--dm-anim-duration, 1800ms) var(--dm-anim-ease, cubic-bezier(0.3, 0.1, 0.2, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="clip-down"] { animation: dmAnimClipDown var(--dm-anim-duration, 760ms) var(--dm-anim-ease, cubic-bezier(0.16, 1, 0.3, 1)) var(--dm-anim-delay, 0ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="clip-reveal"][data-origin="right"] { animation-name: dmAnimClipRevealRight; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active.dm-anim-play [data-anim="strike"] { animation: dmAnimStrike var(--dm-anim-duration, 700ms) var(--dm-anim-ease, cubic-bezier(0.65, 0, 0.35, 1)) var(--dm-anim-delay, 300ms) both; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-caret]::after { animation: dmCaretBlink 1.05s steps(1, end) infinite; }
+.slide [data-focus], .slide [data-focus-group] > * { transition: opacity 0.45s ease, filter 0.45s ease, background-color 0.45s ease, color 0.45s ease, box-shadow 0.45s ease, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.slide.dm-focusing [data-focus]:not(.dm-focus):not(:has(.dm-focus)):not([data-step]:not(.dm-step-visible)),
+.slide.dm-focusing [data-focus-group] > :not(.dm-focus):not(:has(.dm-focus)):not([data-step]:not(.dm-step-visible)) { opacity: var(--dm-focus-dim, 0.24) !important; filter: var(--dm-focus-filter, saturate(0.3)) !important; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="ken-burns"] { animation: dmMotionKenBurns 22s ease-in-out infinite alternate; transform-origin: 60% 40%; }
+:is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="drift"] { animation: dmMotionDrift 18s ease-in-out infinite; }
 :is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="float"] { animation: dmMotionFloat 6s ease-in-out infinite; }
 :is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="float-slow"] { animation: dmMotionFloatSlow 9s ease-in-out infinite; }
 :is(body.deck, body.stacked:not(.printing)) .slide.active [data-motion="tilt-float"] { animation: dmMotionTiltFloat 7s ease-in-out infinite; }
@@ -323,12 +387,12 @@ body.deck .slide [data-step]:not(.dm-step-visible) { opacity: 0 !important; poin
   background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent);
   animation: dmMotionShimmer 6s ease-in-out infinite;
 }
-body.printing .slide [data-anim], body.printing .slide [data-step], body.printing .slide [data-motion], body.printing .slide [data-anim="draw"] * {
+body.printing .slide [data-anim], body.printing .slide [data-step], body.printing .slide [data-motion], body.printing .slide [data-caret]::after, body.printing .slide [data-anim="draw"] * {
   opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
   animation: none !important; transition: none !important; stroke-dashoffset: 0 !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .slide [data-anim], .slide [data-step], .slide [data-motion],
+  .slide [data-anim], .slide [data-step], .slide [data-motion], .slide .dm-wi, .slide [data-caret]::after,
   .slide [data-motion="shimmer"]::after, .slide [data-anim="draw"] * {
     opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important;
     animation: none !important; transition: none !important; stroke-dashoffset: 0 !important; pointer-events: auto !important;
@@ -602,6 +666,253 @@ function standaloneTail(manifest: DeckManifest): string {
     }
   });
 
+
+  const easeMap = {
+    spring: "cubic-bezier(0.22, 1.32, 0.36, 1)",
+    smooth: "cubic-bezier(0.16, 1, 0.3, 1)",
+    snap: "cubic-bezier(0.2, 0.9, 0.25, 1)",
+    expo: "cubic-bezier(0.16, 1, 0.3, 1)",
+    gentle: "cubic-bezier(0.3, 0.1, 0.2, 1)",
+  };
+  const parseMs = (raw, fallback) => {
+    if (!raw) return fallback;
+    const t = String(raw).trim().toLowerCase();
+    if (!t) return fallback;
+    const v = t.endsWith("ms") ? parseFloat(t.slice(0, -2)) : t.endsWith("s") ? parseFloat(t.slice(0, -1)) * 1000 : parseFloat(t);
+    return Number.isFinite(v) && v >= 0 ? Math.round(v) : fallback;
+  };
+  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const activeRafs = new WeakMap();
+  const clearSlideRafs = (slide) => {
+    const s = activeRafs.get(slide);
+    if (s) { s.forEach((id) => cancelAnimationFrame(id)); s.clear(); }
+  };
+  const prepareSlide = (slide) => {
+    slide.querySelectorAll("[data-stagger]").forEach((c) => {
+      const step = parseMs(c.getAttribute("data-stagger"), 90);
+      const base = parseMs(c.getAttribute("data-delay"), 0);
+      const childAnim = c.getAttribute("data-anim-children") || "fade-up";
+      let i = 0;
+      const svgNs = "http://www.w3.org/2000/svg";
+      const childNs = c.namespaceURI === svgNs ? svgNs : "http://www.w3.org/1999/xhtml";
+      Array.from(c.children).forEach((ch) => {
+        if (!ch.style || ch.namespaceURI !== childNs || ch.matches(".dm-brand,.dm-secchip,.dm-pageno,.dm-live")) return;
+        if (!ch.hasAttribute("data-anim")) ch.setAttribute("data-anim", childAnim);
+        if (!ch.hasAttribute("data-delay") && !ch.style.getPropertyValue("--dm-anim-delay")) {
+          ch.style.setProperty("--dm-anim-delay", (base + i * step) + "ms");
+        }
+        i++;
+      });
+    });
+    slide.querySelectorAll("[data-anim], [data-step]").forEach((el) => {
+      if (el.hasAttribute("data-delay")) el.style.setProperty("--dm-anim-delay", parseMs(el.getAttribute("data-delay"), 0) + "ms");
+      if (el.hasAttribute("data-duration")) el.style.setProperty("--dm-anim-duration", parseMs(el.getAttribute("data-duration"), 680) + "ms");
+      if (el.hasAttribute("data-ease")) {
+        const k = (el.getAttribute("data-ease") || "").trim().toLowerCase();
+        el.style.setProperty("--dm-anim-ease", easeMap[k] || el.getAttribute("data-ease"));
+      }
+    });
+    slide.querySelectorAll('[data-anim="draw"] path, [data-anim="draw"] line, [data-anim="draw"] circle, [data-anim="draw"] rect, [data-anim="draw"] polyline, [data-anim="draw"] polygon, path[data-anim="draw"], line[data-anim="draw"], circle[data-anim="draw"], rect[data-anim="draw"], polyline[data-anim="draw"], polygon[data-anim="draw"]').forEach((g) => {
+      if (typeof g.getTotalLength === "function") {
+        try {
+          const len = Math.ceil(g.getTotalLength());
+          if (len > 0) g.style.setProperty("--dm-path-len", String(len));
+        } catch {}
+      }
+    });
+    slide.querySelectorAll('[data-anim="type"]').forEach((el) => {
+      el.style.setProperty("--dm-chars", String(Math.min(240, Math.max(1, (el.textContent || "").trim().length)) + (el.hasAttribute("data-caret") ? 1 : 0)));
+    });
+    slide.querySelectorAll('[data-anim="words"]').forEach((el) => {
+      if (el.classList.contains("dm-words")) return;
+      const mkBox = () => {
+        const box = document.createElement("span");
+        box.className = "dm-w";
+        const w = document.createElement("span");
+        w.className = "dm-wi";
+        box.appendChild(w);
+        return box;
+      };
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n);
+      const boxes = [];
+      texts.forEach((t) => {
+        if (t.parentElement && t.parentElement.closest("svg, style, script, [data-count]")) return;
+        if (!t.data.trim()) return;
+        const frag = document.createDocumentFragment();
+        t.data.split(/([ \\t\\n\\r\\f]+)/).forEach((part) => {
+          if (!part) return;
+          if (!part.trim()) { frag.appendChild(document.createTextNode(part)); return; }
+          const box = mkBox();
+          box.firstChild.appendChild(document.createTextNode(part));
+          frag.appendChild(box);
+          boxes.push(box);
+        });
+        t.replaceWith(frag);
+      });
+      // Parts of one word that meet across a tag rise together and share a nowrap span.
+      const touching = (a, b) => {
+        const r = document.createRange();
+        r.setStartAfter(a); r.setEndBefore(b);
+        const between = r.cloneContents();
+        return between.textContent === "" && !between.querySelector("br, img, svg, video, iframe, input, [data-count]");
+      };
+      const inlineUpTo = (box, common) => {
+        for (let p = box.parentElement; p && p !== common; p = p.parentElement) {
+          const d = getComputedStyle(p).display;
+          if (!d.startsWith("inline") && d !== "contents") return false;
+        }
+        return true;
+      };
+      // Formatting that may be cut in two without anyone noticing: no hooks, no box of its own.
+      const plainWrapper = (w) => {
+        if (w.id || Array.from(w.attributes).some((a) => a.name.startsWith("data-"))) return false;
+        const cs = getComputedStyle(w);
+        if (cs.display !== "inline" || cs.position !== "static" || cs.backgroundImage !== "none") return false;
+        if (!/^(transparent|rgba\\(0, 0, 0, 0\\))$/.test(cs.backgroundColor)) return false;
+        if (["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "marginLeft", "marginRight"].some((k) => parseFloat(cs[k]) > 0)) return false;
+        return Array.from(w.children).every((c) => c.classList.contains("dm-w") || plainWrapper(c));
+      };
+      // A plain wrapper that also holds other words is split at the word's edge, so the rest can wrap.
+      const isolate = (box, common, before) => {
+        let node = box;
+        for (let p = box.parentElement; p && p !== common; p = p.parentElement) {
+          const outside = [];
+          for (let sib = before ? node.previousSibling : node.nextSibling; sib; sib = before ? sib.previousSibling : sib.nextSibling) outside.push(sib);
+          if (outside.length) {
+            if (!plainWrapper(p)) return;
+            const copy = p.cloneNode(false);
+            if (before) outside.reverse();
+            outside.forEach((n) => copy.appendChild(n));
+            p.parentNode.insertBefore(copy, before ? p : p.nextSibling);
+          }
+          node = p;
+        }
+      };
+      const holdTogether = (first, last) => {
+        const r = document.createRange();
+        r.setStartBefore(first); r.setEndAfter(last);
+        const common = r.commonAncestorContainer;
+        if (!inlineUpTo(first, common) || !inlineUpTo(last, common)) return;
+        isolate(first, common, true);
+        isolate(last, common, false);
+        const top = (n) => { while (n.parentNode && n.parentNode !== common) n = n.parentNode; return n; };
+        const from = top(first), to = top(last);
+        const group = document.createElement("span");
+        group.className = "dm-wg";
+        common.insertBefore(group, from);
+        for (let n = from; n; ) { const next = n.nextSibling; group.appendChild(n); if (n === to) break; n = next; }
+      };
+      const runs = [];
+      boxes.forEach((box) => {
+        const run = runs[runs.length - 1];
+        if (run && touching(run[run.length - 1], box)) run.push(box);
+        else runs.push([box]);
+      });
+      runs.forEach((run, i) => {
+        if (run.length > 1) holdTogether(run[0], run[run.length - 1]);
+        run.forEach((box) => box.firstChild.style.setProperty("--dm-wi", String(i)));
+      });
+      el.classList.add("dm-words");
+      const total = el.getAttribute("data-word-total");
+      const ws = el.getAttribute("data-word-stagger");
+      if (total && runs.length > 1) el.style.setProperty("--dm-word-stagger", Math.round(parseMs(total, 600) / (runs.length - 1)) + "ms");
+      else if (ws) el.style.setProperty("--dm-word-stagger", parseMs(ws, 55) + "ms");
+    });
+  };
+  const focusSteps = (raw) => {
+    const out = [];
+    String(raw || "").split(/[\\s,]+/).forEach((part) => {
+      const r = /^(\\d+)-(\\d+)$/.exec(part);
+      if (r) { for (let n = +r[1]; n <= Math.min(+r[2], +r[1] + 50); n++) if (n > 0) out.push(n); return; }
+      if (/^\\d+$/.test(part) && +part > 0) out.push(+part);
+    });
+    return out;
+  };
+  const applyFocus = (slide, stepNum) => {
+    let any = false;
+    slide.querySelectorAll("[data-focus]").forEach((el) => {
+      const on = stepNum > 0 && focusSteps(el.getAttribute("data-focus")).includes(stepNum);
+      el.classList.toggle("dm-focus", on);
+      if (on) any = true;
+    });
+    slide.classList.toggle("dm-focusing", any);
+  };
+  const animateCounts = (root, slide, skipStepped) => {
+    const counted = Array.from(root.querySelectorAll("[data-count]"));
+    if (root.matches && root.matches("[data-count]")) counted.unshift(root);
+    counted.forEach((el) => {
+      if (skipStepped && el.closest("[data-step]") && root !== el.closest("[data-step]")) return;
+      if (!el.hasAttribute("data-count-orig")) el.setAttribute("data-count-orig", el.textContent || "");
+      const orig = el.getAttribute("data-count-orig") || "";
+      const raw = el.getAttribute("data-count") || orig;
+      const target = parseFloat(raw.replace(/,/g, ""));
+      if (!Number.isFinite(target) || reducedMotion) { el.textContent = orig; return; }
+      const prefix = el.getAttribute("data-count-prefix") || "";
+      const suffix = el.getAttribute("data-count-suffix") || "";
+      const decAttr = el.getAttribute("data-count-decimals");
+      const dec = decAttr !== null ? (parseInt(decAttr, 10) || 0) : raw.includes(".") ? (raw.split(".")[1] || "").replace(/[^0-9]/g, "").length : 0;
+      const grp = orig.includes(",") || el.hasAttribute("data-count-group");
+      const fmt = (v) => prefix + (grp ? v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec)) + suffix;
+      const delay = parseMs(el.getAttribute("data-count-delay") || el.getAttribute("data-delay") || el.style.getPropertyValue("--dm-anim-delay"), 0);
+      const dur = Math.max(200, parseMs(el.getAttribute("data-count-duration") || el.getAttribute("data-duration"), 950));
+      const startTs = performance.now() + delay;
+      let set = activeRafs.get(slide);
+      if (!set) { set = new Set(); activeRafs.set(slide, set); }
+      el.textContent = fmt(0);
+      const tick = (now) => {
+        if (now < startTs) { set.add(requestAnimationFrame(tick)); return; }
+        const t = Math.min(1, (now - startTs) / dur);
+        if (t >= 1) { el.textContent = orig || fmt(target); return; }
+        el.textContent = fmt(target * (1 - Math.pow(2, -10 * t)));
+        set.add(requestAnimationFrame(tick));
+      };
+      set.add(requestAnimationFrame(tick));
+    });
+  };
+  const maxSteps = (slide) => {
+    let m = 0;
+    slide.querySelectorAll("[data-step]").forEach((el) => {
+      const n = parseInt(el.getAttribute("data-step") || "", 10);
+      if (Number.isFinite(n) && n > m) m = n;
+    });
+    let f = 0;
+    slide.querySelectorAll("[data-focus]").forEach((el) => {
+      focusSteps(el.getAttribute("data-focus")).forEach((n) => { if (n > f) f = n; });
+    });
+    if (f && slide.querySelector("[data-focus-clear]")) f += 1;
+    return Math.max(m, f);
+  };
+  const applyStep = (slide, stepNum, noFocus) => {
+    applyFocus(slide, noFocus ? 0 : stepNum);
+    slide.querySelectorAll("[data-step]").forEach((el) => {
+      const n = parseInt(el.getAttribute("data-step") || "", 10);
+      if (!Number.isFinite(n) || n <= 0) return;
+      const was = el.classList.contains("dm-step-visible");
+      const vis = n <= stepNum;
+      el.classList.toggle("dm-step-visible", vis);
+      if (vis && !was) animateCounts(el, slide, false);
+    });
+  };
+  const resetSlide = (slide) => {
+    clearSlideRafs(slide);
+    slide.classList.remove("dm-anim-play");
+    applyFocus(slide, 0);
+    slide.querySelectorAll("[data-step]").forEach((el) => el.classList.remove("dm-step-visible"));
+    slide.querySelectorAll("[data-count-orig]").forEach((el) => { el.textContent = el.getAttribute("data-count-orig") || ""; });
+  };
+  const playSlide = (slide, revealAll) => {
+    resetSlide(slide);
+    prepareSlide(slide);
+    const step = revealAll ? maxSteps(slide) : 0;
+    void slide.offsetWidth;
+    slide.classList.add("dm-anim-play");
+    applyStep(slide, step, revealAll);
+    animateCounts(slide, slide, true);
+    return step;
+  };
+  // Stacked view (?all, ?print, inside a frame): after the helpers it uses are defined.
   const stacked = window.self !== window.top || /[?&](all|print)\\b/.test(location.search);
   const isPrinting = /[?&]print\\b/.test(location.search);
   if (stacked) {
@@ -640,121 +951,6 @@ function standaloneTail(manifest: DeckManifest): string {
     }
     return;
   }
-
-  const easeMap = {
-    spring: "cubic-bezier(0.22, 1.32, 0.36, 1)",
-    smooth: "cubic-bezier(0.16, 1, 0.3, 1)",
-    snap: "cubic-bezier(0.2, 0.9, 0.25, 1)",
-    expo: "cubic-bezier(0.16, 1, 0.3, 1)",
-  };
-  const parseMs = (raw, fallback) => {
-    if (!raw) return fallback;
-    const t = String(raw).trim().toLowerCase();
-    if (!t) return fallback;
-    const v = t.endsWith("ms") ? parseFloat(t.slice(0, -2)) : t.endsWith("s") ? parseFloat(t.slice(0, -1)) * 1000 : parseFloat(t);
-    return Number.isFinite(v) && v >= 0 ? Math.round(v) : fallback;
-  };
-  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const activeRafs = new WeakMap();
-  const clearSlideRafs = (slide) => {
-    const s = activeRafs.get(slide);
-    if (s) { s.forEach((id) => cancelAnimationFrame(id)); s.clear(); }
-  };
-  const prepareSlide = (slide) => {
-    slide.querySelectorAll("[data-stagger]").forEach((c) => {
-      const step = parseMs(c.getAttribute("data-stagger"), 90);
-      const base = parseMs(c.getAttribute("data-delay"), 0);
-      const childAnim = c.getAttribute("data-anim-children") || "fade-up";
-      let i = 0;
-      Array.from(c.children).forEach((ch) => {
-        if (!(ch instanceof HTMLElement) || ch.matches(".dm-brand,.dm-secchip,.dm-pageno,.dm-live")) return;
-        if (!ch.hasAttribute("data-anim")) ch.setAttribute("data-anim", childAnim);
-        if (!ch.hasAttribute("data-delay") && !ch.style.getPropertyValue("--dm-anim-delay")) {
-          ch.style.setProperty("--dm-anim-delay", (base + i * step) + "ms");
-        }
-        i++;
-      });
-    });
-    slide.querySelectorAll("[data-anim], [data-step]").forEach((el) => {
-      if (el.hasAttribute("data-delay")) el.style.setProperty("--dm-anim-delay", parseMs(el.getAttribute("data-delay"), 0) + "ms");
-      if (el.hasAttribute("data-duration")) el.style.setProperty("--dm-anim-duration", parseMs(el.getAttribute("data-duration"), 680) + "ms");
-      if (el.hasAttribute("data-ease")) {
-        const k = (el.getAttribute("data-ease") || "").trim().toLowerCase();
-        el.style.setProperty("--dm-anim-ease", easeMap[k] || el.getAttribute("data-ease"));
-      }
-    });
-    slide.querySelectorAll('[data-anim="draw"] path, [data-anim="draw"] line, [data-anim="draw"] circle, [data-anim="draw"] rect, [data-anim="draw"] polyline, [data-anim="draw"] polygon, path[data-anim="draw"], line[data-anim="draw"], circle[data-anim="draw"], rect[data-anim="draw"], polyline[data-anim="draw"], polygon[data-anim="draw"]').forEach((g) => {
-      if (typeof g.getTotalLength === "function") {
-        try {
-          const len = Math.ceil(g.getTotalLength());
-          if (len > 0) g.style.setProperty("--dm-path-len", String(len));
-        } catch {}
-      }
-    });
-  };
-  const animateCounts = (root, slide, skipStepped) => {
-    root.querySelectorAll("[data-count]").forEach((el) => {
-      if (skipStepped && el.closest("[data-step]") && root !== el.closest("[data-step]")) return;
-      if (!el.hasAttribute("data-count-orig")) el.setAttribute("data-count-orig", el.textContent || "");
-      const orig = el.getAttribute("data-count-orig") || "";
-      const raw = el.getAttribute("data-count") || orig;
-      const target = parseFloat(raw.replace(/,/g, ""));
-      if (!Number.isFinite(target) || reducedMotion) { el.textContent = orig; return; }
-      const prefix = el.getAttribute("data-count-prefix") || "";
-      const suffix = el.getAttribute("data-count-suffix") || "";
-      const dec = raw.includes(".") ? (raw.split(".")[1] || "").replace(/[^0-9]/g, "").length : 0;
-      const grp = orig.includes(",") || el.hasAttribute("data-count-group");
-      const fmt = (v) => prefix + (grp ? v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : v.toFixed(dec)) + suffix;
-      const delay = parseMs(el.getAttribute("data-delay") || el.style.getPropertyValue("--dm-anim-delay"), 0);
-      const dur = Math.max(200, parseMs(el.getAttribute("data-duration"), 950));
-      const startTs = performance.now() + delay;
-      let set = activeRafs.get(slide);
-      if (!set) { set = new Set(); activeRafs.set(slide, set); }
-      el.textContent = fmt(0);
-      const tick = (now) => {
-        if (now < startTs) { set.add(requestAnimationFrame(tick)); return; }
-        const t = Math.min(1, (now - startTs) / dur);
-        if (t >= 1) { el.textContent = orig || fmt(target); return; }
-        el.textContent = fmt(target * (1 - Math.pow(2, -10 * t)));
-        set.add(requestAnimationFrame(tick));
-      };
-      set.add(requestAnimationFrame(tick));
-    });
-  };
-  const maxSteps = (slide) => {
-    let m = 0;
-    slide.querySelectorAll("[data-step]").forEach((el) => {
-      const n = parseInt(el.getAttribute("data-step") || "", 10);
-      if (Number.isFinite(n) && n > m) m = n;
-    });
-    return m;
-  };
-  const applyStep = (slide, stepNum) => {
-    slide.querySelectorAll("[data-step]").forEach((el) => {
-      const n = parseInt(el.getAttribute("data-step") || "", 10);
-      if (!Number.isFinite(n) || n <= 0) return;
-      const was = el.classList.contains("dm-step-visible");
-      const vis = n <= stepNum;
-      el.classList.toggle("dm-step-visible", vis);
-      if (vis && !was) animateCounts(el, slide, false);
-    });
-  };
-  const resetSlide = (slide) => {
-    clearSlideRafs(slide);
-    slide.classList.remove("dm-anim-play");
-    slide.querySelectorAll("[data-step]").forEach((el) => el.classList.remove("dm-step-visible"));
-    slide.querySelectorAll("[data-count-orig]").forEach((el) => { el.textContent = el.getAttribute("data-count-orig") || ""; });
-  };
-  const playSlide = (slide, revealAll) => {
-    resetSlide(slide);
-    prepareSlide(slide);
-    const step = revealAll ? maxSteps(slide) : 0;
-    void slide.offsetWidth;
-    slide.classList.add("dm-anim-play");
-    applyStep(slide, step);
-    animateCounts(slide, slide, true);
-    return step;
-  };
   slides.forEach(prepareSlide);
 
   const fit = () => {

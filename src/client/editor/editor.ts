@@ -92,6 +92,7 @@ const CHOICE_GROUPS: Record<string, string> = {
   data: "Data",
   process: "Process and time",
   comparison: "Comparison",
+  code: "Code",
   visual: "Images and product",
   people: "People",
   closing: "Closing",
@@ -1790,7 +1791,9 @@ export class EditorStudio {
           if (!choice) continue;
           const stage = document.createElement("div");
           stage.className = "dm-ui-thumb-stage";
-          const slide = { id: `template-${choice.id}`, file: "", title: choice.title, html: choice.html, notes: "", hidden: false } as SlideWithHtml;
+          // Sample images live on the server until a slide uses them (then the deck gets a copy).
+          const html = choice.html.replace(/assets\/(sample-[a-z0-9-]+\.(?:svg|jpg))\b/g, "/template-samples/$1");
+          const slide = { id: `template-${choice.id}`, file: "", title: choice.title, html, notes: "", hidden: false } as SlideWithHtml;
           stage.appendChild(
             createSlideFrame(slide, this.activeIndex + 1, this.deck.slides.length + 1, this.deck.manifest, this.opts.token, {
               mode: "thumb",

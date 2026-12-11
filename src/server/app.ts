@@ -1543,6 +1543,20 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json({ ok: true, slug, filename });
   });
 
+  // The template library's sample images, for the previews in "Add slide".
+  app.get("/template-samples/:filename", async (c) => {
+    const sample = await store.openTemplateSample(c.req.param("filename"));
+    if (!sample) return c.json({ error: "Not found" }, 404);
+    return new Response(new Uint8Array(sample.data), {
+      headers: {
+        "Content-Type": sample.mimeType,
+        "Cache-Control": "public, max-age=86400",
+        "Content-Security-Policy": "sandbox",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  });
+
   app.get("/decks/:slug/assets/:filename", async (c) => {
     const slug = c.req.param("slug");
     const filename = c.req.param("filename");

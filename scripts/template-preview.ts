@@ -10,7 +10,10 @@
  *   --variants all|example|<label>   which fills (default: all = example + variants)
  *   --fill file.json  render this fill instead
  *   --scale 0.5       screenshot scale (0.5 = 960x540 files)
- *   --mid             also capture a frame 300 ms into the entrance
+ *   --mid             also capture a frame 300 ms into the entrance (same as --at 300)
+ *   --at 300,800      capture frames this many ms into the entrance
+ *   --step-at 250     after each click step, also capture a frame this many ms in
+ *   --frame half      blocks only: render the block in a 5fr column beside text (default full)
  *   --out dir         output folder (default: <tmp>/decktron-template-previews/<id>)
  *
  * Prints a JSON report and writes one contact sheet per fill (rows = themes,
@@ -50,13 +53,9 @@ function findChrome(): string | undefined {
   return undefined;
 }
 
-/** Sample assets the examples may reference as assets/<name>. */
+/** Sample assets the examples may reference as assets/<name> (data/template-samples, as the server has them). */
 async function writeSampleAssets(dir: string): Promise<void> {
-  await fs.mkdir(dir, { recursive: true });
-  await fs.copyFile(path.join(ROOT, "docs/screenshots/edit-studio.png"), path.join(dir, "sample-screenshot.png"));
-  await fs.writeFile(path.join(dir, "sample-photo.svg"), SAMPLE_PHOTO);
-  await fs.writeFile(path.join(dir, "sample-portrait.svg"), SAMPLE_PORTRAIT);
-  await fs.writeFile(path.join(dir, "sample-portrait-2.svg"), SAMPLE_PORTRAIT.replaceAll("#c9a27e", "#8fa7c4").replaceAll("#5b4636", "#2f3b4c"));
+  await fs.cp(path.join(ROOT, "data/template-samples"), dir, { recursive: true });
 }
 
 async function bundleRuntime(): Promise<string> {
@@ -98,7 +97,7 @@ async function measure(page: Page): Promise<Problem[]> {
       `${el.tagName.toLowerCase()}${el.classList.length ? "." + [...el.classList].slice(0, 3).join(".") : ""}`;
     const slide = document.querySelector("section.dm-slide") as HTMLElement;
     const skip = (el: Element) =>
-      el.closest("[aria-hidden='true'], .bleed, style, .dm-brand, .dm-pageno, .dm-secchip") !== null ||
+      el.closest("[aria-hidden='true'], .bleed, style, .dm-brand, .dm-pageno, .dm-secchip, .dm-w") !== null ||
       ["STYLE", "SCRIPT", "BR"].includes(el.tagName);
     for (const content of Array.from(slide.querySelectorAll<HTMLElement>(".content"))) {
       const box = content.getBoundingClientRect();
@@ -132,13 +131,40 @@ async function measure(page: Page): Promise<Problem[]> {
   });
 }
 
+/** Pauses every animation (with onlyNew, those the last click started) at `ms` after its start. */
+async function seek(page: Page, ms: number, onlyNew: boolean): Promise<void> {
+  await page.evaluate(
+    async (t, fresh) => {
+      const before = (window as unknown as { __dmBefore?: Set<Animation> }).__dmBefore;
+      for (const a of document.getAnimations()) {
+        if (fresh && before?.has(a)) continue;
+        a.pause();
+        a.currentTime = t;
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    },
+    ms,
+    onlyNew,
+  );
+}
+
+async function resume(page: Page): Promise<void> {
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.playState === "paused" && a.play()));
+}
+
 async function settle(page: Page, maxMs: number): Promise<void> {
   await page.evaluate(async (max) => {
-    const anims = document.getAnimations();
+    // Ambient motion (float, ken-burns, ...) never ends: wait only for entrances.
+    const anims = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
     await Promise.race([
       Promise.all(anims.map((a) => a.finished.catch(() => undefined))),
       new Promise((r) => setTimeout(r, max)),
     ]);
+    // Counters run on requestAnimationFrame, not CSS: wait until each shows its final text.
+    const start = performance.now();
+    const counting = () =>
+      Array.from(document.querySelectorAll("[data-count-orig]")).some((el) => el.textContent !== el.getAttribute("data-count-orig"));
+    while (counting() && performance.now() - start < max) await new Promise((r) => setTimeout(r, 50));
   }, maxMs);
   await new Promise((r) => setTimeout(r, 120));
 }
@@ -153,10 +179,16 @@ async function main(): Promise<void> {
   const checks = checkTemplate(template);
 
   const out = path.resolve(arg("out") ?? path.join(os.tmpdir(), "decktron-template-previews", id));
-  await fs.rm(out, { recursive: true, force: true });
+  // A run for one fill keeps the sheets of the others.
+  if (!arg("variants") && !arg("fill")) await fs.rm(out, { recursive: true, force: true });
   await writeSampleAssets(path.join(out, "assets"));
   const scale = Number(arg("scale") ?? "0.5");
-  const mid = process.argv.includes("--mid");
+  const atTimes = [
+    ...(process.argv.includes("--mid") ? [300] : []),
+    ...(arg("at") ?? "").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0),
+  ].sort((a, b) => a - b);
+  const stepAt = Number(arg("step-at") ?? "0");
+  const frame = arg("frame") === "half" ? "half" : "full";
 
   const allThemes = readdirSync(path.join(ROOT, "data/themes")).filter((d) => existsSync(path.join(ROOT, "data/themes", d, "theme.css")));
   const themes = arg("themes") ? arg("themes")!.split(",") : allThemes;
@@ -184,6 +216,7 @@ async function main(): Promise<void> {
 
     for (const { label, fill } of fills) {
       const slug = label.replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
+      for (const f of readdirSync(out)) if (f.startsWith(`${slug}--`)) await fs.rm(path.join(out, f), { force: true });
       let rendered: { html: string; title?: string };
       try {
         rendered = renderWith(template, fill);
@@ -192,9 +225,11 @@ async function main(): Promise<void> {
         continue;
       }
       const slideHtml =
-        template.kind === "block"
-          ? `<div class="content"><h2 class="h2">${template.name} in a slide of its own</h2><div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center">${rendered.html}</div></div>`
-          : rendered.html;
+        template.kind !== "block"
+          ? rendered.html
+          : frame === "half"
+            ? `<div class="content"><h2 class="h2">${template.name} in a half column</h2><div style="flex:1;min-height:0;display:grid;grid-template-columns:7fr 5fr;column-gap:96px;align-items:center"><p class="lead">The block sits in the narrower column of a split, beside text like this, as it would on a slide an agent lays out itself.</p><div style="min-width:0">${rendered.html}</div></div></div>`
+            : `<div class="content"><h2 class="h2">${template.name} in a slide of its own</h2><div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center">${rendered.html}</div></div>`;
       const unsafe = [/<script/i, /\son[a-z]+\s*=/i, /javascript:/i].filter((re) => re.test(rendered.html)).map(String);
       const lint = lintDeckDesign([{ id: `${id}/${label}`, html: slideHtml }]);
       const sheetRows: Array<{ theme: string; frames: string[] }> = [];
@@ -241,17 +276,25 @@ async function main(): Promise<void> {
           const slide = document.querySelector("section.dm-slide");
           return dm.playSlideAnimations(slide) === 0 ? dm.getSlideStepCount(slide) : 0;
         });
-        if (mid) {
-          await new Promise((r) => setTimeout(r, 300));
-          await shot("mid");
+        // Frames inside a move are exact: every animation is paused at that moment.
+        for (const ms of atTimes) {
+          await seek(page, ms, false);
+          await shot(ms === 300 && process.argv.includes("--mid") ? "mid" : `at${ms}`);
         }
+        await resume(page);
         await settle(page, 4000);
         await shot(steps ? "step0" : "final");
         for (let s = 1; s <= steps; s++) {
           await page.evaluate((n) => {
-            const dm = (window as unknown as { __dm: any }).__dm;
-            dm.applySlideStep(document.querySelector("section.dm-slide"), n);
+            const w = window as unknown as { __dm: any; __dmBefore: Set<Animation> };
+            w.__dmBefore = new Set(document.getAnimations());
+            w.__dm.applySlideStep(document.querySelector("section.dm-slide"), n);
           }, s);
+          if (stepAt > 0) {
+            await seek(page, stepAt, true);
+            await shot(`step${s}-at${stepAt}`);
+            await resume(page);
+          }
           await settle(page, 2500);
           await shot(`step${s}`);
         }
@@ -264,13 +307,14 @@ async function main(): Promise<void> {
       const sheet = path.join(out, `${slug}--sheet.png`);
       const cols = Math.max(...sheetRows.map((r) => r.frames.length));
       const cellW = cols > 3 ? 480 : 640;
-      await page.setViewport({ width: Math.min(cols, 6) * (cellW + 12) + 12, height: sheetRows.length * (cellW * 0.5625 + 34) + 12, deviceScaleFactor: 1 });
+      const perRow = Math.min(cols, 6);
+      const lines = Math.ceil(cols / perRow);
+      await page.setViewport({ width: perRow * (cellW + 12) + 12, height: sheetRows.length * (lines * (cellW * 0.5625 + 12) + 34) + 12, deviceScaleFactor: 1 });
       await page.setContent(
         `<body style="margin:0;padding:6px;background:#777;font:13px system-ui;color:#fff">${sheetRows
           .map(
             (r) =>
-              `<div style="margin:0 0 6px">${r.theme}</div><div style="display:flex;gap:12px;margin-bottom:8px">${r.frames
-                .slice(0, 6)
+              `<div style="margin:0 0 6px">${r.theme}</div><div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;width:${perRow * (cellW + 12)}px">${r.frames
                 .map((f) => `<img src="file://${f}" style="width:${cellW}px;height:${cellW * 0.5625}px;display:block">`)
                 .join("")}</div>`,
           )
@@ -295,19 +339,7 @@ async function main(): Promise<void> {
   console.log(JSON.stringify({ id, out, issues, report }, null, 2));
 }
 
-const SAMPLE_PHOTO = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
-<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d3557"/><stop offset=".55" stop-color="#e09f6b"/><stop offset="1" stop-color="#f4d7b0"/></linearGradient>
-<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d5a80"/><stop offset="1" stop-color="#0b1b2b"/></linearGradient></defs>
-<rect width="1920" height="1080" fill="url(#s)"/><circle cx="1320" cy="610" r="120" fill="#fbe3c2" opacity=".9"/>
-<path d="M0 640 L220 520 L420 600 L640 470 L900 590 L1120 500 L1380 600 L1640 510 L1920 590 V1080 H0Z" fill="#2b3f5c" opacity=".85"/>
-<rect y="690" width="1920" height="390" fill="url(#w)"/>
-<g fill="#0e1a26"><rect x="260" y="560" width="26" height="140"/><rect x="300" y="600" width="60" height="100"/><rect x="1500" y="590" width="40" height="110"/><path d="M640 700 h300 l-30 40 h-240z"/><rect x="740" y="620" width="12" height="80"/></g>
-<g stroke="#fbe3c2" stroke-opacity=".35" stroke-width="3"><path d="M1180 760 h280"/><path d="M1220 800 h200"/><path d="M1260 840 h120"/></g></svg>`;
 
-const SAMPLE_PORTRAIT = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
-<rect width="800" height="800" fill="#d9d4cc"/><circle cx="400" cy="320" r="150" fill="#c9a27e"/>
-<path d="M150 800 C170 600 280 520 400 520 C520 520 630 600 650 800Z" fill="#5b4636"/>
-<path d="M250 300 C250 170 330 130 400 130 C480 130 560 180 550 300 C520 230 460 210 400 215 C330 215 280 240 250 300Z" fill="#3b2a20"/></svg>`;
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);

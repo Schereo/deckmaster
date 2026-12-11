@@ -71,7 +71,10 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 4 * 496 + 16, height: 800, deviceScaleFactor: 1 });
-await page.setContent(
+// From a file: a page on about:blank may not show file:// images.
+const gridFile = path.join(out, `gallery-${theme}.html`);
+await fs.writeFile(
+  gridFile,
   `<body style="margin:0;padding:8px;background:#6b6b6b;font:14px system-ui;color:#fff;display:grid;grid-template-columns:repeat(4,488px);gap:8px">${cells
     .map(
       (c) =>
@@ -80,8 +83,8 @@ await page.setContent(
         }</div>`,
     )
     .join("")}</body>`,
-  { waitUntil: "load" },
 );
+await page.goto(`file://${gridFile}`, { waitUntil: "load" });
 const sheet = path.join(out, `gallery-${theme}.png`);
 await page.screenshot({ path: sheet, fullPage: true });
 await browser.close();

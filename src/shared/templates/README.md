@@ -13,6 +13,7 @@ Slides and blocks that someone took the time to design well, for agents and peop
 
 - `kit.ts`: the `SlideTemplate` type and helpers. Every fill value goes into HTML through `text()`, `rich()` or `attr()`; numbers in CSS through `num()`.
 - `registry.ts`: lookup, catalog, rendering.
+- `code.ts`: for code templates: `codeField()` (source text with line and width limits), `codeLanguage`, `highlightLines()` (escaped HTML per line with `tk-*` token spans), `parseLineRange()` and `codeTokenCss()` as a starting point for token colors.
 - `library/<id>.ts`: one template per file, `export default defineTemplate({...})`, listed in `library/index.ts`.
 
 Preview while working:
@@ -21,6 +22,8 @@ Preview while working:
 npx tsx scripts/template-check.ts <id>              # the checks of tests/templates.test.ts, for this template only
 npx tsx scripts/template-preview.ts <id>            # every theme, example and variants
 npx tsx scripts/template-preview.ts <id> --mid      # plus a frame 300 ms into the entrance
+npx tsx scripts/template-preview.ts <id> --at 250,700 --step-at 200   # frames during the entrance and during each click
+npx tsx scripts/template-preview.ts <id> --frame half # a block in the narrow column of a split
 ```
 
 Both load only the one template module, so templates being edited elsewhere do not get in the way.
@@ -36,7 +39,7 @@ A template earns its place when a good designer would be glad to present it. Con
 3. **Built on the primitives.** Use `.content`, `.fill`, `.statement`, `.h1`/`.h2`, `.sub`, `.lead`, `.rules`, `.split`, `.stat`, `.figure`, `.bleed`, `.shot`, `.code-block`, `.callout` where they fit (themes restyle them); add your own CSS for the rest.
 4. **Scoped CSS.** The fragment's root element carries `t-<id>` (e.g. `<div class="content t-kpi-hero">`), and all template CSS sits in one `scopedStyle()` block with selectors under `.t-<id>`. No `!important`, no global selectors, no `@import`, no web fonts beyond the theme's.
 5. **Safe zone.** Slides render at 1920×1080; content lives in `.content` (1680×780). Nothing may leave it except a `.bleed` image or elements marked `aria-hidden="true"` (decoration). Use `.fill` to center vertically.
-6. **Motion with intent.** Entrance via `data-anim` (`fade-up`, `clip-reveal`, `clip-up`, `blur-in`, `scale-in`, `draw` for SVG strokes), `data-stagger` + `data-anim-children` for lists, `data-count` for numbers (via `counter()`), `data-delay` to sequence. Let the eye land on the focal point first. Where order carries the story (steps, before/after, a reveal), offer `reveal: "click"` through the `reveal` field and `step()`. At most one `data-motion` per slide, and only if it helps. Static views (print, PDF, thumbnails) show the final state automatically.
+6. **Motion with intent, and with nerve.** Entrance via `data-anim`: bold ones for the focal point (`words` for a headline, `zoom-in` for a hero number or image, `mask-up`, `rise`, `highlight` for the key phrase, `grow-x`/`grow-y` for bars, `type` for a command line, `draw` for SVG strokes, `strike` for the claim a slide corrects, `settle` for a calm closing landing), quieter ones for the rest (`fade-up`, `clip-reveal`, `clip-up`, `clip-down`, `blur-in`, `scale-in`). Size word runs with `data-word-total` rather than guessing a per-word stagger, and give counters their own clock with `data-count-duration`. For walkthroughs where everything should stay on screen, `data-focus-group` + `data-focus` spotlights one part per click (see the skill), `data-stagger` + `data-anim-children` for lists, `data-count` for numbers (via `counter()`), `data-delay` to sequence. Let the eye land on the focal point first. Where order carries the story (steps, before/after, a reveal), offer `reveal: "click"` through the `reveal` field and `step()`. At most one `data-motion` per slide, and only if it helps. Static views (print, PDF, thumbnails) show the final state automatically.
 7. **Copy that holds up.** The example is realistic, specific content with a source where it states a figure, not lorem ipsum, not "Acme". Titles are claims (full sentences). No em/en dashes, no filler words (seamless, elevate, unlock, …). English examples.
 8. **Robust.** Every field has a `.describe()` and sensible limits (`max` lengths, `min`/`max` items) that keep the layout intact. `variants` cover the fewest items, the most items and the longest allowed text; all of them must render without overflow or clipping in every theme. Optional fields really are optional: the layout still works without them.
 9. **Adaptable by hand.** `notes` (2-5 sentences) tells an agent which classes and CSS variables to touch to adapt the template (e.g. `--bar-gap`, which element carries the accent), and what to keep.
