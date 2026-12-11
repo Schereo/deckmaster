@@ -194,12 +194,23 @@ When authoring or revising decks remotely without a local checkout, connect to t
 MCP tools (the REST API offers the same operations):
 - **Themes:** `list_themes`, `get_theme`, `upsert_theme` (manifest + CSS), `delete_theme`, `import_pptx_theme` (base64 `.pptx` → new theme)
 - **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, tags, brand, sections, tokens, deck CSS), `delete_deck`, `duplicate_deck` (start from a template deck), `import_html_deck`
-- **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
+- **Slides:** `create_slide` (with `insertAt` / `insertAfterId`; your own `html`, or `template` + `fill`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
+- **Template library:** `list_templates` (one line per template), `get_template` (fill schema, notes, example HTML), `render_template` (HTML without changing a deck); see below
 - **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
 - **Images:** `generate_image` (prompt → new deck asset via the server's ChatGPT subscription; see below)
 - **Wording:** `improve_wording` (Codex rewrites slide copy or a single text; preferred for every wording pass; see below)
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
 - **Quality & export:** `check_deck` (run after edits), `export_html` (`variant: "share"` for the share version), `export_deck_bundle` / `import_deck_bundle`
+
+### Template Library (`list_templates`)
+Decktron ships slides and blocks that were designed with care: openings, statements, numbers with counters, bar and line charts computed from data, processes and timelines that draw in, comparisons, image layouts, closings. Most bring motion and optional click reveals (`reveal: "click"`).
+
+- **A head start, not a mold.** Pick a template when it fits what the content *is*; otherwise write the slide yourself. Mix them with your own layouts so the deck does not look assembled from a kit.
+- `list_templates` once per session (about 3,000 tokens), filter with `kind` or `category`. Each line shows the fill, e.g. `claim, points[2-4]{head, body}, source?`.
+- `create_slide` with `template` and `fill` builds the slide without you writing HTML. The result is ordinary slide HTML with the template's scoped `<style>`: change it freely with `upsert_slide`.
+- **Blocks** (`kind: "block"`: charts, timelines, processes) go into slides of your own: `render_template` returns their HTML; place it inside your `.content`.
+- `get_template` when you want to adapt one: its `notes` say which classes and CSS variables to change.
+- Examples show sample images (`assets/sample-photo.svg`, `sample-portrait.svg`, `sample-screenshot.jpg`); a slide that keeps one gets a copy in its deck so nothing looks broken. Replace them with real images (`upload_asset`, `generate_image`) before the deck is done.
 
 ### Generating Images (`generate_image`)
 `generate_image` draws a picture with OpenAI's image model and saves it into the deck's `assets/`. It returns `src` for the slide HTML. One image per call, roughly 30–90 seconds, calls queue one at a time; images count against the server's ChatGPT/Codex usage, so generate what the deck needs instead of many variants.
@@ -248,8 +259,10 @@ Decktron supports rich motion primitives purely through HTML `data-*` attributes
 ### Entrance & Reveal (`data-anim`)
 Add `data-anim="<preset>"` to any element:
 - **Motion entrances:** `fade`, `fade-up`, `fade-down`, `fade-left`, `fade-right`, `scale-in`, `blur-in`, `clip-reveal` (horizontal wipe), `clip-up` (vertical curtain), `flip-in` (3D perspective card entry), `pop` (spring pop).
+- **Bold entrances:** `rise` (big fade-up with a blur-to-sharp), `mask-up` (rises out from behind its own baseline), `words` (a headline word by word, each rising out of its line; `data-word-stagger="70ms"` sets the pace per word, `data-word-total="600ms"` the length of the whole run; `<em>`, `<strong>` and punctuation stay with their word), `zoom-in` (cinematic: settles from 1.3x and blurred), `grow-x` / `grow-y` (bars, rules and progress grow from their start; `data-origin="center"`, `"right"` or `"top"` moves the start), `highlight` (a marker sweeps behind a phrase, e.g. `<mark data-anim="highlight">`; the text stays readable, the color is `--dm-highlight`), `type` (typewriter for one line of monospace text, sized to its text; `data-caret` adds a blinking block cursor), `strike` (a line strikes through a phrase: the claim you are about to correct, the old figure; `--dm-strike` color, `--dm-strike-width` thickness), `settle` (a slow, calm landing from slightly larger and soft; for a closing statement or a portrait, `--dm-settle-from` sets the start scale), `clip-down` (unrolls from the top), `clip-reveal` with `data-origin="right"` (wipes in from the right). Elements inside an inline `<svg>` work too, and `data-stagger` on an `<svg>` or `<g>` staggers its shapes.
+- **Choreography beats count:** one hero move per slide (the headline in `words`, the number in `zoom-in`), then the evidence in a quick stagger. Bold is a clear order, not everything moving at once.
 - **SVG line-drawing:** `data-anim="draw"` on an `<svg>` or `<path>`/`<line>`/`<circle>`/`<rect>` measures stroke path length dynamically and draws the vector line-art in on slide entry.
-- **Timing attributes:** `data-delay="200ms"`, `data-duration="750ms"`, `data-ease="spring | smooth | snap | expo"`.
+- **Timing attributes:** `data-delay="200ms"`, `data-duration="750ms"`, `data-ease="spring | smooth | snap | expo | gentle"` (`gentle` for long, quiet moves).
 
 ### Automatic Child Stagger (`data-stagger`)
 Put `data-stagger="90ms"` on any container (`.rules`, `.timeline`, a list) to automatically animate its direct children sequentially:
@@ -262,10 +275,13 @@ Put `data-stagger="90ms"` on any container (`.rules`, `.timeline`, a list) to au
 
 ### Continuous Ambient Motion (`data-motion`)
 Add `data-motion="<effect>"` sparingly, at most one element per slide, for subtle living visuals (avoid combining transform-based `data-motion` with transform-based `data-anim` on the exact same node; `shimmer` uses `::after` so it combines safely with any `data-anim`):
-- `float`, `float-slow`, `tilt-float`, `breathe`, `pulse-glow`, `orbit`, `shimmer` (diagonal highlight sweep), `flow` (animated dashed SVG connector).
+- `float`, `float-slow`, `tilt-float`, `breathe`, `pulse-glow`, `orbit`, `shimmer` (diagonal highlight sweep), `flow` (animated dashed SVG connector), `ken-burns` (slow zoom on a photo; put it on the image inside a clipping box), `drift` (a decorative glow that wanders slowly).
+
+### Readable Chrome Over Photos (`data-chrome`)
+The brand and page number use the theme's ink. Over a full-bleed photo, put `data-chrome="light"` (dark photo: white chrome with a soft shadow) or `data-chrome="dark"` on any element of the slide, e.g. the `.bleed`.
 
 ### Animated KPI Counters (`data-count`)
-Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`, `data-count-decimals`) while keeping the final text inside the element so static/PDF views show the real number:
+Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`, `data-count-decimals`, and `data-count-duration` / `data-count-delay` when the count should run on its own clock, e.g. a long count under a quick zoom-in) while keeping the final text inside the element so static/PDF views show the real number:
 ```html
 <div class="v" data-count="83" data-count-suffix="%">83%</div>
 <div class="v" data-count="7068">7,068</div>
@@ -273,6 +289,13 @@ Put `data-count="7068"` (with optional `data-count-prefix`, `data-count-suffix`,
 
 ### Progressive Click Reveals (`data-step`) & Transitions (`data-transition`)
 - Add `data-step="1"`, `data-step="2"`, … to reveal elements sequentially on `→` / `Space` / click before moving to the next slide.
+- **Click spotlight (`data-focus`):** everything stays visible, each click puts one part in the spotlight and dims the rest. Put `data-focus-group` on the container and `data-focus="1"`, `"2 4"` or `"2-3"` on the parts a click step names; unnamed parts of the group dim while any part is in focus. Style the focused part with `.dm-focus` (e.g. a line background), tune the dimming with `--dm-focus-dim` and `--dm-focus-filter` (default `saturate(0.3)`). A step that names no part (or a `data-step` element) lifts the spotlight; `data-focus-clear` on the group adds one last click that lifts it, so the whole picture closes the slide. Outside a group, `data-focus=""` lets an element (a caption, a legend) dim along without ever taking the spotlight. Made for code walkthroughs, a row of a table, one bar of a chart:
+```html
+<pre class="code" data-focus-group><span class="ln">const files = await queue.pending();</span>
+<span class="ln" data-focus="1">for (const f of files) await review(f);</span>
+<span class="ln" data-focus="2">await Promise.all(files.map(review));</span></pre>
+```
+- Inside a `data-step` element, its children's own `data-anim` entrances (and counters) play when the step is revealed, with their delays counted from that click.
 - Set `data-transition="zoom | blur | slide | none"` on the slide's inner wrapper or `<section>` when an alternate stage transition fits best.
 
 ---

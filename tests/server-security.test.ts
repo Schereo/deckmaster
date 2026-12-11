@@ -445,6 +445,67 @@ describe("Security triage fixes", () => {
     collab.dispose();
   });
 
+  it("offers the template library over MCP as a head start, never instead of own HTML", async () => {
+    const { app, store } = makeApp();
+    const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text);
+
+    const catalog = parse(await mcpCall(app, "list_templates", {}));
+    expect(catalog.note).toMatch(/not molds/);
+    const ids = catalog.templates.map((t: { id: string }) => t.id);
+    expect(ids).toContain("claim-evidence");
+    const blocks = parse(await mcpCall(app, "list_templates", { kind: "block" })).templates;
+    expect(blocks.length).toBeGreaterThan(0);
+    expect(blocks.every((t: { kind: string }) => t.kind === "block")).toBe(true);
+    const entry = catalog.templates.find((t: { id: string }) => t.id === "claim-evidence");
+    expect(entry.fill).toBe("claim, context?, points[2-4]{head, body}, source?, reveal?");
+
+    const details = parse(await mcpCall(app, "get_template", { id: "claim-evidence" }));
+    expect(details.fillSchema.properties.points.maxItems).toBe(4);
+    expect(details.html).toContain("t-claim-evidence");
+    expect((await mcpCall(app, "get_template", { id: "nope" })).isError).toBe(true);
+
+    // A fill that does not fit says why.
+    const bad = await mcpCall(app, "render_template", { id: "claim-evidence", fill: { claim: "Too few", points: [] } });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/points/);
+
+    // Built from a template: ordinary slide HTML, the title taken from the claim.
+    const fill = {
+      claim: "Parallel review cuts the wait <em>in half</em>.",
+      points: [
+        { head: "Pilot district", body: "Median permit time fell from 11 to 5 weeks." },
+        { head: "No extra staff", body: "The same reviewers, working at the same time." },
+      ],
+    };
+    const created = parse(await mcpCall(app, "create_slide", { slug: "private-deck", template: "claim-evidence", fill }));
+    expect(created.title).toBe("Parallel review cuts the wait in half.");
+    const saved = await store.getSlide("private-deck", created.id);
+    expect(saved?.html).toContain('class="content t-claim-evidence');
+    expect(saved?.html).toContain("<em>in half</em>");
+
+    // Free HTML still works, and the two do not mix.
+    expect((await mcpCall(app, "create_slide", { slug: "private-deck", title: "Own", html: "<div class=\"content\"><h2>Mine</h2></div>" })).isError).toBeFalsy();
+    expect((await mcpCall(app, "create_slide", { slug: "private-deck", html: "<p>x</p>", template: "claim-evidence", fill })).isError).toBe(true);
+    expect((await mcpCall(app, "create_slide", { slug: "private-deck", html: "<p>x</p>" })).isError).toBe(true);
+    const block = parse(await mcpCall(app, "get_template", { id: blocks[0].id }));
+    const asSlide = await mcpCall(app, "create_slide", { slug: "private-deck", template: block.id, fill: block.example });
+    expect(asSlide.isError).toBe(true);
+    expect(asSlide.content[0].text).toMatch(/is a block/);
+    const rendered = parse(await mcpCall(app, "render_template", { id: block.id, fill: block.example }));
+    expect(rendered.html).toContain(`t-${block.id}`);
+  });
+
+  it("lets an invited editor's agent use the library, but not a reviewer's", async () => {
+    const { app } = makeApp();
+    const admin = await adminHeaders(app);
+    const elena = await invite(app, admin, "private-deck", "editor", "Elena");
+    const rita = await invite(app, admin, "private-deck", "reviewer", "Rita");
+    const elenaTools = await mcpTools(app, (await agentToken(app, "private-deck", elena)).auth);
+    const ritaTools = await mcpTools(app, (await agentToken(app, "private-deck", rita)).auth);
+    expect(elenaTools).toEqual(expect.arrayContaining(["list_templates", "get_template", "render_template"]));
+    expect(ritaTools).not.toContain("list_templates");
+  });
+
   it("presence tells active people from open tabs, with the server's clock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

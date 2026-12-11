@@ -243,7 +243,7 @@ function layoutSignature(tokens: string[], html: string): string {
   return families.length ? families.sort().join(" + ") : "";
 }
 
-const NUMBERED_LABEL = /^(0[1-9](?![\d.,%×x])|(step|stage|phase|pass|schritt|stufe)\s*0?\d{1,2}\b)/i;
+const NUMBERED_LABEL = /^(0[1-9](?![\d.,:%×x])|(step|stage|phase|pass|schritt|stufe)\s*0?\d{1,2}\b)/i;
 
 /** Lints all visible slides plus the deck CSS. Every warning starts with "Design:". */
 export function lintDeckDesign(inputSlides: DesignLintSlide[], inputCss = ""): string[] {

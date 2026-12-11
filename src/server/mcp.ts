@@ -11,6 +11,8 @@ import {
   SlugSchema,
   ThemeNameSchema,
 } from "../shared/schema.js";
+import { TEMPLATE_CATEGORIES } from "../shared/templates/kit.js";
+import { TemplateFillError, renderTemplate, templateCatalog, templateDetails } from "../shared/templates/registry.js";
 import { formatCommentsAsMarkdown } from "../shared/utils.js";
 import { manifestForRole } from "./access.js";
 import { type AgentIdentity, DEFAULT_AGENT } from "./agent-identity.js";
@@ -106,6 +108,9 @@ const COLLABORATOR_TOOLS: Readonly<Record<string, CollaboratorRole>> = Object.fr
   check_deck: "reviewer",
   export_html: "reviewer",
   create_slide: "editor",
+  list_templates: "editor",
+  get_template: "editor",
+  render_template: "editor",
   upsert_slide: "editor",
   delete_slide: "editor",
   reorder_slides: "editor",
@@ -130,8 +135,27 @@ export const MCP_INSTRUCTIONS = [
   "Design: vary layouts (.split, .statement, .rules, .bleed, .figure, .stat); no rows of equal cards, no numbered chips, one accent color, slide titles as full-sentence claims.",
   "Wording: to improve, tighten or rewrite slide copy, titles or notes, prefer the improve_wording tool (Codex on the server's ChatGPT subscription) over rewriting the text yourself. Review its proposals, apply them, then fix anything it got wrong.",
   "Images: use generate_image for illustrations, backgrounds and photos instead of fake UI built from divs.",
+  "Templates: list_templates offers designed slides and blocks (charts, timelines, processes, comparisons) with motion built in. Use one when it fits the content, change its HTML, place a block in a layout of your own, or write the slide from scratch. They are a head start, not a mold: a deck built only from templates looks generic.",
   "After every round of edits run check_deck and fix its errors and Design: warnings.",
 ].join("\n");
+
+/** Renders a library template, or says in one message why the fill does not fit. */
+function fromTemplate(
+  id: string,
+  fill: unknown,
+  kind?: "slide",
+): { html: string; title?: string } | { error: string } {
+  try {
+    const { html, title, template } = renderTemplate(id, fill);
+    if (kind === "slide" && template.kind !== "slide") {
+      return { error: `"${id}" is a block: render it with render_template and place it in your own slide HTML.` };
+    }
+    return { html, ...(title ? { title } : {}) };
+  } catch (err) {
+    if (err instanceof TemplateFillError) return { error: err.message };
+    throw err;
+  }
+}
 
 export function createDeckMcpServer(
   store: DeckStore,
@@ -462,15 +486,67 @@ export function createDeckMcpServer(
   );
 
   server.registerTool(
+    "list_templates",
+    {
+      description:
+        "The template library: designed slides and blocks to start from, one line each (id, when to use it, motion, fill fields; ? = optional, [2-4] = item count). Optional: adapt them, combine them, or write your own HTML.",
+      inputSchema: z.object({
+        kind: z.enum(["slide", "block"]).optional().describe("slide: a whole slide; block: a piece for a slide of your own"),
+        category: z.enum(TEMPLATE_CATEGORIES).optional(),
+      }),
+    },
+    async ({ kind, category }) =>
+      runTool(async () =>
+        jsonResult({
+          note: "Head starts, not molds. create_slide with template + fill builds a slide; render_template returns HTML (e.g. a block) to place in a layout of your own; get_template shows the fill schema, notes for adapting it and example HTML.",
+          templates: templateCatalog({ kind, category }),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "get_template",
+    {
+      description:
+        "One library template in full: fill schema, an example fill, notes on adapting its HTML by hand, and the example's HTML.",
+      inputSchema: z.object({ id: z.string().max(80).describe("Template id from list_templates") }),
+    },
+    async ({ id }) =>
+      runTool(async () => {
+        const details = templateDetails(id);
+        return details ? jsonResult(details) : errorResult(`Unknown template "${id}". list_templates shows the library.`);
+      }),
+  );
+
+  server.registerTool(
+    "render_template",
+    {
+      description:
+        "Renders a library template or block with your content and returns its HTML without changing any deck. Use it to place a block (chart, timeline, process) inside a slide of your own, or to adapt a template before saving it with create_slide or upsert_slide.",
+      inputSchema: z.object({
+        id: z.string().max(80).describe("Template id from list_templates"),
+        fill: z.record(z.string(), z.unknown()).describe("The template's content, as get_template describes it"),
+      }),
+    },
+    async ({ id, fill }) =>
+      runTool(async () => {
+        const built = fromTemplate(id, fill);
+        return "error" in built ? errorResult(built.error) : jsonResult({ html: built.html, ...(built.title ? { title: built.title } : {}) });
+      }),
+  );
+
+  server.registerTool(
     "create_slide",
     {
       description:
-        "Add a new slide at a chosen position (insertAt index or after insertAfterId; default: end). The ID is derived from the title unless given.",
+        "Add a new slide at a chosen position (insertAt index or after insertAfterId; default: end). The ID is derived from the title unless given. Pass either your own html, or template + fill to build it from a library slide template (see list_templates); the result is ordinary HTML you can change with upsert_slide.",
       inputSchema: z.object({
         slug: SlugSchema.describe("Deck slug"),
-        title: z.string().min(1).max(200),
+        title: z.string().min(1).max(200).optional().describe("Slide title; required unless a template provides one"),
         id: z.string().max(80).optional().describe("Optional slide ID"),
         html: z.string().optional().describe("Slide HTML fragment"),
+        template: z.string().max(80).optional().describe("Library slide template id (list_templates), instead of html"),
+        fill: z.record(z.string(), z.unknown()).optional().describe("The template's content, as get_template describes it"),
         section: z.string().max(100).optional(),
         notes: z.string().max(10000).optional(),
         demoUrl: z.string().max(1000).optional(),
@@ -480,9 +556,19 @@ export function createDeckMcpServer(
         insertAfterId: SlideIdSchema.optional(),
       }),
     },
-    async ({ slug, ...input }) =>
+    async ({ slug, template, fill, ...input }) =>
       runTool(async () => {
-        const slide = await store.createSlide(slug, input);
+        if (template !== undefined) {
+          if (input.html !== undefined) return errorResult("Pass either html or template, not both.");
+          const built = fromTemplate(template, fill, "slide");
+          if ("error" in built) return errorResult(built.error);
+          input.html = built.html;
+          input.title ??= built.title;
+        } else if (fill !== undefined) {
+          return errorResult("fill needs a template.");
+        }
+        if (!input.title) return errorResult("title is required.");
+        const slide = await store.createSlide(slug, { ...input, title: input.title });
         if (!slide) return errorResult(`Deck "${slug}" not found`);
         const manifest = await store.getDeckManifest(slug);
         agentAt(slug, slide.id, "Added a slide");

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatCountValue, parseDurationMs } from "../src/client/animations.js";
+import { formatCountValue, parseDurationMs, parseFocusSteps } from "../src/client/animations.js";
+import { ANIM_PRESETS, MOTION_PRESETS } from "../src/shared/templates/check.js";
 import { buildStandaloneHtmlDocument } from "../src/shared/utils.js";
 
 describe("DeckMaster Declarative Animation Engine", () => {
@@ -38,6 +39,44 @@ describe("DeckMaster Declarative Animation Engine", () => {
     expect(slideBaseCss).toContain(".dm-slide [data-anim]");
     // Must never hide elements unconditionally in non-presenter contexts
     expect(slideBaseCss).not.toMatch(/^\s*\[data-anim\][^{]*opacity:\s*0/m);
+  });
+
+  it("reads click spotlight steps as single steps, lists and ranges", () => {
+    expect(parseFocusSteps("2")).toEqual([2]);
+    expect(parseFocusSteps("3 1")).toEqual([1, 3]);
+    expect(parseFocusSteps("2,4")).toEqual([2, 4]);
+    expect(parseFocusSteps("2-4")).toEqual([2, 3, 4]);
+    expect(parseFocusSteps("0 x -1 2")).toEqual([2]);
+    expect(parseFocusSteps("")).toEqual([]);
+    expect(parseFocusSteps(null)).toEqual([]);
+    expect(parseFocusSteps("1-100000").length).toBe(51);
+  });
+
+  it("offers the bold presets and the click spotlight in the presenter, never hiding them in static views", () => {
+    const css = fs.readFileSync(path.join(process.cwd(), "src/client/styles/slide-base.css"), "utf8");
+    for (const preset of ["rise", "mask-up", "zoom-in", "highlight", "grow-x", "grow-y", "type"]) {
+      expect(css).toContain(`.dm-ui-canvas-frame) .dm-slide.active.dm-anim-play [data-anim="${preset}"]`);
+    }
+    expect(css).toContain('[data-anim="words"].dm-words .dm-wi');
+    // Where words are not split (editor canvas), the element rises as one piece.
+    expect(css).toContain('[data-anim="words"]:not(.dm-words)');
+    expect(css).toContain(".dm-slide.dm-focusing [data-focus-group] > :not(.dm-focus)");
+    expect(css).toContain('[data-motion="ken-burns"]');
+    // Highlighted text stays readable before play; only the marker waits.
+    expect(css).toContain('[data-anim]:not([data-anim="draw"], [data-anim="highlight"], [data-anim="strike"])');
+  });
+
+  it("knows exactly the presets the slide CSS and the export implement", () => {
+    const css = fs.readFileSync(path.join(process.cwd(), "src/client/styles/slide-base.css"), "utf8");
+    const exported = buildStandaloneHtmlDocument(MINIMAL_EXPORT);
+    for (const preset of ANIM_PRESETS) {
+      expect(css, preset).toContain(`[data-anim="${preset}"]`);
+      expect(exported, preset).toContain(`[data-anim="${preset}"]`);
+    }
+    for (const preset of MOTION_PRESETS) {
+      expect(css, preset).toContain(`[data-motion="${preset}"]`);
+      expect(exported, preset).toContain(`[data-motion="${preset}"]`);
+    }
   });
 
   it("strips runtime animation artifacts without erasing authored data-anim or styles", async () => {
@@ -81,7 +120,7 @@ describe("DeckMaster Declarative Animation Engine", () => {
     const fakeRoot: any = {
       classList: { remove: () => {} },
       querySelectorAll: (sel: string) => {
-        if (sel === "[data-count-orig]" || sel === "[data-dm-auto-anim]" || sel === ".dm-anim-play, .dm-step-visible" || sel === "[style]") {
+        if (sel === "[data-count-orig]" || sel === "[data-dm-auto-anim]" || sel === ".dm-anim-play, .dm-step-visible, .dm-focus, .dm-focusing" || sel === "[style]") {
           return [fakeChild];
         }
         return [];
@@ -146,5 +185,36 @@ describe("DeckMaster Declarative Animation Engine", () => {
     expect(html).toContain("const prepareSlide");
     expect(html).toContain("const playSlide");
     expect(html).toContain("stepForward");
+    expect(html).toContain('[data-anim="words"].dm-words .dm-wi');
+    expect(html).toContain("const applyFocus");
+    expect(html).toContain('.slide.dm-focusing [data-focus]');
+    // The stacked view (?all, ?print, inside a frame) uses the helpers, so they come first.
+    expect(html.indexOf("const prepareSlide")).toBeLessThan(html.indexOf("const stacked"));
+    expect(html.indexOf("const playSlide")).toBeLessThan(html.indexOf("const stacked"));
   });
 });
+
+const MINIMAL_EXPORT = {
+  manifest: {
+    schemaVersion: 1,
+    slug: "presets",
+    title: "Presets",
+    subtitle: "",
+    tags: [],
+    author: "Tim",
+    theme: "midnight-navy",
+    visibility: "private",
+    aspectRatio: { width: 1920, height: 1080 },
+    brand: { name: "Decktron", sublabel: "" },
+    sections: {},
+    demoBaseUrl: "",
+    tokens: {},
+    slides: [],
+    createdAt: "2026-12-07T00:00:00.000Z",
+    updatedAt: "2026-12-07T00:00:00.000Z",
+  },
+  themeCss: "",
+  deckCss: "",
+  slides: [],
+  assetDataUris: {},
+} as Parameters<typeof buildStandaloneHtmlDocument>[0];

@@ -105,4 +105,12 @@ describe("design lint", () => {
       expect(splitOnTags(s)).toEqual(s.split(/<[^>]+>/));
     }
   });
+
+  it("does not take clock times for numbered labels", () => {
+    const agenda = `<div class="content"><ul class="rules">
+      <li><span class="t">09:00</span><strong>Welcome</strong></li>
+      <li><span class="t">09:15-09:45</span><strong>Permits</strong></li>
+      <li><span class="t">09:45</span><strong>Ferry</strong></li></ul></div>`;
+    expect(lintDeckDesign([{ id: "a", html: agenda }]).filter((w) => /number/i.test(w))).toEqual([]);
+  });
 });
