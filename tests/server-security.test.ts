@@ -445,6 +445,48 @@ describe("Security triage fixes", () => {
     collab.dispose();
   });
 
+  it("presence tells active people from open tabs, with the server's clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-11T10:00:00.000Z"));
+      const collab = new CollabHub();
+      const { app } = makeApp({ collab });
+      const admin = await adminHeaders(app);
+      const editor = await invite(app, admin, "private-deck", "editor", "Elena");
+      const presence = (body: object) =>
+        app.request("/api/decks/private-deck/collab/presence", {
+          method: "POST",
+          headers: editor.headers,
+          body: JSON.stringify(body),
+        });
+
+      // Last input 5 minutes ago, tab in front; whole seconds only.
+      const res = await presence({ sessionId: "elena-tab", slideId: "01-intro", idleMs: 300_400 });
+      const body = await res.json();
+      expect(body.now).toBe("2026-12-11T10:00:00.000Z");
+      expect(body.users[0]).toMatchObject({ lastActiveAt: "2026-12-11T09:54:59.000Z" });
+      expect(body.users[0]).not.toHaveProperty("hidden");
+
+      // Nonsense is refused rather than stored.
+      expect((await presence({ sessionId: "elena-tab", idleMs: -5 })).status).toBe(400);
+
+      // A tab in the background outlives the normal timeout: its heartbeats come slower.
+      await presence({ sessionId: "elena-tab", idleMs: 0, hidden: true });
+      vi.setSystemTime(new Date("2026-12-11T10:01:30.000Z"));
+      expect(collab.listPresence("private-deck")[0]).toMatchObject({ hidden: true });
+      vi.setSystemTime(new Date("2026-12-11T10:02:40.000Z"));
+      expect(collab.listPresence("private-deck")).toHaveLength(0);
+
+      // A tab in front without heartbeats goes after 45 s.
+      await presence({ sessionId: "elena-tab", idleMs: 0 });
+      vi.setSystemTime(new Date("2026-12-11T10:03:30.000Z"));
+      expect(collab.listPresence("private-deck")).toHaveLength(0);
+      collab.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows what the MCP agent is doing to people with the deck open", async () => {
     const collab = new CollabHub();
     const { app } = makeApp({ collab });

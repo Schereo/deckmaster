@@ -58,6 +58,11 @@ export const DEFAULT_COLLAB_LIMITS: CollabLimits = Object.freeze({
 
 const PRESENCE_TTL_MS = 45_000;
 /**
+ * A tab in the background stays listed longer: browsers slow its timers down
+ * to about one heartbeat a minute. Closing it still ends the session at once.
+ */
+export const HIDDEN_PRESENCE_TTL_MS = 150_000;
+/**
  * An agent sends no heartbeat, only tool calls; it counts as present for this
  * long after its last one (long tools refresh it while they run).
  */
@@ -71,7 +76,13 @@ export interface AgentActivity {
 }
 
 function presenceTtl(user: PresenceUser): number {
-  return user.kind === "agent" ? AGENT_PRESENCE_TTL_MS : PRESENCE_TTL_MS;
+  if (user.kind === "agent") return AGENT_PRESENCE_TTL_MS;
+  return user.hidden ? HIDDEN_PRESENCE_TTL_MS : PRESENCE_TTL_MS;
+}
+
+/** A presence event: the people on the deck, and the server's clock so viewers can tell how long ago things were. */
+export function presencePayload(users: PresenceUser[]): { users: PresenceUser[]; now: string } {
+  return { users, now: new Date().toISOString() };
 }
 
 interface SubscriberRecord extends CollabSubscriberInfo {
@@ -161,7 +172,7 @@ export class CollabHub {
       room.presence.delete(sid);
     }
     const list = this.listPresence(slug);
-    this.broadcast(slug, "presence", { users: list });
+    this.broadcast(slug, "presence", presencePayload(list));
     return list;
   }
 
@@ -176,7 +187,7 @@ export class CollabHub {
     if (existing && (actorId === undefined || existing.actorId === actorId)) {
       room.presence.delete(sessionId);
       const list = this.listPresence(slug);
-      this.broadcast(slug, "presence", { users: list });
+      this.broadcast(slug, "presence", presencePayload(list));
       this.dropRoomIfIdle(slug, room);
       return list;
     }
@@ -192,6 +203,7 @@ export class CollabHub {
     if (!room || room.subscribers.size === 0) return;
     const previous = room.presence.get(agent.sessionId);
     const slideId = info.slideId === undefined ? previous?.slideId ?? null : info.slideId;
+    const now = new Date().toISOString();
     room.presence.delete(agent.sessionId);
     room.presence.set(agent.sessionId, {
       sessionId: agent.sessionId,
@@ -204,9 +216,10 @@ export class CollabHub {
       slideId,
       mode: "editing",
       activity: info.activity.slice(0, 120),
-      updatedAt: new Date().toISOString(),
+      lastActiveAt: now,
+      updatedAt: now,
     });
-    this.broadcast(slug, "presence", { users: this.listPresence(slug) });
+    this.broadcast(slug, "presence", presencePayload(this.listPresence(slug)));
   }
 
   /** Runs `work` while the agent shows as busy with `info`, refreshed so long tools do not time out. */
@@ -275,7 +288,7 @@ export class CollabHub {
       }
     }
     if (changed) {
-      this.broadcast(slug, "presence", { users: this.listPresence(slug) });
+      this.broadcast(slug, "presence", presencePayload(this.listPresence(slug)));
     }
     this.dropRoomIfIdle(slug, room);
   }
@@ -315,7 +328,7 @@ export class CollabHub {
         }
       }
       if (changed) {
-        this.broadcast(slug, "presence", { users: Array.from(room.presence.values()) });
+        this.broadcast(slug, "presence", presencePayload(Array.from(room.presence.values())));
       }
       if (room.presence.size === 0 && room.subscribers.size === 0) {
         this.rooms.delete(slug);

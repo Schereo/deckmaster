@@ -28,7 +28,7 @@ import {
 } from "../shared/share-variant.js";
 import { formatCommentsAsMarkdown, mimeTypeForFilename, slugify } from "../shared/utils.js";
 import { type AuthConfigOptions, type DeckAccessResult, createAuthService, extractBearerToken } from "./auth.js";
-import { CollabHub } from "./collab.js";
+import { CollabHub, presencePayload } from "./collab.js";
 import { readDecktronEnv } from "./env.js";
 import { buildStandaloneHtmlChunks, streamChunks } from "./export-html.js";
 import {
@@ -256,10 +256,17 @@ const AcceptInviteBodySchema = z.object({
   name: z.string().max(120).optional(),
 });
 
+/** Longer idle times are reported as this; nobody needs "last active 3 weeks ago" to the minute. */
+const PRESENCE_MAX_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
+
 const PresenceBodySchema = z.object({
   sessionId: z.string().min(1).max(120),
   slideId: SlideIdSchema.nullable().optional(),
   mode: z.enum(["viewing", "editing"]).optional(),
+  /** Milliseconds since the person last typed, clicked or scrolled in this tab. */
+  idleMs: z.number().min(0).max(PRESENCE_MAX_IDLE_MS).optional(),
+  /** The tab is in the background. */
+  hidden: z.boolean().optional(),
   leave: z.boolean().optional(),
 });
 
@@ -1150,7 +1157,7 @@ export function createApp(options: CreateAppOptions): Hono {
 
       await stream.writeSSE({
         event: "presence",
-        data: JSON.stringify({ users: collab.listPresence(slug) }),
+        data: JSON.stringify(presencePayload(collab.listPresence(slug))),
       });
 
       if (!ended) {
@@ -1204,7 +1211,7 @@ export function createApp(options: CreateAppOptions): Hono {
     if (body.leave) {
       // Only one's own sessions can be ended.
       const users = collab.removePresence(slug, body.sessionId, actor.actorId);
-      return c.json({ ok: true, users });
+      return c.json({ ok: true, ...presencePayload(users) });
     }
 
     const role: "admin" | "editor" | "reviewer" =
@@ -1221,11 +1228,16 @@ export function createApp(options: CreateAppOptions): Hono {
       color: actor.color,
       slideId: body.slideId ?? null,
       mode: role === "reviewer" ? "viewing" : body.mode ?? "viewing",
+      // Whole seconds: enough for "active 3 min ago", and no finer trace of anyone's typing.
+      ...(body.idleMs === undefined
+        ? {}
+        : { lastActiveAt: new Date(Math.floor((Date.now() - body.idleMs) / 1000) * 1000).toISOString() }),
+      ...(body.hidden ? { hidden: true } : {}),
     });
     if (!users) {
       return c.json({ error: "This presence session belongs to someone else" }, 403);
     }
-    return c.json({ ok: true, users });
+    return c.json({ ok: true, ...presencePayload(users) });
   });
 
   // --- Slides ---

@@ -27,13 +27,7 @@ import {
 } from "../api.js";
 import { openAgentConnectModal } from "../agent-connect.js";
 import type { Notify } from "../ui/notify.js";
-import {
-  DeckCollabClient,
-  isAgentPresence,
-  openCollaboratorsModal,
-  presenceAvatarStyle,
-  presenceInitials,
-} from "../collab.js";
+import { DeckCollabClient, openCollaboratorsModal } from "../collab.js";
 import {
   CommentsOverlayController,
   copyCommentsPrompt,
@@ -58,6 +52,7 @@ import { bindThemeToggleButton } from "../ui-theme.js";
 import { icon } from "../ui/icons.js";
 import { openMenu } from "../ui/menu.js";
 import { enhanceModal } from "../ui/modal.js";
+import { PresenceStack } from "../ui/presence-stack.js";
 
 const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
 
@@ -115,6 +110,8 @@ export class PlayerView {
   private stackedObserver: IntersectionObserver | null = null;
   private collabClient: DeckCollabClient | null = null;
   private presenceUsers: PresenceUser[] = [];
+  /** The avatars in the bar, with a card per person on hover. */
+  private hudPresence: { el: HTMLElement; stack: PresenceStack } | null = null;
   private collabConnected = false;
   private closeInviteModalFn: (() => void) | null = null;
   private closeAgentModalFn: (() => void) | null = null;
@@ -214,6 +211,8 @@ export class PlayerView {
       this.collabClient.destroy();
       this.collabClient = null;
     }
+    this.hudPresence?.stack.destroy();
+    this.hudPresence = null;
     if (this.editorStudio) {
       await this.editorStudio.flushAndDestroy();
       this.editorStudio = null;
@@ -923,36 +922,25 @@ export class PlayerView {
     const sepEl = this.hudEl.querySelector("[data-hud='collab-sep']") as HTMLElement | null;
     const stackEl = this.hudEl.querySelector("[data-hud='avatars']") as HTMLElement | null;
     if (!sepEl || !stackEl) return;
-    const others = this.collabClient
-      ? this.presenceUsers.filter((u) => u.sessionId !== this.collabClient?.sessionId)
-      : [];
-    if (others.length === 0) {
-      sepEl.style.display = "none";
-      stackEl.style.display = "none";
-      stackEl.innerHTML = "";
-      return;
+    if (this.hudPresence?.el !== stackEl) {
+      this.hudPresence?.stack.destroy();
+      this.hudPresence = {
+        el: stackEl,
+        stack: new PresenceStack(stackEl, {
+          users: () => (this.collabClient ? this.presenceUsers : []),
+          selfSessionId: () => this.collabClient?.sessionId ?? null,
+          max: 4,
+          slideInfo: (slideId) => {
+            const idx = this.deck?.slides.findIndex((s) => s.id === slideId) ?? -1;
+            return idx >= 0 && this.deck ? { number: idx + 1, title: this.deck.slides[idx].title } : null;
+          },
+        }),
+      };
     }
-    sepEl.style.display = "";
-    stackEl.style.display = "inline-flex";
-    const visible = others.slice(0, 4);
-    const extra = others.length - visible.length;
-    stackEl.innerHTML =
-      visible
-        .map((u) => {
-          const slideIdx = u.slideId
-            ? (this.deck?.slides.findIndex((s) => s.id === u.slideId) ?? -1) + 1
-            : 0;
-          const tip = `${u.name} (${u.role})${slideIdx > 0 ? ` · Slide ${slideIdx}` : ""}`;
-          return `<span class="dm-ui-avatar dm-ui-avatar--sm${
-            isAgentPresence(u) ? " dm-ui-avatar--agent" : ""
-          }" style="${presenceAvatarStyle(u)}" title="${escapeHtml(
-            isAgentPresence(u) && u.activity ? `${tip} · ${u.activity}` : tip,
-          )}">${escapeHtml(presenceInitials(u))}</span>`;
-        })
-        .join("") +
-      (extra > 0
-        ? `<span class="dm-ui-avatar dm-ui-avatar--sm dm-ui-avatar--more" title="${extra} more">+${extra}</span>`
-        : "");
+    this.hudPresence.stack.render();
+    const any = this.hudPresence.stack.count > 0;
+    sepEl.style.display = any ? "" : "none";
+    stackEl.style.display = any ? "inline-flex" : "none";
   }
 
   private bumpHudActivity = (): void => {
