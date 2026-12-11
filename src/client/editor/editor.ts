@@ -700,7 +700,6 @@ export class EditorStudio {
               : ""
           }
           <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="pin-mode" data-tip="Pin feedback on the slide · C" data-tip-pos="bottom" aria-pressed="false">${icon("comment")}Comment</button>
-          <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="raw-html" data-tip="Edit this slide’s markup" data-tip-pos="bottom">${icon("code")}HTML</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--ghost" data-top="export">${icon("download")}Export${icon("chevron-down", 13)}</button>
           <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-top="theme" data-tip-pos="bottom"></button>
           <span class="dm-ui-topbar-sep"></span>
@@ -831,9 +830,6 @@ export class EditorStudio {
     });
     this.rootEl.querySelector("[data-top='save']")?.addEventListener("click", () => {
       void this.flushSlideHtmlSave(true);
-    });
-    this.rootEl.querySelector("[data-top='raw-html']")?.addEventListener("click", () => {
-      this.openRawHtmlModal();
     });
     this.pinBtnEl.addEventListener("click", () => {
       this.opts.onPinModeToggle();
@@ -2138,11 +2134,22 @@ export class EditorStudio {
           </div>
         </div>
 
+        <div class="dm-ui-section">
+          <h4 class="dm-ui-section-title">HTML</h4>
+          <p class="dm-ui-hint">For what the canvas can’t do, such as click-by-click reveals (<span class="dm-ui-mono">data-step</span>).</p>
+          <button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-banner-gap" data-inspector="raw-html">${icon("code", 14)}Edit HTML</button>
+        </div>
+
         <div class="dm-ui-inspector-actions">
           <button type="submit" class="dm-ui-btn dm-ui-btn--primary dm-ui-btn--block">Save slide details</button>
         </div>
       </form>
     `;
+
+    // Rarely needed, so it lives here rather than in the top bar.
+    this.inspectorBodyEl.querySelector("[data-inspector='raw-html']")?.addEventListener("click", () => {
+      this.openRawHtmlModal();
+    });
 
     const form = this.inspectorBodyEl.querySelector("[data-form='slide-meta']") as HTMLFormElement;
     form.addEventListener("submit", async (e) => {
