@@ -562,6 +562,10 @@ export class PlayerView {
           toggleBlack: () => this.setBlack(!this.blackOn, true),
           openAudience: () => this.openAudienceWindow(),
           exit: () => this.endPresenting(),
+          relayout: () => {
+            this.fitStage();
+            this.syncStageGuard(false);
+          },
         },
         this.present.sessionId,
       );

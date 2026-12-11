@@ -18,6 +18,8 @@ export interface PresenterConsoleHost {
   toggleBlack(): void;
   openAudience(): void;
   exit(): void;
+  /** The "Now" box changed size: fit the live slide into it again. */
+  relayout(): void;
 }
 
 export type AudienceState = "connected" | "waiting" | "closed";
@@ -34,6 +36,30 @@ export interface PresenterState {
 }
 
 const NOTES_SIZE_KEY = "decktron.presenterNotesSize";
+/** Width of the preview column, dragged by the divider; remembered per browser. */
+const SIDE_WIDTH_KEY = "decktron.presenterSideWidth";
+const MIN_SIDE = 240;
+/** The notes keep at least this much room. */
+const MIN_NOTES = 320;
+const SIDE_STEP = 40;
+
+function readSideWidth(): number | null {
+  try {
+    const n = Number(window.localStorage.getItem(SIDE_WIDTH_KEY));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSideWidth(n: number | null): void {
+  try {
+    if (n === null) window.localStorage.removeItem(SIDE_WIDTH_KEY);
+    else window.localStorage.setItem(SIDE_WIDTH_KEY, String(Math.round(n)));
+  } catch {
+    // Not remembered in private windows; the width still changes for now.
+  }
+}
 const NOTES_SIZES = [20, 24, 28, 32, 38, 44, 52];
 const DEFAULT_NOTES_SIZE = 32;
 
@@ -84,6 +110,9 @@ export class PresenterConsole {
   private tick: number;
   private resizeObserver: ResizeObserver;
   private lastNotesSlideId: string | null = null;
+  private readonly mainEl: HTMLElement;
+  private readonly dividerEl: HTMLElement;
+  private sideWidth = readSideWidth();
 
   constructor(mountEl: HTMLElement, host: PresenterConsoleHost, sessionId: string) {
     this.host = host;
@@ -117,6 +146,7 @@ export class PresenterConsole {
       </header>
       <main class="dm-ui-presenter-main">
         <section class="dm-ui-presenter-notes" data-p="notes" aria-live="polite"></section>
+        <div class="dm-ui-presenter-divider" data-p="divider" role="separator" aria-orientation="vertical" aria-label="Preview size: drag, or use the arrow keys; double-click resets" tabindex="0" title="Drag to make the slides larger or smaller · double-click resets"></div>
         <aside class="dm-ui-presenter-side">
           <div class="dm-ui-presenter-label"><span>Now</span><span data-p="now-hint"></span></div>
           <div class="dm-ui-presenter-current" data-p="current"></div>
@@ -158,17 +188,109 @@ export class PresenterConsole {
       }
     });
 
+    this.mainEl = el.querySelector(".dm-ui-presenter-main") as HTMLElement;
+    this.dividerEl = el.querySelector("[data-p='divider']") as HTMLElement;
+    this.bindDivider();
+    this.applySideWidth();
+    window.addEventListener("resize", this.handleWindowResize);
+
     this.renderTime();
     this.tick = window.setInterval(() => this.renderTime(), 1000);
-    this.resizeObserver = new ResizeObserver(() => this.fitNext());
+    this.resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === this.nextBox) this.fitNext();
+        if (entry.target === this.currentBox) host.relayout();
+      }
+    });
     this.resizeObserver.observe(this.nextBox);
+    this.resizeObserver.observe(this.currentBox);
   }
 
   destroy(): void {
     window.clearInterval(this.tick);
+    window.removeEventListener("resize", this.handleWindowResize);
     this.resizeObserver.disconnect();
     this.el.remove();
   }
+
+  // ---------- Preview size ----------
+
+  /** The widest the preview column may get in this window. */
+  private maxSide(): number {
+    return Math.max(MIN_SIDE, window.innerWidth - MIN_NOTES);
+  }
+
+  /** null: the default width from the stylesheet. */
+  private applySideWidth(): void {
+    if (this.sideWidth === null) {
+      this.mainEl.style.removeProperty("--dm-presenter-side");
+      this.dividerEl.removeAttribute("aria-valuenow");
+      return;
+    }
+    const width = Math.round(Math.min(this.maxSide(), Math.max(MIN_SIDE, this.sideWidth)));
+    this.mainEl.style.setProperty("--dm-presenter-side", `${width}px`);
+    this.dividerEl.setAttribute("aria-valuemin", String(MIN_SIDE));
+    this.dividerEl.setAttribute("aria-valuemax", String(this.maxSide()));
+    this.dividerEl.setAttribute("aria-valuenow", String(width));
+  }
+
+  private setSideWidth(width: number | null, remember = true): void {
+    this.sideWidth = width === null ? null : Math.min(this.maxSide(), Math.max(MIN_SIDE, width));
+    this.applySideWidth();
+    if (remember) writeSideWidth(this.sideWidth);
+  }
+
+  private currentSideWidth(): number {
+    return (this.el.querySelector(".dm-ui-presenter-side") as HTMLElement).getBoundingClientRect().width;
+  }
+
+  private bindDivider(): void {
+    const divider = this.dividerEl;
+    let startX = 0;
+    let startWidth = 0;
+    const move = (e: PointerEvent): void => {
+      // The column is right of the divider: dragging left makes it wider.
+      this.setSideWidth(startWidth + (startX - e.clientX), false);
+    };
+    const stop = (e: PointerEvent): void => {
+      divider.releasePointerCapture?.(e.pointerId);
+      divider.removeEventListener("pointermove", move);
+      divider.removeEventListener("pointerup", stop);
+      divider.removeEventListener("pointercancel", stop);
+      document.body.classList.remove("dm-presenter-resizing");
+      writeSideWidth(this.sideWidth);
+    };
+    divider.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      startX = e.clientX;
+      startWidth = this.currentSideWidth();
+      divider.setPointerCapture?.(e.pointerId);
+      divider.addEventListener("pointermove", move);
+      divider.addEventListener("pointerup", stop);
+      divider.addEventListener("pointercancel", stop);
+      document.body.classList.add("dm-presenter-resizing");
+    });
+    divider.addEventListener("dblclick", () => this.setSideWidth(null));
+    divider.addEventListener("keydown", (e) => {
+      // Arrow keys here size the preview; they must not also turn the page.
+      const step = e.shiftKey ? SIDE_STEP * 3 : SIDE_STEP;
+      let next: number | null | undefined;
+      if (e.key === "ArrowLeft") next = this.currentSideWidth() + step;
+      else if (e.key === "ArrowRight") next = this.currentSideWidth() - step;
+      else if (e.key === "Home") next = this.maxSide();
+      else if (e.key === "End") next = MIN_SIDE;
+      else if (e.key === "Enter" || e.key === " ") next = null;
+      if (next === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.setSideWidth(next);
+    });
+  }
+
+  private handleWindowResize = (): void => {
+    if (this.sideWidth !== null) this.applySideWidth();
+  };
 
   /** Forgets the timer of this presentation (it ended). */
   clearTimer(): void {

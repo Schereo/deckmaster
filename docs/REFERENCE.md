@@ -74,7 +74,7 @@ npm run cli -- push my-deck
 | `→` / `Space` *(also `PageDown` / `Enter`)* | Next slide (or next `data-step` reveal) |
 | `←` *(also `PageUp` / `Backspace`)* | Previous slide |
 | `Home` / `End` | Jump to first / last slide |
-| `P` | Presenter view: this window shows the notes large, the slide small (with the laser pointer), the next slide, a timer and the clock; the slides alone open in a second window for the projector. Both windows stay in step click by click, and either can drive (a clicker sends its keys to the focused one). **End** closes the audience window |
+| `P` | Presenter view: this window shows the notes large, the slide small (with the laser pointer), the next slide, a timer and the clock; the slides alone open in a second window for the projector. Both windows stay in step click by click, and either can drive (a clicker sends its keys to the focused one). Drag the divider between notes and slides to make the slides larger or smaller (arrow keys on the divider work too, double-click resets; the width is remembered). **End** closes the audience window |
 | `L` | Laser pointer: a red dot over the slide; in the presenter view, point at the small slide and the audience sees it |
 | `B` / `.` | Black screen for the audience (`Esc` or `B` again ends it) |
 | `N` | Toggle the speaker notes overlay (single screen) |
