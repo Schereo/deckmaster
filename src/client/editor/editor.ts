@@ -6,6 +6,8 @@ import type {
   SlideWithHtml,
   ThemeManifest,
 } from "../../shared/schema.js";
+import { renderWith } from "../../shared/templates/kit.js";
+import { TEMPLATES } from "../../shared/templates/registry.js";
 import { escapeHtml } from "../../shared/utils.js";
 import {
   finishSlideCounters,
@@ -71,144 +73,50 @@ function avatarClass(user: PresenceUser, size: "xs" | "sm"): string {
   return `dm-ui-avatar dm-ui-avatar--${size}${isAgentPresence(user) ? " dm-ui-avatar--agent" : ""}`;
 }
 
-export interface SlideTemplateDef {
+/** A choice in "Add slide": a blank slide, or a library template with its example content. */
+interface SlideChoice {
   id: string;
   name: string;
   description: string;
-  defaultTitle: string;
+  category: string;
+  title: string;
   html: string;
 }
 
-export const SLIDE_TEMPLATES: SlideTemplateDef[] = [
-  {
-    id: "title",
-    name: "Title",
-    description: "Headline and one sentence of promise. Nothing else.",
-    defaultTitle: "Presentation Title",
-    html: `<div class="content">
-  <div class="fill">
-    <h1 class="h1" style="max-width: 1380px;">Slides your team can edit as code</h1>
-    <p class="sub">One sentence: what the audience should believe after the talk.</p>
-  </div>
-</div>`,
-  },
-  {
-    id: "statement",
-    name: "Statement",
-    description: "One claim set large. For the turning points of the story.",
-    defaultTitle: "Key Claim",
-    html: `<div class="content">
-  <div class="fill">
-    <h2 class="statement">Review comments now land on the exact element, so revisions take <em>one pass</em> instead of three.</h2>
-    <p class="sub">Back the claim with the one fact the audience will remember.</p>
-  </div>
-</div>`,
-  },
-  {
-    id: "claim-evidence",
-    name: "Claim and evidence",
-    description: "Asymmetric split: the claim left, two or three supporting points right.",
-    defaultTitle: "Claim and Evidence",
-    html: `<div class="content">
-  <div class="split">
-    <h2 class="statement" style="font-size: 72px;">Generated decks look alike because they reuse the same three-card row.</h2>
-    <ul class="rules">
-      <li><strong>Lead with the claim</strong><p>The headline says what the slide proves, not what it is about.</p></li>
-      <li><strong>Support it</strong><p>Two or three points, separated by space and hairlines instead of boxes.</p></li>
-      <li><strong>Vary the shape</strong><p>The next slide uses a different layout family.</p></li>
-    </ul>
-  </div>
-</div>`,
-  },
-  {
-    id: "before-after",
-    name: "Before and after",
-    description: "Two columns divided by a hairline; color marks only the new state.",
-    defaultTitle: "Before and After",
-    html: `<div class="content">
-  <h2 class="h2">Editing moved from the slide tool into the review loop.</h2>
-  <div class="grid-2 fill" style="column-gap: 0;">
-    <div style="padding-right: 64px;">
-      <p class="lead muted" style="margin: 0 0 18px;">Before</p>
-      <ul class="rules">
-        <li><p>Every change is a drag-and-drop session.</p></li>
-        <li><p>Screenshots go stale between builds.</p></li>
-        <li><p>Feedback lives in a separate chat.</p></li>
-      </ul>
-    </div>
-    <div style="padding-left: 64px; border-left: 1px solid var(--dm-line);">
-      <p class="lead" style="margin: 0 0 18px; color: var(--dm-accent);">After</p>
-      <ul class="rules">
-        <li><p>Edits are HTML an agent can make.</p></li>
-        <li><p>Screenshots are assets next to the slide.</p></li>
-        <li><p>Comments are pinned to the element.</p></li>
-      </ul>
-    </div>
-  </div>
-</div>`,
-  },
-  {
-    id: "big-number",
-    name: "Big number",
-    description: "One figure with the context that makes it matter.",
-    defaultTitle: "Key Figure",
-    html: `<div class="content">
-  <div class="split wide">
-    <div class="stat">
-      <div class="v" style="font-size: 220px;">47%</div>
-    </div>
-    <div>
-      <h2 class="h2">of review comments were about layout, not content.</h2>
-      <p class="sub">Source and time frame go here, in one line.</p>
-    </div>
-  </div>
-</div>`,
-  },
-  {
-    id: "image-split",
-    name: "Image and text",
-    description: "Text beside a real image or screenshot from the deck's assets.",
-    defaultTitle: "Product View",
-    html: `<div class="content">
-  <div class="split reverse">
-    <figure class="figure">
-      <div class="figure-placeholder">Upload an image or generate one, then insert it here</div>
-    </figure>
-    <div>
-      <h2 class="h2">Show the real thing instead of describing it.</h2>
-      <p class="sub">A screenshot or photo carries more than three bullet points.</p>
-    </div>
-  </div>
-</div>`,
-  },
-  {
-    id: "callout",
-    name: "Quote",
-    description: "A real quote with attribution.",
-    defaultTitle: "Quote",
-    html: `<div class="content">
-  <div class="fill">
-    <blockquote class="callout">
-      “We stopped polishing slides and started fixing the argument.”
-      <cite class="cite">Name, role, organisation</cite>
-    </blockquote>
-  </div>
-</div>`,
-  },
-  {
-    id: "closing",
-    name: "Closing",
-    description: "The one action you want from the audience.",
-    defaultTitle: "Next Step",
-    html: `<div class="content">
-  <div class="closing">
-    <h2>Try it on your next deck.</h2>
-    <p class="sub">Questions or feedback: pin a comment directly on any slide.</p>
-    <div class="run"><b>$</b><span>npx decktron serve --open</span></div>
-  </div>
-</div>`,
-  },
-];
+const CHOICE_GROUPS: Record<string, string> = {
+  start: "Start",
+  opening: "Opening",
+  structure: "Structure",
+  statement: "Statements",
+  numbers: "Numbers",
+  data: "Data",
+  process: "Process and time",
+  comparison: "Comparison",
+  visual: "Images and product",
+  people: "People",
+  closing: "Closing",
+};
+
+function slideChoices(): SlideChoice[] {
+  const blank: SlideChoice = {
+    id: "blank",
+    name: "Blank",
+    description: "A headline and room for your own layout.",
+    category: "start",
+    title: "New slide",
+    html: `<div class="content">\n  <h2 class="h2">New slide</h2>\n</div>`,
+  };
+  const fromLibrary = TEMPLATES.filter((t) => t.kind === "slide").flatMap((t): SlideChoice[] => {
+    try {
+      const { html, title } = renderWith(t, t.example);
+      return [{ id: t.id, name: t.name, description: t.useWhen, category: t.category, title: title ?? t.name, html }];
+    } catch {
+      return [];
+    }
+  });
+  return [blank, ...fromLibrary];
+}
+
 
 const THEME_TOKEN_COLORS: Array<{ key: string; label: string; fallback: string }> = [
   { key: "--dm-bg", label: "Background", fallback: "#0B1830" },
@@ -1823,12 +1731,13 @@ export class EditorStudio {
   // ---------- Slide CRUD & Asset Upload ----------
 
   private openAddSlideModal(): void {
-    let selectedTpl = SLIDE_TEMPLATES[0];
+    const choices = slideChoices();
+    let selected = choices[0];
 
     const backdrop = document.createElement("div");
     backdrop.className = "dm-ui-modal-backdrop";
     backdrop.innerHTML = `
-      <div class="dm-ui-modal dm-ui-modal--lg">
+      <div class="dm-ui-modal dm-ui-modal--xl">
         <div class="dm-ui-modal-header">
           <h3 class="dm-ui-modal-title">Add slide</h3>
           ${CLOSE_BUTTON}
@@ -1837,15 +1746,15 @@ export class EditorStudio {
           <div class="dm-ui-field-row dm-ui-field-row--wide">
             <div class="dm-ui-field">
               <label class="dm-ui-label" for="dm-ui-slide-title">Title</label>
-              <input class="dm-ui-input" id="dm-ui-slide-title" name="title" type="text" value="${escapeHtml(selectedTpl.defaultTitle)}" />
+              <input class="dm-ui-input" id="dm-ui-slide-title" name="title" type="text" value="${escapeHtml(selected.title)}" />
             </div>
             <div class="dm-ui-field">
               <label class="dm-ui-label" for="dm-ui-slide-section">Section <span class="dm-ui-label-opt">Optional</span></label>
               <input class="dm-ui-input" id="dm-ui-slide-section" name="section" type="text" placeholder="architecture" />
             </div>
           </div>
-          <div class="dm-ui-label" id="dm-ui-tpl-label">Layout</div>
-          <div class="dm-ui-template-grid" role="radiogroup" aria-labelledby="dm-ui-tpl-label" data-el="tpl-grid"></div>
+          <p class="dm-ui-hint" id="dm-ui-tpl-label">Start from a design and replace its example content, or from a blank slide.</p>
+          <div class="dm-ui-template-groups" role="radiogroup" aria-labelledby="dm-ui-tpl-label" data-el="tpl-grid"></div>
         </div>
         <div class="dm-ui-modal-footer">
           <button type="button" class="dm-ui-btn" data-close>Cancel</button>
@@ -1857,43 +1766,105 @@ export class EditorStudio {
     document.body.appendChild(backdrop);
     const titleInput = backdrop.querySelector("input[name='title']") as HTMLInputElement;
     const sectionInput = backdrop.querySelector("input[name='section']") as HTMLInputElement;
-    const grid = backdrop.querySelector("[data-el='tpl-grid']") as HTMLElement;
+    const groupsEl = backdrop.querySelector("[data-el='tpl-grid']") as HTMLElement;
     const createBtn = backdrop.querySelector("[data-create]") as HTMLButtonElement;
     let userEditedTitle = false;
     titleInput.addEventListener("input", () => {
       userEditedTitle = true;
     });
 
-    const renderGrid = () => {
-      grid.innerHTML = "";
-      for (const tpl of SLIDE_TEMPLATES) {
+    // Previews in the deck's own theme, built when they scroll into view.
+    const scaler = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const stage = (entry.target as HTMLElement).firstElementChild as HTMLElement | null;
+        if (stage && entry.contentRect.width > 0) stage.style.transform = `scale(${entry.contentRect.width / 1920})`;
+      }
+    });
+    const lazy = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const box = entry.target as HTMLElement;
+          lazy.unobserve(box);
+          const choice = choices.find((c) => c.id === box.dataset.choice);
+          if (!choice) continue;
+          const stage = document.createElement("div");
+          stage.className = "dm-ui-thumb-stage";
+          const slide = { id: `template-${choice.id}`, file: "", title: choice.title, html: choice.html, notes: "", hidden: false } as SlideWithHtml;
+          stage.appendChild(
+            createSlideFrame(slide, this.activeIndex + 1, this.deck.slides.length + 1, this.deck.manifest, this.opts.token, {
+              mode: "thumb",
+              active: true,
+            }).el,
+          );
+          box.appendChild(stage);
+          scaler.observe(box);
+        }
+      },
+      { root: groupsEl.closest(".dm-ui-modal-body"), rootMargin: "200px" },
+    );
+
+    const select = (choice: SlideChoice) => {
+      selected = choice;
+      if (!userEditedTitle) titleInput.value = choice.title;
+      groupsEl.querySelectorAll<HTMLElement>("[data-choice-card]").forEach((card) => {
+        const on = card.dataset.choiceCard === choice.id;
+        card.classList.toggle("is-selected", on);
+        card.setAttribute("aria-checked", String(on));
+        card.tabIndex = on ? 0 : -1;
+      });
+    };
+
+    for (const [category, label] of Object.entries(CHOICE_GROUPS)) {
+      const inGroup = choices.filter((c) => c.category === category);
+      if (!inGroup.length) continue;
+      const group = document.createElement("section");
+      group.className = "dm-ui-template-group";
+      group.innerHTML = `<h4 class="dm-ui-template-group-title">${escapeHtml(label)}</h4><div class="dm-ui-template-grid"></div>`;
+      const grid = group.querySelector(".dm-ui-template-grid") as HTMLElement;
+      for (const choice of inGroup) {
         const card = document.createElement("button");
         card.type = "button";
-        card.className = `dm-ui-template-card${tpl.id === selectedTpl.id ? " is-selected" : ""}`;
+        card.className = "dm-ui-template-card";
+        card.dataset.choiceCard = choice.id;
         card.setAttribute("role", "radio");
-        card.setAttribute("aria-checked", String(tpl.id === selectedTpl.id));
         card.innerHTML = `
-          <div class="dm-ui-template-name">${escapeHtml(tpl.name)}</div>
-          <div class="dm-ui-template-desc">${escapeHtml(tpl.description)}</div>
+          <div class="dm-ui-thumb-box dm-ui-template-thumb" data-choice="${escapeHtml(choice.id)}"></div>
+          <div class="dm-ui-template-name">${escapeHtml(choice.name)}</div>
+          <div class="dm-ui-template-desc">${escapeHtml(choice.description)}</div>
         `;
-        card.addEventListener("click", () => {
-          selectedTpl = tpl;
-          if (!userEditedTitle) titleInput.value = tpl.defaultTitle;
-          renderGrid();
-          (grid.querySelector(".is-selected") as HTMLElement | null)?.focus();
-        });
+        card.addEventListener("click", () => select(choice));
+        card.addEventListener("dblclick", () => createBtn.click());
         grid.appendChild(card);
+        lazy.observe(card.querySelector("[data-choice]") as HTMLElement);
       }
-    };
-    renderGrid();
+      groupsEl.appendChild(group);
+    }
+    // Arrow keys move between designs, as in any radio group.
+    groupsEl.addEventListener("keydown", (e) => {
+      const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(e.key in keys)) return;
+      e.preventDefault();
+      const idx = choices.indexOf(selected);
+      const next = choices[(idx + keys[e.key] + choices.length) % choices.length];
+      select(next);
+      const card = groupsEl.querySelector<HTMLElement>(`[data-choice-card="${CSS.escape(next.id)}"]`);
+      card?.focus();
+      card?.scrollIntoView({ block: "nearest" });
+    });
+    select(selected);
 
-    const close = () => backdrop.remove();
+    const close = () => {
+      lazy.disconnect();
+      scaler.disconnect();
+      backdrop.remove();
+    };
     enhanceModal(backdrop, close);
     titleInput.focus();
     titleInput.select();
 
     createBtn.addEventListener("click", async () => {
-      const title = titleInput.value.trim() || selectedTpl.defaultTitle;
+      const title = titleInput.value.trim() || selected.title;
       const section = sectionInput.value.trim() || undefined;
       const afterId = this.activeSlide?.id;
 
@@ -1904,7 +1875,7 @@ export class EditorStudio {
         const res = await addSlide(this.deck.manifest.slug, {
           title,
           section,
-          html: selectedTpl.html,
+          html: selected.html,
           insertAfterId: afterId,
         });
         const insertPos = afterId

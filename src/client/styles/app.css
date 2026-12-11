@@ -2848,14 +2848,38 @@ body:not(.dm-deck):not(.dm-stacked) {
   color: var(--dm-ui-text-1);
 }
 
+.dm-ui-template-groups {
+  display: grid;
+  gap: 18px;
+  margin-top: 10px;
+}
+
+.dm-ui-template-group-title {
+  margin: 0 0 8px;
+  color: var(--dm-ui-text-2);
+  font-family: var(--dm-ui-font);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .dm-ui-template-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.dm-ui-template-thumb {
+  margin-bottom: 9px;
+}
+
+.dm-ui-template-card.is-selected .dm-ui-template-thumb {
+  box-shadow: 0 0 0 1px var(--dm-ui-accent);
 }
 
 .dm-ui-template-card {
-  padding: 12px;
+  padding: 8px 8px 11px;
   border-radius: var(--dm-ui-r-md);
   background: var(--dm-ui-raised);
   border: 1px solid var(--dm-ui-line-2);

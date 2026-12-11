@@ -194,12 +194,22 @@ When authoring or revising decks remotely without a local checkout, connect to t
 MCP tools (the REST API offers the same operations):
 - **Themes:** `list_themes`, `get_theme`, `upsert_theme` (manifest + CSS), `delete_theme`, `import_pptx_theme` (base64 `.pptx` → new theme)
 - **Decks:** `list_decks`, `get_deck`, `create_deck`, `update_deck_meta` (theme, visibility, share token, tags, brand, sections, tokens, deck CSS), `delete_deck`, `duplicate_deck` (start from a template deck), `import_html_deck`
-- **Slides:** `create_slide` (with `insertAt` / `insertAfterId`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
+- **Slides:** `create_slide` (with `insertAt` / `insertAfterId`; your own `html`, or `template` + `fill`), `get_slide`, `upsert_slide`, `delete_slide`, `reorder_slides`
+- **Template library:** `list_templates` (one line per template), `get_template` (fill schema, notes, example HTML), `render_template` (HTML without changing a deck); see below
 - **Assets:** `list_assets`, `upload_asset` (base64; reference as `src="assets/<filename>"`), `get_asset`, `delete_asset`
 - **Images:** `generate_image` (prompt → new deck asset via the server's ChatGPT subscription; see below)
 - **Wording:** `improve_wording` (Codex rewrites slide copy or a single text; preferred for every wording pass; see below)
 - **Comments:** `list_comments`, `add_comment`, `update_comment`, `resolve_comment`, `delete_comment`
 - **Quality & export:** `check_deck` (run after edits), `export_html` (`variant: "share"` for the share version), `export_deck_bundle` / `import_deck_bundle`
+
+### Template Library (`list_templates`)
+Decktron ships slides and blocks that were designed with care: openings, statements, numbers with counters, bar and line charts computed from data, processes and timelines that draw in, comparisons, image layouts, closings. Most bring motion and optional click reveals (`reveal: "click"`).
+
+- **A head start, not a mold.** Pick a template when it fits what the content *is*; otherwise write the slide yourself. Mix them with your own layouts so the deck does not look assembled from a kit.
+- `list_templates` once per session (about 2,500 tokens), filter with `kind` or `category`. Each line shows the fill, e.g. `claim, points[2-4]{head, body}, source?`.
+- `create_slide` with `template` and `fill` builds the slide without you writing HTML. The result is ordinary slide HTML with the template's scoped `<style>`: change it freely with `upsert_slide`.
+- **Blocks** (`kind: "block"`: charts, timelines, processes) go into slides of your own: `render_template` returns their HTML; place it inside your `.content`.
+- `get_template` when you want to adapt one: its `notes` say which classes and CSS variables to change.
 
 ### Generating Images (`generate_image`)
 `generate_image` draws a picture with OpenAI's image model and saves it into the deck's `assets/`. It returns `src` for the slide HTML. One image per call, roughly 30–90 seconds, calls queue one at a time; images count against the server's ChatGPT/Codex usage, so generate what the deck needs instead of many variants.
