@@ -135,9 +135,16 @@ export const MCP_INSTRUCTIONS = [
   "Design: vary layouts (.split, .statement, .rules, .bleed, .figure, .stat); no rows of equal cards, no numbered chips, one accent color, slide titles as full-sentence claims.",
   "Wording: to improve, tighten or rewrite slide copy, titles or notes, prefer the improve_wording tool (Codex on the server's ChatGPT subscription) over rewriting the text yourself. Review its proposals, apply them, then fix anything it got wrong.",
   "Images: use generate_image for illustrations, backgrounds and photos instead of fake UI built from divs.",
+  'Speaker notes: short bullet points, not full sentences. One point per line starting with "- ", a few words each, at most about six per slide; indent two spaces for a sub-point, **bold** the one word to stress, "# Demo" for a cue. The presenter reads them at a glance in the presenter view while talking.',
   "Templates: list_templates offers designed slides and blocks (charts, timelines, processes, comparisons) with motion built in. Use one when it fits the content, change its HTML, place a block in a layout of your own, or write the slide from scratch. They are a head start, not a mold: a deck built only from templates looks generic.",
   "After every round of edits run check_deck and fix its errors and Design: warnings.",
 ].join("\n");
+
+const NotesField = z
+  .string()
+  .max(10000)
+  .optional()
+  .describe('Speaker notes for the presenter view: short bullet points, one per line starting with "- ", not full sentences; **bold** the key word');
 
 /** Renders a library template, or says in one message why the fill does not fit. */
 function fromTemplate(
@@ -548,7 +555,7 @@ export function createDeckMcpServer(
         template: z.string().max(80).optional().describe("Library slide template id (list_templates), instead of html"),
         fill: z.record(z.string(), z.unknown()).optional().describe("The template's content, as get_template describes it"),
         section: z.string().max(100).optional(),
-        notes: z.string().max(10000).optional(),
+        notes: NotesField,
         demoUrl: z.string().max(1000).optional(),
         demoLabel: z.string().max(200).optional(),
         hidden: z.boolean().optional(),
@@ -607,7 +614,7 @@ export function createDeckMcpServer(
         html: z.string().optional().describe("Slide HTML fragment inside <section class='slide'>"),
         title: z.string().min(1).max(200).optional(),
         section: z.string().max(100).optional(),
-        notes: z.string().max(10000).optional(),
+        notes: NotesField,
         demoUrl: z.string().max(1000).optional(),
         demoLabel: z.string().max(200).optional(),
         hidden: z.boolean().optional(),

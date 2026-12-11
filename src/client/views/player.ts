@@ -5,6 +5,7 @@ import type {
   PresenceUser,
   SlideWithHtml,
 } from "../../shared/schema.js";
+import { formatNotesHtml } from "../../shared/notes.js";
 import { escapeHtml } from "../../shared/utils.js";
 import {
   applySlideStep,
@@ -53,6 +54,15 @@ import { icon } from "../ui/icons.js";
 import { openMenu } from "../ui/menu.js";
 import { enhanceModal } from "../ui/modal.js";
 import { PresenceStack } from "../ui/presence-stack.js";
+import {
+  isPresentSessionId,
+  newPresentSessionId,
+  PresentLink,
+  type PresentMessage,
+  type PresentRole,
+  type PresentStep,
+} from "../present-link.js";
+import { type AudienceState, PresenterConsole } from "./presenter.js";
 
 const CLOSE_BUTTON = `<button type="button" class="dm-ui-btn dm-ui-btn--sm dm-ui-btn--icon dm-ui-btn--ghost" aria-label="Close" data-close>${icon("x")}</button>`;
 
@@ -68,6 +78,10 @@ export interface PlayerViewOptions {
   /** `?variant=share`: read-only share version without private content and notes. */
   shareVariant: boolean;
   startInEdit: boolean;
+  /** `?presenter=<id>`: this window shows notes and previews; the slides run in the audience window. */
+  presenter?: string | null;
+  /** `?audience=<id>`: the slides for the projector, driven together with the presenter window. */
+  audience?: string | null;
   getAuthStatus: () => Promise<AuthStatus>;
   onRequireAuth: () => Promise<boolean>;
   onNavigate: (path: string) => void;
@@ -116,6 +130,21 @@ export class PlayerView {
   private closeInviteModalFn: (() => void) | null = null;
   private closeAgentModalFn: (() => void) | null = null;
   private themeUnsubs: Array<() => void> = [];
+
+  /** Presenting with two windows (see present-link.ts): this window's part, or null. */
+  private present: PresentLink | null = null;
+  private presenterConsole: PresenterConsole | null = null;
+  private audienceState: AudienceState = "closed";
+  /** While the other window's state is applied here, nothing is sent back. */
+  private applyingRemote = false;
+  private laserOn = false;
+  private laserEl: HTMLElement | null = null;
+  private laserFrame = 0;
+  private pendingLaser: { x: number; y: number } | null = null;
+  private blackOn = false;
+  private blackoutEl: HTMLElement | null = null;
+  private fullscreenHintEl: HTMLElement | null = null;
+  private fullscreenHintDone = false;
 
   constructor(mountEl: HTMLElement, opts: PlayerViewOptions) {
     this.mountEl = mountEl;
@@ -196,6 +225,15 @@ export class PlayerView {
     window.removeEventListener("keydown", this.handleKeyDown);
     window.removeEventListener("mousemove", this.bumpHudActivity);
     window.removeEventListener("click", this.handleDocumentClick);
+    window.removeEventListener("pagehide", this.handlePresentPageHide);
+    document.removeEventListener("fullscreenchange", this.handleFullscreenChange);
+    if (this.laserFrame) cancelAnimationFrame(this.laserFrame);
+    this.present?.post({ type: "bye" });
+    this.present?.close();
+    this.present = null;
+    this.presenterConsole?.destroy();
+    this.presenterConsole = null;
+    document.body.classList.remove("dm-presenting");
 
     this.clearThemeUnsubs();
     this.resetAllAnimations();
@@ -305,9 +343,17 @@ export class PlayerView {
         this.renderStackedMode();
       } else {
         this.startSlideId = this.opts.startInEdit ? this.slideIdFromHash() : null;
+        // Notes are left out of the share version; there is nothing to present from.
+        if (isPresentSessionId(this.opts.presenter) && !this.opts.shareVariant) {
+          this.joinPresentation("presenter", this.opts.presenter);
+        } else if (isPresentSessionId(this.opts.audience)) {
+          this.joinPresentation("audience", this.opts.audience);
+        }
         this.renderPlayerMode();
         if (this.opts.startInEdit && this.opts.shareVariant) {
           this.opts.onNotify("The share version is read-only. Open the normal view to edit.", "info");
+        } else if (this.present) {
+          // Presenting: the editor stays closed.
         } else if (this.opts.startInEdit && this.deck.accessRole !== "reviewer") {
           await this.enterEditMode();
         } else if (this.opts.startInEdit && this.deck.accessRole === "reviewer") {
@@ -495,7 +541,33 @@ export class PlayerView {
     this.stackedObserver = null;
     document.body.classList.remove("dm-stacked", "dm-printing");
     document.body.classList.add("dm-deck");
+    this.presenterConsole?.destroy();
+    this.presenterConsole = null;
     this.mountEl.innerHTML = "";
+    this.hudEl = null;
+    this.notesEl = null;
+    this.laserEl = null;
+    this.blackoutEl = null;
+    this.fullscreenHintEl = null;
+
+    const presenting = this.present?.role === "presenter";
+    document.body.classList.toggle("dm-presenting", presenting);
+    if (presenting && this.present) {
+      this.presenterConsole = new PresenterConsole(
+        this.mountEl,
+        {
+          prev: () => this.stepBackward(),
+          next: () => this.stepForward(),
+          toggleLaser: () => this.toggleLaser(),
+          toggleBlack: () => this.setBlack(!this.blackOn, true),
+          openAudience: () => this.openAudienceWindow(),
+          exit: () => this.endPresenting(),
+        },
+        this.present.sessionId,
+      );
+    }
+    // The presenter sees the live slide small, next to the notes.
+    const stageHost = this.presenterConsole?.currentBox ?? this.mountEl;
 
     const slides = this.visibleSlides;
     // A hidden slide (open in the editor before) shows the nearest visible one before it.
@@ -559,7 +631,12 @@ export class PlayerView {
         this.slideFrames.push(frame);
       });
       this.buildStageGuard(stage);
-      this.mountEl.appendChild(stage);
+      const laser = document.createElement("div");
+      laser.className = "dm-ui-laser";
+      laser.hidden = true;
+      stage.appendChild(laser);
+      this.laserEl = laser;
+      stageHost.appendChild(stage);
       this.slideFrames.forEach((f) => f.ensureWritten());
 
       stage.addEventListener("click", (e) => {
@@ -575,8 +652,17 @@ export class PlayerView {
       });
     }
 
-    this.buildNotesDrawer();
-    this.buildHud();
+    // The presenter window has the notes and controls in its console; the
+    // audience window shows no notes.
+    if (!this.present) this.buildNotesDrawer();
+    if (!presenting) this.buildHud();
+    const blackout = document.createElement("div");
+    blackout.className = "dm-ui-blackout";
+    blackout.innerHTML = presenting ? "<span>Black screen · B</span>" : "";
+    blackout.hidden = !this.blackOn;
+    stageHost.appendChild(blackout);
+    this.blackoutEl = blackout;
+    if (this.present?.role === "audience") this.showFullscreenHint();
 
     window.removeEventListener("resize", this.handleResize);
     window.removeEventListener("keydown", this.handleKeyDown);
@@ -588,7 +674,8 @@ export class PlayerView {
     window.addEventListener("click", this.handleDocumentClick);
 
     this.fitStage();
-    this.showSlide(this.currentVisibleIndex);
+    // A redraw (first load, live update) is no move: the other window keeps its place.
+    this.showSlide(this.currentVisibleIndex, { silent: true });
     this.bumpHudActivity();
   }
 
@@ -602,6 +689,13 @@ export class PlayerView {
       return;
     }
 
+    if (this.presenterConsole) {
+      const fit = this.presenterConsole.currentFit();
+      this.stageEl.style.transform = `scale(${fit.scale})`;
+      this.stageEl.style.left = `${fit.left}px`;
+      this.stageEl.style.top = `${fit.top}px`;
+      return;
+    }
     const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     this.stageEl.style.transform = `scale(${scale})`;
     this.stageEl.style.left = `${(window.innerWidth - 1920 * scale) / 2}px`;
@@ -613,7 +707,11 @@ export class PlayerView {
     this.syncCommentsOverlay();
   };
 
-  private showSlide(index: number, options: { revealAllSteps?: boolean } = {}): void {
+  /**
+   * `step`: open the slide at this click (the other presentation window's).
+   * `silent`: a redraw, not a move; the other presentation window is not told.
+   */
+  private showSlide(index: number, options: { revealAllSteps?: boolean; step?: number; silent?: boolean } = {}): void {
     const slides = this.visibleSlides;
     if (slides.length === 0) return;
 
@@ -636,9 +734,17 @@ export class PlayerView {
     activeFrame?.whenReady(() => {
       if (this.destroyed || this.slideFrames[this.currentVisibleIndex] !== activeFrame) return;
       const root = activeFrame.root;
-      if (root) this.currentStep = playSlideAnimations(root, options);
+      if (root) {
+        this.currentStep = playSlideAnimations(root, options);
+        if (options.step !== undefined && options.step > 0 && !options.revealAllSteps) {
+          const target = Math.min(options.step, getSlideStepCount(root));
+          applySlideStep(root, target);
+          this.currentStep = target;
+        }
+      }
       this.syncStageGuard();
       this.syncCommentsOverlay();
+      this.updatePresenter();
     });
 
     const slide = slides[this.currentVisibleIndex];
@@ -646,6 +752,8 @@ export class PlayerView {
     this.updateNotesDrawer(slide, this.currentVisibleIndex, slides.length);
     this.updateHudState();
     this.syncCommentsOverlay();
+    if (!options.silent && slide) this.sendState(slide.id, options.revealAllSteps ? "end" : (options.step ?? 0));
+    this.updatePresenter();
 
     this.syncUrl();
   }
@@ -657,6 +765,7 @@ export class PlayerView {
       if (this.currentStep < maxStep) {
         this.currentStep++;
         applySlideStep(root, this.currentStep);
+        this.afterStep();
         return;
       }
     }
@@ -668,6 +777,7 @@ export class PlayerView {
     if (root && this.currentStep > 0) {
       this.currentStep--;
       applySlideStep(root, this.currentStep);
+      this.afterStep();
       return;
     }
     if (this.currentVisibleIndex > 0) {
@@ -691,7 +801,7 @@ export class PlayerView {
    */
   private buildStageGuard(stage: HTMLElement): void {
     const guard = document.createElement("div");
-    guard.className = "dm-ui-stage-guard";
+    guard.className = `dm-ui-stage-guard${this.laserOn ? " is-laser" : ""}`;
     guard.addEventListener("pointermove", (e) => {
       // Using a video's controls moves keyboard focus into its frame. Back over
       // the slide itself, the presentation takes the keyboard again.
@@ -699,8 +809,18 @@ export class PlayerView {
         document.activeElement.blur();
         window.focus();
       }
+      if (this.laserOn) {
+        const rect = guard.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          this.pointLaser((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+        }
+        return;
+      }
       const hit = this.slideFrames[this.currentVisibleIndex]?.elementFromPoint(e.clientX, e.clientY);
       guard.style.cursor = hit?.closest("a[href], .dm-live, summary, video, audio") ? "pointer" : "";
+    });
+    guard.addEventListener("pointerleave", () => {
+      if (this.laserOn) this.liftLaser();
     });
     stage.appendChild(guard);
     this.guardEl = guard;
@@ -773,12 +893,15 @@ export class PlayerView {
       </div>
       <div class="dm-ui-notes-body${slide.notes?.trim() ? "" : " is-empty"}">${
         slide.notes?.trim()
-          ? escapeHtml(slide.notes)
+          ? formatNotesHtml(slide.notes)
           : "No notes for this slide. Press E to open the editor and add some."
       }</div>
       <div class="dm-ui-notes-foot">
         <div class="dm-ui-keys">
           ${key(["←", "→"], "Navigate")}
+          ${key(["P"], "Presenter view")}
+          ${key(["L"], "Laser")}
+          ${key(["B"], "Black screen")}
           ${key(["G"], "Grid")}
           ${key(["C"], "Comment")}
           ${key(["E"], "Edit")}
@@ -806,6 +929,7 @@ export class PlayerView {
   private buildHud(): void {
     this.clearThemeUnsubs();
     const isReviewer = this.deck?.accessRole === "reviewer";
+    const audience = this.present?.role === "audience";
     const hud = document.createElement("div");
     hud.className = "dm-ui-hud";
     hud.setAttribute("role", "toolbar");
@@ -820,9 +944,11 @@ export class PlayerView {
       <button type="button" class="dm-ui-btn dm-ui-btn--ghost dm-ui-counter" data-hud="grid" data-tip="All slides · G" aria-label="Show all slides"></button>
       ${hudButton("next", icon("chevron-right"), "Next · →")}
       <span class="dm-ui-hud-sep"></span>
-      ${hudButton("notes", icon("notes"), "Speaker notes · N")}
+      ${audience ? "" : hudButton("notes", icon("notes"), "Speaker notes · N")}
+      ${audience || this.opts.shareVariant ? "" : hudButton("presenter", icon("presenter"), "Presenter view: notes on your screen, slides in a second window · P")}
+      ${hudButton("laser", icon("laser"), "Laser pointer · L")}
       ${hudButton("comments", icon("comment"), "Comment · C", `<span class="dm-ui-hud-badge" data-hud="comment-count" hidden>0</span>`)}
-      ${isReviewer || this.opts.shareVariant ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
+      ${isReviewer || this.opts.shareVariant || audience ? "" : hudButton("edit", icon("pencil"), "Edit · E")}
       ${
         this.opts.shareVariant
           ? hudButton("full-version", icon("eye-off"), "Share version: private content and notes left out · open normal view")
@@ -857,6 +983,12 @@ export class PlayerView {
     });
     hud.querySelector("[data-hud='notes']")?.addEventListener("click", () => {
       this.toggleNotes();
+    });
+    hud.querySelector("[data-hud='presenter']")?.addEventListener("click", () => {
+      this.startPresenting();
+    });
+    hud.querySelector("[data-hud='laser']")?.addEventListener("click", () => {
+      this.toggleLaser();
     });
     hud.querySelector("[data-hud='comments']")?.addEventListener("click", () => {
       this.togglePinMode();
@@ -899,6 +1031,9 @@ export class PlayerView {
     this.hudEl
       .querySelector("[data-hud='comments']")
       ?.classList.toggle("is-active", this.pinMode);
+    this.hudEl
+      .querySelector("[data-hud='laser']")
+      ?.classList.toggle("is-active", this.laserOn);
     this.hudEl
       .querySelector("[data-hud='share']")
       ?.classList.toggle("is-active", this.activePopover === "share");
@@ -1753,6 +1888,281 @@ export class PlayerView {
     }
   }
 
+  // ---------- Presenting with two windows ----------
+
+  /** This window takes part in a presentation: as presenter (notes) or audience (slides). */
+  private joinPresentation(role: PresentRole, sessionId: string): void {
+    if (!this.deck) return;
+    this.present?.close();
+    this.present = new PresentLink(this.deck.manifest.slug, sessionId, role, (msg, from) => this.handlePresentMessage(msg, from));
+    window.removeEventListener("pagehide", this.handlePresentPageHide);
+    window.addEventListener("pagehide", this.handlePresentPageHide);
+    // A window that (re)joins asks the other one where the presentation is.
+    this.present.post({ type: "hello" });
+  }
+
+  private handlePresentPageHide = (): void => {
+    this.present?.post({ type: "bye" });
+  };
+
+  private handlePresentMessage(msg: PresentMessage, from: PresentRole): void {
+    if (!this.deck || this.editMode) return;
+    if (this.present?.role === "presenter" && from === "audience" && msg.type !== "bye") {
+      this.setAudienceState("connected");
+    }
+    switch (msg.type) {
+      case "hello": {
+        const slide = this.visibleSlides[this.currentVisibleIndex];
+        if (slide) this.present?.post({ type: "state", slideId: slide.id, step: this.currentStep });
+        this.present?.post({ type: "black", on: this.blackOn });
+        return;
+      }
+      case "state":
+        this.applyRemoteState(msg.slideId, msg.step);
+        return;
+      case "laser":
+        this.showLaser(msg.x, msg.y);
+        return;
+      case "laser-off":
+        this.hideLaser();
+        return;
+      case "black":
+        this.setBlack(msg.on, false);
+        return;
+      case "bye":
+        if (this.present?.role === "presenter") this.setAudienceState("closed");
+        this.hideLaser();
+        return;
+      case "end":
+        if (this.present?.role === "audience") this.leaveAsAudience();
+        return;
+    }
+  }
+
+  /** The other window moved: show the same slide at the same click. */
+  private applyRemoteState(slideId: string, step: PresentStep): void {
+    const index = this.visibleSlides.findIndex((s) => s.id === slideId);
+    if (index < 0) return;
+    this.applyingRemote = true;
+    try {
+      if (this.gridOpen) this.closeModal();
+      if (index !== this.currentVisibleIndex) {
+        this.showSlide(index, step === "end" ? { revealAllSteps: true } : { step });
+        return;
+      }
+      const root = this.slideFrames[index]?.root;
+      if (!root) return;
+      const max = getSlideStepCount(root);
+      const target = step === "end" ? max : Math.min(step, max);
+      if (target !== this.currentStep) {
+        this.currentStep = target;
+        applySlideStep(root, target);
+      }
+      this.updatePresenter();
+    } finally {
+      this.applyingRemote = false;
+    }
+  }
+
+  private sendState(slideId: string, step: PresentStep): void {
+    if (!this.present || this.applyingRemote) return;
+    this.present.post({ type: "state", slideId, step });
+  }
+
+  /** A click within the slide. */
+  private afterStep(): void {
+    const slide = this.visibleSlides[this.currentVisibleIndex];
+    if (slide) this.sendState(slide.id, this.currentStep);
+    this.updatePresenter();
+  }
+
+  private updatePresenter(): void {
+    if (!this.presenterConsole || !this.deck) return;
+    const root = this.slideFrames[this.currentVisibleIndex]?.root;
+    this.presenterConsole.update(
+      {
+        slides: this.visibleSlides,
+        index: this.currentVisibleIndex,
+        step: this.currentStep,
+        stepCount: root ? getSlideStepCount(root) : 0,
+        laser: this.laserOn,
+        black: this.blackOn,
+        audience: this.audienceState,
+      },
+      this.deck.manifest,
+      this.effectiveToken(),
+    );
+  }
+
+  private setAudienceState(state: AudienceState): void {
+    if (this.audienceState === state) return;
+    this.audienceState = state;
+    this.updatePresenter();
+  }
+
+  /**
+   * Turns this window into the presenter's (notes, previews, timer) and opens
+   * the slides in a second window for the projector.
+   */
+  private startPresenting(): void {
+    if (!this.deck || this.editMode || this.present || this.opts.shareVariant) return;
+    const sessionId = newPresentSessionId();
+    this.closeModal();
+    this.closePopover();
+    this.notesOpen = false;
+    if (this.pinMode) this.togglePinMode();
+    const params = new URLSearchParams(window.location.search);
+    params.set("presenter", sessionId);
+    history.replaceState(null, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    this.joinPresentation("presenter", sessionId);
+    this.openAudienceWindow();
+    this.renderPlayerMode();
+  }
+
+  private audienceUrl(sessionId: string): string {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("presenter");
+    params.delete("edit");
+    params.set("audience", sessionId);
+    const slide = this.visibleSlides[this.currentVisibleIndex];
+    return `${window.location.pathname}?${params.toString()}${slide ? `#${this.currentVisibleIndex + 1}` : ""}`;
+  }
+
+  /** Must run in a click or key press: browsers block pop-ups otherwise. */
+  private openAudienceWindow(): void {
+    if (!this.present || this.present.role !== "presenter") return;
+    const opened = window.open(
+      this.audienceUrl(this.present.sessionId),
+      `decktron-audience-${this.present.sessionId}`,
+      "popup=yes,width=1280,height=720",
+    );
+    if (opened) {
+      this.setAudienceState("waiting");
+    } else {
+      this.setAudienceState("closed");
+      this.opts.onNotify("The browser blocked the audience window. Allow pop-ups for this site, then click Open.", "error");
+    }
+  }
+
+  /** Ends the presentation: the audience window closes, this one shows the slides again. */
+  private endPresenting(): void {
+    if (!this.present || this.present.role !== "presenter") return;
+    this.present.post({ type: "end" });
+    this.present.close();
+    this.present = null;
+    this.presenterConsole?.clearTimer();
+    window.removeEventListener("pagehide", this.handlePresentPageHide);
+    this.laserOn = false;
+    this.blackOn = false;
+    this.audienceState = "closed";
+    const params = new URLSearchParams(window.location.search);
+    params.delete("presenter");
+    const search = params.toString();
+    history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+    this.renderPlayerMode();
+  }
+
+  /** The presenter ended: close this window, or stay as an ordinary presentation. */
+  private leaveAsAudience(): void {
+    this.present?.close();
+    this.present = null;
+    window.removeEventListener("pagehide", this.handlePresentPageHide);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    window.close();
+    // Still here: the window was not opened by the presenter window (a reload keeps that, a new tab does not).
+    const params = new URLSearchParams(window.location.search);
+    params.delete("audience");
+    const search = params.toString();
+    history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+    this.laserOn = false;
+    this.setBlack(false, false);
+    this.renderPlayerMode();
+    this.opts.onNotify("The presenter ended the presentation.", "info");
+  }
+
+  // ---------- Laser pointer and black screen ----------
+
+  private toggleLaser(): void {
+    this.laserOn = !this.laserOn;
+    this.guardEl?.classList.toggle("is-laser", this.laserOn);
+    if (!this.laserOn) this.liftLaser();
+    this.updateHudState();
+    this.updatePresenter();
+  }
+
+  /** The pointer is over the slide here (fractions of its size): show it, and in the other window. */
+  private pointLaser(x: number, y: number): void {
+    this.showLaser(x, y);
+    if (!this.present) return;
+    this.pendingLaser = { x, y };
+    if (this.laserFrame) return;
+    // At most one message per frame.
+    this.laserFrame = requestAnimationFrame(() => {
+      this.laserFrame = 0;
+      if (this.pendingLaser) this.present?.post({ type: "laser", ...this.pendingLaser });
+      this.pendingLaser = null;
+    });
+  }
+
+  private liftLaser(): void {
+    this.hideLaser();
+    this.pendingLaser = null;
+    this.present?.post({ type: "laser-off" });
+  }
+
+  private showLaser(x: number, y: number): void {
+    if (!this.laserEl) return;
+    this.laserEl.hidden = false;
+    this.laserEl.style.left = `${x * 1920}px`;
+    this.laserEl.style.top = `${y * 1080}px`;
+  }
+
+  private hideLaser(): void {
+    if (this.laserEl) this.laserEl.hidden = true;
+  }
+
+  /** Blacks out the slides (the audience's, and here). `share`: tell the other window. */
+  private setBlack(on: boolean, share: boolean): void {
+    this.blackOn = on;
+    if (this.blackoutEl) this.blackoutEl.hidden = !on;
+    if (share) this.present?.post({ type: "black", on });
+    this.updatePresenter();
+  }
+
+  // ---------- Audience window: full screen ----------
+
+  /** A window opened by script cannot go full screen on its own: one click or F does it. */
+  private showFullscreenHint(): void {
+    if (this.fullscreenHintDone || document.fullscreenElement) return;
+    const hint = document.createElement("div");
+    hint.className = "dm-ui-fullscreen-hint";
+    hint.innerHTML = `
+      <div><b>Audience window</b><span>Move it to the projector screen, then go full screen. The presenter window controls it.</span></div>
+      <button type="button" class="dm-ui-btn dm-ui-btn--primary" data-fs="go">${icon("expand", 15)}Full screen <kbd class="dm-ui-kbd">F</kbd></button>
+      <button type="button" class="dm-ui-btn dm-ui-btn--icon dm-ui-btn--ghost" data-fs="close" aria-label="Hide">${icon("x")}</button>
+    `;
+    hint.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const action = (e.target as HTMLElement).closest<HTMLElement>("[data-fs]")?.dataset.fs;
+      if (action === "go") this.toggleFullscreen();
+      if (action) this.hideFullscreenHint();
+    });
+    this.mountEl.appendChild(hint);
+    this.fullscreenHintEl = hint;
+    document.removeEventListener("fullscreenchange", this.handleFullscreenChange);
+    document.addEventListener("fullscreenchange", this.handleFullscreenChange);
+  }
+
+  private hideFullscreenHint(): void {
+    this.fullscreenHintDone = true;
+    this.fullscreenHintEl?.remove();
+    this.fullscreenHintEl = null;
+  }
+
+  private handleFullscreenChange = (): void => {
+    if (document.fullscreenElement) this.hideFullscreenHint();
+  };
+
   // ---------- Event Listeners ----------
 
   private handleDocumentClick = (e: MouseEvent): void => {
@@ -1774,6 +2184,14 @@ export class PlayerView {
         this.closePopover();
         return;
       }
+      if (this.laserOn) {
+        this.toggleLaser();
+        return;
+      }
+      if (this.blackOn) {
+        this.setBlack(false, true);
+        return;
+      }
       if (this.pinMode) {
         this.togglePinMode();
         return;
@@ -1785,7 +2203,7 @@ export class PlayerView {
       return;
     }
 
-    if (e.key === "c" || e.key === "C") {
+    if ((e.key === "c" || e.key === "C") && this.present?.role !== "presenter") {
       e.preventDefault();
       this.togglePinMode();
       return;
@@ -1793,7 +2211,7 @@ export class PlayerView {
 
     if (this.editMode) return;
 
-    if (e.key === "e" || e.key === "E") {
+    if ((e.key === "e" || e.key === "E") && !this.present) {
       e.preventDefault();
       void this.enterEditMode();
       return;
@@ -1819,9 +2237,19 @@ export class PlayerView {
     } else if (e.key === "End") {
       e.preventDefault();
       this.showSlide(this.visibleSlides.length - 1);
-    } else if (e.key === "n" || e.key === "N") {
+    } else if ((e.key === "n" || e.key === "N") && !this.present) {
       e.preventDefault();
       this.toggleNotes();
+    } else if ((e.key === "p" || e.key === "P") && !this.present && !this.opts.shareVariant) {
+      e.preventDefault();
+      this.startPresenting();
+    } else if (e.key === "l" || e.key === "L") {
+      e.preventDefault();
+      this.toggleLaser();
+    } else if (e.key === "b" || e.key === "B" || e.key === ".") {
+      // Clickers send "." or "B" for their black-screen button.
+      e.preventDefault();
+      this.setBlack(!this.blackOn, true);
     } else if (e.key === "f" || e.key === "F") {
       e.preventDefault();
       this.toggleFullscreen();

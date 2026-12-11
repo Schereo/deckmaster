@@ -13,6 +13,7 @@ import type {
   SlideWithHtml,
   ThemeManifest,
 } from "../shared/schema.js";
+import { notesPlainText } from "../shared/notes.js";
 import { escapeHtml } from "../shared/utils.js";
 
 export interface AuthStatus {
@@ -707,12 +708,13 @@ function appendSlideChrome(
     slideEl.appendChild(live);
   }
 
-  if (options.includePptxNotes && slide.notes?.trim()) {
+  const pptxNotes = options.includePptxNotes ? notesPlainText(slide.notes) : "";
+  if (pptxNotes) {
     const notesTpl = document.createElement("template");
     notesTpl.setAttribute("data-pptx-notes", "");
-    notesTpl.content.appendChild(document.createTextNode(slide.notes.trim()));
+    notesTpl.content.appendChild(document.createTextNode(pptxNotes));
     slideEl.appendChild(notesTpl);
-    slideEl.dataset.pptxNotes = slide.notes.trim();
+    slideEl.dataset.pptxNotes = pptxNotes;
   }
 }
 

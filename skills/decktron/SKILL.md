@@ -75,6 +75,20 @@ Pick the layout from what the content *is*, and never use the same layout family
 4. One accent color; no gradient text, glows, dot grids, em dashes or filler words.
 5. Every image is real or generated, and every number has a source.
 
+### 1.10 Speaker notes
+The presenter reads the notes at a glance in the presenter view while talking, so write cues, not a script:
+- **Short bullet points, not full sentences.** One point per line starting with `- `, a few words each, at most about six per slide.
+- Two spaces before `- ` for a sub-point; `**bold**` the one word or number to stress; `# Demo` or `# Transition` as a cue line.
+- What to say that the slide does not show: the number to name, the example, the question to ask, the hand-over to the next slide.
+
+```text
+# Opening
+- Ask: **who** waited for a build today?
+- 42 % of CI time is waiting
+  - source: our own logs, Q3
+- Hand over: what we changed
+```
+
 ---
 
 ## 2. "Show, Don't Tell" Theme Selection & Brand Import
